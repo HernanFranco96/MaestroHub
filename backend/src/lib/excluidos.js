@@ -1,25 +1,10 @@
 // ./lib/excluidos.js
 
-export const APS_EXCLUIDOS = new Set([
-    "10.40.150.89",
-    "10.40.150.90",
-    "10.40.150.91",
-    "10.40.150.92",
-    "10.40.150.95",
-    "10.40.150.96",
-    "10.40.150.97",
-    "169.255.1.1",
-    "10.15.55.5",
-    "10.16.128.87",
-    "10.15.129.185",
-    "10.15.129.187",
-    "192.168.88.100",
-    "10.50.110.171",
-    "10.50.110.172",
-    "10.15.129.186",
-    "10.50.100.87"
-]);
+// La lista de IPs excluidas vive ahora en config.repository.js (con valores
+// por defecto embebidos ahí mismo) y puede sobreescribirse en caliente vía
+// PUT /api/config/excluidos, sin necesidad de redeploy.
+import { obtenerExcluidosActuales } from "../repositories/config.repository.js";
 
 export function apExcluido(ip) {
-    return APS_EXCLUIDOS.has(ip);
+    return obtenerExcluidosActuales().has(ip);
 }

@@ -12,8 +12,9 @@ import {
   guardarAlarmasActivasMongo,
 } from "../repositories/event.repository.js";
 import { procesarDatosAPs } from "../lib/procesador.aps.js";
-import { getIO } from "../services/socket.service.js";
+import { broadcastActualizacion } from "../services/socket.service.js";
 import { procesarMonitoreoDeAPs } from "../services/monitor.service.js";
+import logger from "../lib/logger.js";
 
 const CREDENCIALES = {
   username: process.env.CNMAESTRO_USER,
@@ -35,9 +36,7 @@ const CAMPOS_COMUNES =
  */
 async function ejecutarCaptura(ipServer) {
   try {
-    console.log(
-      `[*] [${new Date().toLocaleTimeString()}] Iniciando captura en ${ipServer}...`,
-    );
+    logger.info({ ipServer }, "Iniciando captura");
 
     // 1. Consultar API de cnMaestro
     const devicesRaw = await consultarCnMaestro(
@@ -59,13 +58,12 @@ async function ejecutarCaptura(ipServer) {
       alarmasActualizadas,
     } = procesarDatosAPs(devicesRaw, historico, alarmasActivasMap, ipServer);
 
-    const eventosClientes = await procesarMonitoreoDeAPs(
+    const eventosMonitoreo = procesarMonitoreoDeAPs(
       Object.values(historicoActualizado),
       alarmasActualizadas,
-      ipServer,
     );
 
-    const todosLosEventos = [...eventosNuevos, ...(eventosClientes ?? [])];
+    const todosLosEventos = [...eventosNuevos, ...eventosMonitoreo];
 
     for (const evento of todosLosEventos) {
       await guardarHistorialMongo(evento, ipServer);
@@ -75,20 +73,37 @@ async function ejecutarCaptura(ipServer) {
     await guardarDatosProcesadosMongo(ipServer, historicoActualizado);
     await guardarAlarmasActivasMongo(ipServer, alarmasActualizadas);
 
-    // 6. Emitir por WebSocket si hubo eventos nuevos
-    if (eventosNuevos.length > 0) {
-      const io = getIO();
+    // 6. Recién ahora que TODO quedó persistido emitimos una única
+    // actualización consistente por WebSockets.
+    await broadcastActualizacion();
 
-      io.emit("actualizacion-dispositivos", eventosNuevos);
-
-      console.log(
-        `[!] Se emitieron ${eventosNuevos.length} evento(s) para ${ipServer}`,
+    if (todosLosEventos.length > 0) {
+      logger.info(
+        { ipServer, cantidad: todosLosEventos.length },
+        "Eventos detectados en esta ronda",
       );
     }
 
-    console.log(`[+] Proceso finalizado exitosamente para ${ipServer}`);
+    logger.info({ ipServer }, "Proceso finalizado exitosamente");
   } catch (error) {
-    console.error(`[-] Error crítico en ejecución para ${ipServer}:`, error);
+    logger.error({ err: error, ipServer }, "Error crítico en ejecución de captura");
+
+    try {
+      await guardarHistorialMongo(
+        {
+          tipo: "CAPTURE_FAILED",
+          severidad: "WARNING",
+          ap: `Servidor ${ipServer}`,
+          ip: ipServer,
+          mensaje: `No se pudo completar la captura en ${ipServer}: ${error.message}`,
+          inicio: Date.now(),
+        },
+        ipServer,
+      );
+      await broadcastActualizacion();
+    } catch (persistError) {
+      logger.error({ err: persistError, ipServer }, "No se pudo registrar el evento CAPTURE_FAILED");
+    }
   }
 }
 

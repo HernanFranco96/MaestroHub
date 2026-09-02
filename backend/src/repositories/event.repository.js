@@ -1,4 +1,5 @@
 import { Event } from "../models/event.model.js";
+import logger from "../lib/logger.js";
 
 /**
  * ============================================================================
@@ -140,6 +141,7 @@ export async function guardarHistorialMongo(evento, ipServer) {
       "CLIENT_DROP_PROGRESSIVE",
       "CLIENTS_ZERO",
       "CLIENT_RECOVERED",
+      "CAPTURE_FAILED",
     ];
 
     const esEventoInfo = EVENTOS_INFO.includes(evento.tipo);
@@ -291,7 +293,7 @@ export async function guardarHistorialMongo(evento, ipServer) {
       mensaje: evento.mensaje,
     });
   } catch (error) {
-    console.error("Error al guardar historial:", error.message);
+    logger.error({ err: error }, "Error al guardar historial de eventos");
   }
 }
 
@@ -309,7 +311,7 @@ export async function obtenerHistorialPorIpMongo(ip, ipServer) {
       .sort({ inicio: -1 })
       .lean();
   } catch (error) {
-    console.error("Error consultando historial:", error);
+    logger.error({ err: error }, "Error consultando historial de un AP");
 
     return [];
   }

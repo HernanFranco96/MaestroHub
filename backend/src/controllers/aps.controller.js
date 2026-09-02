@@ -2,6 +2,7 @@ import { obtenerHistorialPorIpMongo } from "../repositories/event.repository.js"
 import { Metric } from "../models/metric.model.js";
 import Device from "../models/device.model.js";
 import { normalizeMetric } from "../utils/normalizeMetric.js";
+import logger from "../lib/logger.js";
 
 export async function obtenerDetalleApPorIp(req, res) {
   try {
@@ -40,7 +41,7 @@ export async function obtenerDetalleApPorIp(req, res) {
       },
     });
   } catch (error) {
-    console.error("Error al obtener detalle del AP:", error);
+    logger.error({ err: error }, "Error al obtener detalle del AP");
 
     return res.status(500).json({
       success: false,

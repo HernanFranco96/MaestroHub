@@ -131,6 +131,20 @@ export function procesarDatosAPs100(
       cpu = null;
     }
 
+    // Uptime: la API puede devolver segundos (número) o una fecha de inicio.
+    const uptimeRaw = device.uptime ?? device.sys?.uptime ?? device.sys?.upTime;
+    let uptimeSegundos = null;
+    if (uptimeRaw != null) {
+      if (typeof uptimeRaw === "number") {
+        uptimeSegundos = uptimeRaw;
+      } else {
+        const inicio = new Date(uptimeRaw);
+        if (!isNaN(inicio)) {
+          uptimeSegundos = Math.floor((Date.now() - inicio.getTime()) / 1000);
+        }
+      }
+    }
+
     const nuevaMuestra = {
       hora,
       timestamp,
@@ -141,6 +155,16 @@ export function procesarDatosAPs100(
         device.radio?.dlframeutil != null
           ? Number(device.radio.dlframeutil)
           : null,
+      // Se solicita a la API (CAMPOS_100 incluye radio.ulframeutil) pero
+      // antes se descartaba acá sin guardarse nunca en la métrica.
+      ulFrmUtil:
+        device.radio?.ulframeutil != null
+          ? Number(device.radio.ulframeutil)
+          : null,
+      dlRetransPktsPer:
+        device.radio?.dlRetransPktsPer != null
+          ? Number(device.radio.dlRetransPktsPer)
+          : null,
       channelWidth: width,
       txPower:
         device.radio?.txPower != null ? Number(device.radio.txPower) : null,
@@ -149,6 +173,7 @@ export function procesarDatosAPs100(
       clientsOffline: offline,
       clientsTotal: total,
       cpu,
+      uptime: uptimeSegundos,
     };
 
     historicoAcumulado[ip].muestras.push(nuevaMuestra);

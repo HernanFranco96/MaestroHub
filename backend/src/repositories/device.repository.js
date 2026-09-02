@@ -7,8 +7,14 @@ export async function obtenerEstadoActualMongo(ipServer) {
   const historicoAcumulado = {};
 
   for (const dev of devices) {
+    // Límite: los analizadores de eventos (CPU, clientes) sólo miran una
+    // ventana reciente (2-4 muestras). Sin este límite, esta consulta
+    // traía TODO el historial de métricas de cada dispositivo en CADA
+    // ciclo de captura (cada 5 min), creciendo sin cota con el tiempo y
+    // degradando cada vez más la memoria y la duración del ciclo.
     const muestras = await Metric.find({ device: dev._id })
       .sort({ timestamp: -1 })
+      .limit(100)
       .lean();
 
     // Asegurar que usamos una clave válida (si dev.ip es undefined, usar dev.mac como respaldo)

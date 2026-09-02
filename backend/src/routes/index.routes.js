@@ -2,8 +2,11 @@
 import { Router } from "express";
 import Device from "../models/device.model.js";
 import { Event } from "../models/event.model.js";
+import logger from "../lib/logger.js";
 
 const router = Router();
+
+const ESTADOS_EVENTO = ["ACTIVO", "RECUPERADO", "INFO"];
 
 router.get("/", (req, res) => {
     res.json({
@@ -24,11 +27,25 @@ router.get("/devices", async (req, res) => {
     try {
         const devices = await Device.aggregate([
             {
+                $addFields: {
+                    stringId: { $toString: "$_id" }
+                }
+            },
+            {
                 $lookup: {
                     from: "metrics",
-                    let: { deviceId: "$_id" },
+                    let: { devIdStr: "$stringId", devIdObj: "$_id" },
                     pipeline: [
-                        { $match: { $expr: { $eq: ["$device", "$$deviceId"] } } },
+                        {
+                            $match: {
+                                $expr: {
+                                    $or: [
+                                        { $eq: ["$device", "$$devIdStr"] },
+                                        { $eq: ["$device", "$$devIdObj"] }
+                                    ]
+                                }
+                            }
+                        },
                         { $sort: { timestamp: -1 } },
                         { $limit: 5 }
                     ],
@@ -49,7 +66,7 @@ router.get("/devices", async (req, res) => {
         
         res.json(devices);
     } catch (error) {
-        console.error("Error al obtener dispositivos con métricas:", error.message);
+        logger.error({ err: error }, "Error al obtener dispositivos con métricas");
         res.status(500).json({ error: "Error al obtener los dispositivos" });
     }
 });
@@ -59,11 +76,25 @@ router.get("/metrics", async (req, res) => {
         // Opcional: si quieres que /metrics use el mismo criterio de estado online basado en la última muestra
         const devices = await Device.aggregate([
             {
+                $addFields: {
+                    stringId: { $toString: "$_id" }
+                }
+            },
+            {
                 $lookup: {
                     from: "metrics",
-                    let: { deviceId: "$_id" },
+                    let: { devIdStr: "$stringId", devIdObj: "$_id" },
                     pipeline: [
-                        { $match: { $expr: { $eq: ["$device", "$$deviceId"] } } },
+                        {
+                            $match: {
+                                $expr: {
+                                    $or: [
+                                        { $eq: ["$device", "$$devIdStr"] },
+                                        { $eq: ["$device", "$$devIdObj"] }
+                                    ]
+                                }
+                            }
+                        },
                         { $sort: { timestamp: -1 } },
                         { $limit: 1 }
                     ],
@@ -87,50 +118,108 @@ router.get("/metrics", async (req, res) => {
             { title: "Offline", value: offlineDevices }
         ]);
     } catch (error) {
-        console.error("Error al obtener métricas:", error.message);
+        logger.error({ err: error }, "Error al obtener métricas");
         res.status(500).json({ error: "Error al obtener las métricas" });
     }
 });
 
-router.get("/events", async (req, res) => {
+// Resumen agregado, independiente de paginación/filtros: conteo de eventos
+// por estado (para los KPIs del dashboard) y tipos existentes (para el
+// selector de filtros). Se calcula sobre TODA la colección, no sólo sobre la
+// página actual, así los contadores no varían según qué página esté mirando
+// el usuario.
+router.get("/events/resumen", async (req, res) => {
     try {
-        const eventosActivos = await Event.aggregate([
-            { $sort: { inicio: -1 } },
-            // { $limit: 200 },
-            {
-                $lookup: {
-                    from: "devices",
-                    let: { deviceIp: "$ip" },
-                    pipeline: [
-                        { $match: { $expr: { $eq: ["$ip", "$$deviceIp"] } } }
-                    ],
-                    as: "deviceInfo"
-                }
-            },
-            {
-                $addFields: {
-                    device: { $first: "$deviceInfo" }
-                }
-            },
-            {
-                $lookup: {
-                    from: "metrics",
-                    let: { devId: "$device._id" },
-                    pipeline: [
-                        { $match: { $expr: { $eq: ["$device", "$$devId"] } } },
-                        { $sort: { timestamp: -1 } },
-                        { $limit: 5 }
-                    ],
-                    as: "muestras"
-                }
-            },
-            { $project: { deviceInfo: 0 } }
+        const [conteoPorEstado, tipos] = await Promise.all([
+            Event.aggregate([{ $group: { _id: "$estado", total: { $sum: 1 } } }]),
+            Event.distinct("tipo"),
         ]);
 
-        // console.log(eventosActivos)
-        res.json(eventosActivos);
+        const counts = { ACTIVO: 0, RECUPERADO: 0, INFO: 0 };
+        for (const grupo of conteoPorEstado) {
+            if (ESTADOS_EVENTO.includes(grupo._id)) counts[grupo._id] = grupo.total;
+        }
+
+        res.json({ counts, tipos: tipos.filter(Boolean) });
     } catch (error) {
-        console.error("Error al obtener eventos:", error.message);
+        logger.error({ err: error }, "Error al obtener resumen de eventos");
+        res.status(500).json({ error: "Error al obtener el resumen de eventos" });
+    }
+});
+
+// Listado paginado y filtrable de eventos. Antes esto devolvía TODO el
+// historial en una sola respuesta (y también se emitía completo por
+// WebSocket en cada actualización); con la base de eventos creciendo para
+// siempre, eso se iba a poner cada vez más lento. Ahora por defecto trae
+// sólo la página más reciente (ver frontend/src/services/api.js).
+router.get("/events", async (req, res) => {
+    try {
+        const { estado, tipo } = req.query;
+
+        const pageNum = Math.max(1, parseInt(req.query.page, 10) || 1);
+        const limitNum = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 50));
+
+        const match = {};
+        if (estado && ESTADOS_EVENTO.includes(estado.toUpperCase())) {
+            match.estado = estado.toUpperCase();
+        }
+        if (tipo) {
+            match.tipo = tipo;
+        }
+
+        const [resultado] = await Event.aggregate([
+            { $match: match },
+            { $sort: { inicio: -1 } },
+            {
+                $facet: {
+                    metadata: [{ $count: "total" }],
+                    datos: [
+                        { $skip: (pageNum - 1) * limitNum },
+                        { $limit: limitNum },
+                        {
+                            $lookup: {
+                                from: "devices",
+                                let: { deviceIp: "$ip" },
+                                pipeline: [
+                                    { $match: { $expr: { $eq: ["$ip", "$$deviceIp"] } } }
+                                ],
+                                as: "deviceInfo"
+                            }
+                        },
+                        {
+                            $addFields: {
+                                device: { $first: "$deviceInfo" }
+                            }
+                        },
+                        {
+                            $lookup: {
+                                from: "metrics",
+                                let: { devId: "$device._id" },
+                                pipeline: [
+                                    { $match: { $expr: { $eq: ["$device", "$$devId"] } } },
+                                    { $sort: { timestamp: -1 } },
+                                    { $limit: 5 }
+                                ],
+                                as: "muestras"
+                            }
+                        },
+                        { $project: { deviceInfo: 0 } }
+                    ]
+                }
+            }
+        ]);
+
+        const total = resultado?.metadata?.[0]?.total || 0;
+
+        res.json({
+            items: resultado?.datos || [],
+            total,
+            page: pageNum,
+            limit: limitNum,
+            pages: Math.max(1, Math.ceil(total / limitNum)),
+        });
+    } catch (error) {
+        logger.error({ err: error }, "Error al obtener eventos");
         res.status(500).json({ error: "Error al obtener los eventos" });
     }
 });

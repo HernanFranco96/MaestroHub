@@ -1,6 +1,11 @@
 import React, { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import MetricsChart from "./MetricsChart";
+import {
+  emparejarDispositivo,
+  obtenerNombreMostrar,
+  obtenerIpMostrar,
+} from "../utils/eventos";
 
 export default function EventTable({
   title,
@@ -9,6 +14,7 @@ export default function EventTable({
   obtenerEstiloEstado,
   obtenerIconoEvento,
   formatearFecha,
+  nuevosEventosIds,
 }) {
   const [expandedEventId, setExpandedEventId] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
@@ -31,14 +37,9 @@ export default function EventTable({
   ];
 
   const eventosFiltrados = notifications.filter((ev) => {
-    const matchedDevice = devices.find(
-      (d) => d.ip === ev.ip || d.name === ev.ap,
-    );
-
-    const nombreMostrar =
-      ev.ap && ev.ap !== "Desconocido" ? ev.ap : matchedDevice?.name || "";
-
-    const ipMostrar = ev.ip || matchedDevice?.ip || "";
+    const matchedDevice = emparejarDispositivo(devices, ev);
+    const nombreMostrar = obtenerNombreMostrar(ev, matchedDevice);
+    const ipMostrar = obtenerIpMostrar(ev, matchedDevice);
 
     const textoMatch =
       searchTerm === "" ||
@@ -128,35 +129,27 @@ export default function EventTable({
                 ev.tipo,
               );
 
-              const matchedDevice = devices.find(
-                (d) => d.ip === ev.ip || d.name === ev.ap,
+              const matchedDevice = emparejarDispositivo(devices, ev);
+
+              const nombreMostrar = obtenerNombreMostrar(
+                ev,
+                matchedDevice,
+                "Desconocido",
               );
 
-              const nombreMostrar =
-                ev.ap && ev.ap !== "Desconocido"
-                  ? ev.ap
-                  : matchedDevice?.name || "Desconocido";
-
-              const ipMostrar =
-                ev.ip || matchedDevice?.ip || "IP no registrada";
+              const ipMostrar = obtenerIpMostrar(
+                ev,
+                matchedDevice,
+                "IP no registrada",
+              );
 
               const esRecienLlegado =
-                window._nuevosEventosIds &&
-                window._nuevosEventosIds.has(ev._id);
+                nuevosEventosIds && ev._id && nuevosEventosIds.has(ev._id);
 
-              const ipLink =
+              const tieneIpValida =
                 ipMostrar &&
                 ipMostrar !== "Desconocido" &&
-                ipMostrar !== "IP no registrada"
-                  ? `<a href="http://${ipMostrar}" target="_blank" rel="noopener noreferrer" class="text-indigo-400 hover:text-indigo-300 hover:underline inline-flex items-center gap-1 font-medium transition-colors">
-                                    ${ipMostrar}
-                                    <svg class="w-3 h-3 text-indigo-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                                        <path stroke-linecap="round" stroke-linejoin="round"
-                                            d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14">
-                                        </path>
-                                    </svg>
-                            </a>`
-                  : `<span class="text-slate-500 italic">${ipMostrar}</span>`;
+                ipMostrar !== "IP no registrada";
 
               const esAPOfflineActivo =
                 ev.tipo === "AP_OFFLINE" && ev.estado === "ACTIVO";
@@ -198,9 +191,7 @@ export default function EventTable({
                     </td>
 
                     <td className="p-4 whitespace-nowrap">
-                      {ipMostrar &&
-                      ipMostrar !== "Desconocido" &&
-                      ipMostrar !== "IP no registrada" ? (
+                      {tieneIpValida ? (
                         <Link
                           to={`/ap/${ipMostrar}`}
                           className="font-bold text-slate-100 hover:text-indigo-400 hover:underline block transition-colors"
@@ -213,12 +204,34 @@ export default function EventTable({
                         </span>
                       )}
 
-                      <span
-                        className="text-xs text-slate-400 font-mono tracking-tighter"
-                        dangerouslySetInnerHTML={{
-                          __html: ipLink,
-                        }}
-                      />
+                      {tieneIpValida ? (
+                        <a
+                          href={`http://${ipMostrar}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="text-xs text-indigo-400 hover:text-indigo-300 hover:underline font-mono tracking-tighter inline-flex items-center gap-1 transition-colors"
+                        >
+                          {ipMostrar}
+                          <svg
+                            className="w-3 h-3 text-indigo-400"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"
+                            />
+                          </svg>
+                        </a>
+                      ) : (
+                        <span className="text-xs text-slate-500 italic font-mono tracking-tighter">
+                          {ipMostrar}
+                        </span>
+                      )}
                     </td>
 
                     <td className="p-4 text-slate-300 max-w-sm text-xs leading-relaxed">

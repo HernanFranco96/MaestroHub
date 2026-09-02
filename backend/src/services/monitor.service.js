@@ -1,38 +1,23 @@
-import { guardarHistorialMongo } from "../repositories/event.repository.js";
 import { analizarClientes } from "../lib/analisis/clientes.js";
 import { analizarCPU } from "../lib/analisis/cpu.js";
-import { broadcastActualizacion } from "./socket.service.js";
 
-export async function procesarMonitoreoDeAPs(
-  listaAPs,
-  alarmasActivasMap,
-  ipServer,
-) {
+/**
+ * Analiza CPU y clientes para cada AP y devuelve los eventos detectados.
+ * No persiste nada ni emite por WebSockets: eso es responsabilidad del
+ * controlador que la invoca, para poder guardar TODOS los eventos del
+ * ciclo (offline/recuperación + CPU + clientes) en un único lugar y
+ * recién ahí emitir una sola actualización consistente por sockets.
+ */
+export function procesarMonitoreoDeAPs(listaAPs, alarmasActivasMap) {
+  const eventos = [];
+
   for (const ap of listaAPs) {
-    /*
-    ================================================================
-    CPU
-    ================================================================
-    */
+    // CPU
+    eventos.push(...analizarCPU(ap, alarmasActivasMap));
 
-    const eventosCPU = analizarCPU(ap, alarmasActivasMap);
-
-    for (const evento of eventosCPU) {
-      await guardarHistorialMongo(evento, ipServer);
-    }
-
-    /*
-    ================================================================
-    CLIENTES
-    ================================================================
-    */
-
-    const eventosClientes = analizarClientes(ap);
-
-    for (const evento of eventosClientes) {
-      await guardarHistorialMongo(evento, ipServer);
-    }
+    // Clientes
+    eventos.push(...analizarClientes(ap));
   }
 
-  await broadcastActualizacion();
+  return eventos;
 }

@@ -32,6 +32,10 @@ services:
       PORT: 3000
       HOST: 0.0.0.0
       MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/${MONGO_DATABASE}?authSource=admin
+      # Opcional: si se define API_KEY (acá y en el build del frontend, ver
+      # abajo), la REST API y los WebSockets empiezan a exigirla. Si se deja
+      # vacía, el backend queda abierto como hasta ahora.
+      API_KEY: ${API_KEY:-}
     depends_on:
       mongodb:
         condition: service_healthy
@@ -59,6 +63,7 @@ services:
       args:
         VITE_API_URL: /api
         VITE_SOCKET_URL: ""
+        VITE_API_KEY: ${API_KEY:-}
     container_name: maestrohub-frontend
     restart: unless-stopped
     depends_on:

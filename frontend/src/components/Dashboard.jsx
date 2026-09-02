@@ -1,64 +1,93 @@
 import React, { useEffect, useState } from "react";
 import { io } from "socket.io-client";
-import { Link } from "react-router-dom";
-import { getDevices, getMetrics, getEvents } from "../services/api";
+import { getDevices, getMetrics, getEvents, getEventsResumen } from "../services/api";
 import EventTable from "../components/EventTable";
+import {
+  toTimestamp,
+  formatearFecha,
+  obtenerCategoria,
+  obtenerIconoEvento,
+  obtenerEstiloEstado,
+} from "../utils/eventos";
+
+const LIMITE_EVENTOS_POR_PAGINA = 150;
+
+function ordenarPorInicioDesc(eventos) {
+  return [...eventos].sort(
+    (a, b) => toTimestamp(b.inicio) - toTimestamp(a.inicio),
+  );
+}
+
+// Combina eventos ya cargados con una tanda nueva (llegada por socket o por
+// "cargar más"): actualiza los que ya existían (por _id) y agrega los que
+// son nuevos, sin perder los que sólo están disponibles porque el usuario
+// pidió páginas anteriores con "Cargar más eventos".
+function mezclarEventos(actuales, entrantes) {
+  const mapa = new Map(actuales.map((ev) => [ev._id, ev]));
+  for (const ev of entrantes) {
+    if (ev._id) mapa.set(ev._id, ev);
+  }
+  return ordenarPorInicioDesc([...mapa.values()]);
+}
 
 export default function Dashboard() {
   const [devices, setDevices] = useState([]);
   const [metrics, setMetrics] = useState([]);
   const [notifications, setNotifications] = useState([]);
+  const [resumen, setResumen] = useState({ counts: {}, tipos: [] });
+  const [nuevosEventosIds, setNuevosEventosIds] = useState(new Set());
   const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState("");
+  const [error, setError] = useState(null);
   const [filtroTipo, setFiltroTipo] = useState("TODOS");
   const [filtroCategoria, setFiltroCategoria] = useState("TODAS");
-  const itemsPerPage = 10;
+  const [paginaEventos, setPaginaEventos] = useState({ page: 1, pages: 1 });
+  const [cargandoMas, setCargandoMas] = useState(false);
 
-  const obtenerCategoria = (tipo = "") => {
-    if (tipo.startsWith("CLIENT_")) return "CLIENTES";
+  async function cargarDatosIniciales() {
+    try {
+      setError(null);
 
-    if (tipo.startsWith("CPU_")) return "CPU";
+      const [devicesRes, metricsRes, eventsRes, resumenRes] = await Promise.all([
+        getDevices(),
+        getMetrics(),
+        getEvents({ page: 1, limit: LIMITE_EVENTOS_POR_PAGINA }),
+        getEventsResumen(),
+      ]);
 
-    if (tipo === "AP_OFFLINE") return "AP";
-
-    return "OTROS";
-  };
-
-  const obtenerIconoEvento = (tipo = "", estado = "") => {
-    const eventType = (tipo || "").toUpperCase();
-    const eventState = (estado || "").toUpperCase();
-
-    // Recuperaciones siempre tienen prioridad
-    if (eventState === "RECUPERADO") {
-      return "🟢";
+      setDevices(devicesRes || []);
+      setMetrics(metricsRes || []);
+      setNotifications(ordenarPorInicioDesc(eventsRes?.items || []));
+      setPaginaEventos({ page: eventsRes?.page || 1, pages: eventsRes?.pages || 1 });
+      setResumen(resumenRes || { counts: {}, tipos: [] });
+    } catch (err) {
+      console.error("Error cargando dashboard:", err);
+      setError(
+        "No se pudieron cargar los datos del panel. Verificá la conexión con el servidor.",
+      );
+    } finally {
+      setLoading(false);
     }
+  }
 
-    switch (eventType) {
-      case "AP_OFFLINE":
-        return "📡";
+  async function cargarMasEventos() {
+    if (cargandoMas || paginaEventos.page >= paginaEventos.pages) return;
 
-      case "CLIENT_DROP_INSTANT":
-        return "📉";
+    setCargandoMas(true);
+    try {
+      const siguiente = paginaEventos.page + 1;
+      const eventsRes = await getEvents({
+        page: siguiente,
+        limit: LIMITE_EVENTOS_POR_PAGINA,
+      });
 
-      case "CLIENT_DROP_PROGRESSIVE":
-        return "📊";
-
-      case "CLIENTS_ZERO":
-        return "🚫";
-
-      case "CLIENT_RECOVERED":
-        return "✅";
-
-      case "CPU_HIGH":
-        return "🟠";
-
-      case "CPU_CRITICAL":
-        return "🔥";
-
-      default:
-        return "ℹ️";
+      setNotifications((prev) => mezclarEventos(prev, eventsRes?.items || []));
+      setPaginaEventos({ page: eventsRes?.page || siguiente, pages: eventsRes?.pages || 1 });
+    } catch (err) {
+      console.error("Error cargando más eventos:", err);
+    } finally {
+      setCargandoMas(false);
     }
-  };
+  }
 
   useEffect(() => {
     const socket = io(import.meta.env.VITE_SOCKET_URL || undefined, {
@@ -66,41 +95,13 @@ export default function Dashboard() {
       reconnection: true,
       reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,
+      // Backoff exponencial (hasta 30s) en vez de reintentar cada 1s de
+      // forma indefinida si el backend queda caído por un rato largo.
+      reconnectionDelayMax: 30000,
+      auth: import.meta.env.VITE_API_KEY
+        ? { apiKey: import.meta.env.VITE_API_KEY }
+        : undefined,
     });
-
-    async function cargarDatosIniciales() {
-      try {
-        const [devicesRes, metricsRes, eventsRes] = await Promise.all([
-          getDevices(),
-          getMetrics(),
-          getEvents(),
-        ]);
-
-        const eventosOrdenados = (eventsRes || []).sort((a, b) => {
-          const inicioA =
-            a.inicio &&
-            typeof a.inicio === "object" &&
-            a.inicio.low !== undefined
-              ? Number(a.inicio.low)
-              : Number(a.inicio || 0);
-          const inicioB =
-            b.inicio &&
-            typeof b.inicio === "object" &&
-            b.inicio.low !== undefined
-              ? Number(b.inicio.low)
-              : Number(b.inicio || 0);
-          return inicioB - inicioA;
-        });
-
-        setDevices(devicesRes || []);
-        setMetrics(metricsRes || []);
-        setNotifications(eventosOrdenados);
-      } catch (err) {
-        console.error("Error cargando dashboard:", err);
-      } finally {
-        setLoading(false);
-      }
-    }
 
     cargarDatosIniciales();
 
@@ -121,33 +122,20 @@ export default function Dashboard() {
       if (data.metrics) {
         setMetrics(data.metrics);
       }
+      if (data.resumenEventos) {
+        setResumen(data.resumenEventos);
+      }
       if (data.events) {
-        const eventosOrdenados = data.events.sort((a, b) => {
-          const inicioA =
-            a.inicio &&
-            typeof a.inicio === "object" &&
-            a.inicio.low !== undefined
-              ? Number(a.inicio.low)
-              : Number(a.inicio || 0);
-          const inicioB =
-            b.inicio &&
-            typeof b.inicio === "object" &&
-            b.inicio.low !== undefined
-              ? Number(b.inicio.low)
-              : Number(b.inicio || 0);
-          return inicioB - inicioA;
-        });
-
         setNotifications((prevNotifications) => {
           const idsAnteriores = new Set(prevNotifications.map((n) => n._id));
           const nuevosIds = new Set(
-            eventosOrdenados
+            data.events
               .filter((ev) => ev._id && !idsAnteriores.has(ev._id))
               .map((ev) => ev._id),
           );
 
-          window._nuevosEventosIds = nuevosIds;
-          return eventosOrdenados;
+          setNuevosEventosIds(nuevosIds);
+          return mezclarEventos(prevNotifications, data.events);
         });
       }
     });
@@ -160,144 +148,28 @@ export default function Dashboard() {
     };
   }, []);
 
-  // Extraer tipos de eventos únicos de forma dinámica para el selector
+  // Extraer tipos de eventos disponibles: preferimos el resumen del servidor
+  // (calculado sobre toda la colección) y sólo si todavía no llegó, se
+  // deriva de lo que haya cargado hasta el momento.
   const tiposDisponibles = [
     "TODOS",
-    ...new Set(notifications.map((ev) => ev.tipo).filter(Boolean)),
+    ...(resumen.tipos?.length
+      ? resumen.tipos
+      : [...new Set(notifications.map((ev) => ev.tipo).filter(Boolean))]),
   ];
 
-  // 1. APLICAR FILTROS
+  // 1. APLICAR FILTROS (la búsqueda por texto vive en el estado interno de
+  // EventTable; acá sólo se filtra por tipo/categoría antes de repartir los
+  // eventos entre la tabla de INFO y la de alarmas)
   const eventosFiltrados = notifications.filter((ev) => {
-    const matchedDevice = devices.find(
-      (d) => d.ip === ev.ip || d.name === ev.ap,
-    );
-    const nombreMostrar =
-      ev.ap && ev.ap !== "Desconocido" ? ev.ap : matchedDevice?.name || "";
-    const ipMostrar = ev.ip || matchedDevice?.ip || "";
-
-    const search = searchTerm.toLowerCase();
-    const textoMatch =
-      search === "" ||
-      nombreMostrar.toLowerCase().includes(search) ||
-      ipMostrar.toLowerCase().includes(search);
-
     const tipoMatch = filtroTipo === "TODOS" || ev.tipo === filtroTipo;
 
     const categoriaMatch =
       filtroCategoria === "TODAS" ||
       obtenerCategoria(ev.tipo) === filtroCategoria;
 
-    return textoMatch && tipoMatch && categoriaMatch;
+    return tipoMatch && categoriaMatch;
   });
-
-  const formatearFecha = (timestampInput) => {
-    if (!timestampInput) return null;
-
-    let timestampValue = timestampInput;
-    if (typeof timestampInput === "object" && timestampInput !== null) {
-      timestampValue =
-        timestampInput.low !== undefined
-          ? timestampInput.low
-          : Number(timestampInput);
-    }
-
-    const date = new Date(Number(timestampValue));
-    if (isNaN(date.getTime())) return null;
-
-    const dia = String(date.getDate()).padStart(2, "0");
-    const mes = String(date.getMonth() + 1).padStart(2, "0");
-    const anio = date.getFullYear();
-
-    const horas = String(date.getHours()).padStart(2, "0");
-    const minutos = String(date.getMinutes()).padStart(2, "0");
-    const segundos = String(date.getSeconds()).padStart(2, "0");
-
-    return `${dia}/${mes}/${anio} - ${horas}:${minutos}:${segundos}`;
-  };
-
-  const obtenerEstiloEstado = (estadoRaw, mensaje = "", tipo = "") => {
-    const estado = (estadoRaw || "").toUpperCase();
-    const msg = (mensaje || "").toLowerCase();
-    const eventType = (tipo || "").toUpperCase();
-
-    // ================================================================
-    // RECUPERADOS (prioridad máxima)
-    // ================================================================
-
-    if (estado === "RECUPERADO" || msg.includes("recuperad")) {
-      return {
-        bg: "bg-emerald-950/60 text-emerald-400 border-emerald-800/80",
-        dot: "bg-emerald-400",
-        texto: eventType.startsWith("CPU_") ? "CPU Recuperada" : "Recuperado",
-      };
-    }
-
-    // ================================================================
-    // CPU ACTIVAS
-    // ================================================================
-
-    if (eventType === "CPU_HIGH") {
-      return {
-        bg: "bg-orange-950/60 text-orange-400 border-orange-800/80",
-        dot: "bg-orange-400",
-        texto: "CPU Alta",
-      };
-    }
-
-    if (eventType === "CPU_CRITICAL") {
-      return {
-        bg: "bg-red-950/60 text-red-400 border-red-800/80 animate-pulse",
-        dot: "bg-red-400",
-        texto: "CPU Crítica",
-      };
-    }
-
-    // ================================================================
-    // CLIENTES RECUPERADOS
-    // ================================================================
-
-    if (eventType === "CLIENT_RECOVERED") {
-      return {
-        bg: "bg-emerald-950/60 text-emerald-400 border-emerald-800/80",
-        dot: "bg-emerald-400",
-        texto: "Clientes Recuperados",
-      };
-    }
-
-    // ================================================================
-    // INFO
-    // ================================================================
-
-    if (estado === "INFO") {
-      return {
-        bg: "bg-amber-950/60 text-amber-400 border-amber-800/80",
-        dot: "bg-amber-400",
-        texto: "INFO",
-      };
-    }
-
-    // ================================================================
-    // WARNING
-    // ================================================================
-
-    if (estado === "WARNING" || estado === "ADVERTENCIA") {
-      return {
-        bg: "bg-amber-950/60 text-amber-400 border-amber-800/80",
-        dot: "bg-amber-400",
-        texto: "Advertencia",
-      };
-    }
-
-    // ================================================================
-    // ACTIVO DEFAULT
-    // ================================================================
-
-    return {
-      bg: "bg-rose-950/60 text-rose-400 border-rose-800/80 animate-pulse",
-      dot: "bg-rose-400",
-      texto: estadoRaw || "Activo",
-    };
-  };
 
   if (loading) {
     return (
@@ -308,23 +180,34 @@ export default function Dashboard() {
     );
   }
 
+  if (error) {
+    return (
+      <div className="flex flex-col justify-center items-center h-screen bg-slate-900 text-slate-300 font-medium space-y-4 px-6 text-center">
+        <p className="text-rose-400 text-lg font-bold">⚠️ {error}</p>
+        <button
+          onClick={() => {
+            setLoading(true);
+            cargarDatosIniciales();
+          }}
+          className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold transition-colors"
+        >
+          Reintentar
+        </button>
+      </div>
+    );
+  }
+
   /*
     ==========================================================
     KPIs
     ==========================================================
     */
 
-  const eventosActivos = notifications.filter(
-    (ev) => (ev.estado || "").toUpperCase() === "ACTIVO",
-  ).length;
-
-  const eventosRecuperados = notifications.filter(
-    (ev) => (ev.estado || "").toUpperCase() === "RECUPERADO",
-  ).length;
-
-  const eventosInfo = notifications.filter(
-    (ev) => (ev.estado || "").toUpperCase() === "INFO",
-  ).length;
+  const counts = resumen.counts || {};
+  const eventosActivos = counts.ACTIVO ?? 0;
+  const eventosRecuperados = counts.RECUPERADO ?? 0;
+  const eventosInfo = counts.INFO ?? 0;
+  const totalEventosGlobal = eventosActivos + eventosRecuperados + eventosInfo;
 
   const eventosInfoLista = eventosFiltrados.filter(
     (ev) => (ev.estado || "").toUpperCase() === "INFO",
@@ -358,18 +241,10 @@ export default function Dashboard() {
       }
 
       // Prioridad 3: más recientes primero
-      const inicioA =
-        a.inicio?.low !== undefined
-          ? Number(a.inicio.low)
-          : Number(a.inicio || 0);
-
-      const inicioB =
-        b.inicio?.low !== undefined
-          ? Number(b.inicio.low)
-          : Number(b.inicio || 0);
-
-      return inicioB - inicioA;
+      return toTimestamp(b.inicio) - toTimestamp(a.inicio);
     });
+
+  const hayMasEventos = paginaEventos.page < paginaEventos.pages;
 
   return (
     <div className="p-6 md:p-10 space-y-8 bg-slate-950 min-h-screen text-slate-100">
@@ -401,7 +276,7 @@ export default function Dashboard() {
               Total Eventos
             </p>
             <p className="text-2xl font-bold text-slate-100 mt-1">
-              {notifications.length}
+              {totalEventosGlobal}
             </p>
           </div>
           <div className="p-3 bg-indigo-950/60 text-indigo-400 rounded-xl border border-indigo-900/50">
@@ -508,6 +383,7 @@ export default function Dashboard() {
           <option value="CLIENTES">Clientes</option>
           <option value="CPU">CPU</option>
           <option value="AP">AP Offline</option>
+          <option value="SISTEMA">Sistema</option>
           <option value="OTROS">Otros</option>
         </select>
 
@@ -528,6 +404,7 @@ export default function Dashboard() {
         obtenerEstiloEstado={obtenerEstiloEstado}
         obtenerIconoEvento={obtenerIconoEvento}
         formatearFecha={formatearFecha}
+        nuevosEventosIds={nuevosEventosIds}
       />
       <EventTable
         title="Alarmas y Recuperaciones"
@@ -536,7 +413,20 @@ export default function Dashboard() {
         obtenerEstiloEstado={obtenerEstiloEstado}
         obtenerIconoEvento={obtenerIconoEvento}
         formatearFecha={formatearFecha}
+        nuevosEventosIds={nuevosEventosIds}
       />
+
+      {hayMasEventos && (
+        <div className="flex justify-center pb-4">
+          <button
+            onClick={cargarMasEventos}
+            disabled={cargandoMas}
+            className="px-5 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm disabled:opacity-50 transition-colors"
+          >
+            {cargandoMas ? "Cargando..." : "Cargar más eventos"}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

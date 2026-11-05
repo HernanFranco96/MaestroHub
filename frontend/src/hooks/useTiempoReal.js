@@ -102,3 +102,16 @@ export function useFrescura(ultimaTs, conectado) {
   }, []);
   return { estado: estadoFrescura(ultimaTs, ahora, conectado), edadS: edadSegundos(ultimaTs, ahora) };
 }
+
+// Solo el nombre del estado de frescura ("vigente" | "demorado" | "sin_datos"). Se evalúa cada segundo pero solo
+// vuelve a dibujar a quien lo usa cuando el estado cambia, no cada segundo como useFrescura.
+export function useEstadoFrescura(ultimaTs, conectado) {
+  const [estado, setEstado] = useState(() => estadoFrescura(ultimaTs, Date.now(), conectado));
+  useEffect(() => {
+    const evaluar = () => setEstado(estadoFrescura(ultimaTs, Date.now(), conectado));
+    evaluar();
+    const id = setInterval(evaluar, 1000);
+    return () => clearInterval(id);
+  }, [ultimaTs, conectado]);
+  return estado;
+}

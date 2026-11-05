@@ -103,7 +103,7 @@ router.get("/metrics", async (req, res) => {
             },
             {
                 $addFields: {
-                    statusUltima: { $toUpper: { $ifNull: [{ $getField: { field: "status", input: { $first: "$ultima" } } }, "SIN DATOS"] } }
+                    statusUltima: { $toUpper: { $ifNull: [{ $first: "$ultima.status" }, "SIN DATOS"] } }
                 }
             }
         ]);

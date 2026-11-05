@@ -1,0 +1,133 @@
+// Eventos e incidentes: lectura, CSV y acciones del operador (reconocer, cerrar).
+// Sin login aquí: la Tarea 19 protege lo que no es GET en Nginx.
+import { Router } from "express";
+import {
+  CLASES, ESTADOS, ID_EVENTO_RE, ID_INCIDENTE_RE, ErrorHttp, conId, crearManejar, entero, enLista, leerQuery, malPedido, texto, validarParam,
+} from "./comun.js";
+import { filtroEventos, MAX_CSV } from "../repos/lecturas.js";
+import loggerPorDefecto from "../config/logger.js";
+
+const LIMITE_MAXIMO = 200;
+const LIMITE_POR_DEFECTO = 50;
+const PAGINA_MAXIMA = 1000;
+const FILTROS = ["desde", "hasta", "torre", "clase", "estado"];
+
+const COLUMNAS = [
+  ["id", (e) => e._id], ["mac", (e) => e.mac], ["nombreAp", (e) => e.nombreAp], ["torre", (e) => e.torre],
+  ["clase", (e) => e.clase], ["estado", (e) => e.estado], ["cierre", (e) => e.cierre],
+  ["inicioTs", (e) => e.inicioTs], ["finTs", (e) => e.finTs],
+  ["inicio", (e) => iso(e.inicioTs)], ["fin", (e) => iso(e.finTs)],
+  ["repeticiones", (e) => e.repeticiones], ["confirmada", (e) => e.confirmada],
+  ["incidenteId", (e) => e.incidenteId], ["sinContactoProlongado", (e) => e.sinContactoProlongado],
+];
+
+const iso = (ts) => (Number.isFinite(ts) ? new Date(ts).toISOString() : null);
+
+// Una celda que empieza con = + - @ (o tab/retorno) la interpretaría una planilla como fórmula.
+export function celdaCsv(valor) {
+  if (valor === null || valor === undefined) return "";
+  if (typeof valor === "number" || typeof valor === "boolean") return String(valor);
+  let s = String(valor);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+}
+
+export function armarCsv(eventos) {
+  const filas = [COLUMNAS.map(([n]) => n).join(",")];
+  for (const e of eventos) filas.push(COLUMNAS.map(([, f]) => celdaCsv(f(e))).join(","));
+  return `﻿${filas.join("\r\n")}\r\n`;
+}
+
+function leerFiltros(q) {
+  const f = {};
+  if (q.desde !== undefined) f.desde = entero(q.desde);
+  if (q.hasta !== undefined) f.hasta = entero(q.hasta);
+  if (f.desde !== undefined && f.hasta !== undefined && f.desde > f.hasta) throw malPedido();
+  if (q.torre !== undefined) f.torre = texto(q.torre);
+  if (q.clase !== undefined) f.clase = enLista(q.clase, CLASES);
+  if (q.estado !== undefined) f.estado = enLista(q.estado, ESTADOS);
+  return f;
+}
+
+export function crearRutaEventos({ repos, motor, ahora = () => Date.now(), alCambiar = () => {}, logger = loggerPorDefecto }) {
+  const router = Router();
+  const manejar = crearManejar(logger);
+
+  router.get("/eventos", manejar(async (req, res) => {
+    const q = leerQuery(req, [...FILTROS, "page", "limit"]);
+    const filtros = leerFiltros(q);
+    const page = q.page === undefined ? 1 : entero(q.page, { min: 1, max: PAGINA_MAXIMA });
+    const limit = q.limit === undefined ? LIMITE_POR_DEFECTO : Math.min(entero(q.limit, { min: 1 }), LIMITE_MAXIMO);
+    const filas = await repos.listarEventos(filtroEventos(filtros), { skip: (page - 1) * limit, limit });
+    res.json({ eventos: filas.slice(0, limit).map(conId), page, limit, hayMas: filas.length > limit });
+  }));
+
+  // Antes que /eventos/:id, para que "eventos.csv" no se tome por un id.
+  router.get("/eventos.csv", manejar(async (req, res) => {
+    const filtros = leerFiltros(leerQuery(req, FILTROS));
+    const filas = await repos.listarEventosCsv(filtroEventos(filtros));
+    const truncado = filas.length > MAX_CSV;
+    res.set("Content-Type", "text/csv; charset=utf-8");
+    res.set("Content-Disposition", 'attachment; filename="eventos.csv"');
+    if (truncado) res.set("X-Truncado", "true");
+    res.send(armarCsv(filas.slice(0, MAX_CSV)));
+  }));
+
+  router.get("/eventos/:id", manejar(async (req, res) => {
+    leerQuery(req, []);
+    const id = validarParam(req.params.id, ID_EVENTO_RE);
+    const evento = await repos.leerEvento(id);
+    if (!evento) throw new ErrorHttp(404, "evento_no_encontrado");
+    res.json(conId(evento));
+  }));
+
+  router.get("/incidentes/:id", manejar(async (req, res) => {
+    leerQuery(req, []);
+    const id = validarParam(req.params.id, ID_INCIDENTE_RE);
+    const incidente = await repos.leerIncidente(id);
+    if (!incidente) throw new ErrorHttp(404, "incidente_no_encontrado");
+    const eventos = await repos.leerEventosPorIds(incidente.eventoIds ?? []);
+    eventos.sort((a, b) => b.inicioTs - a.inicioTs);
+    res.json({ ...conId(incidente), eventos: eventos.map(conId) });
+  }));
+
+  router.post("/eventos/:id/reconocer", manejar(async (req, res) => {
+    const id = validarParam(req.params.id, ID_EVENTO_RE);
+    const evento = await repos.leerResumenEvento(id);
+    if (!evento) throw new ErrorHttp(404, "evento_no_encontrado");
+    if (evento.estado === "cerrado") throw new ErrorHttp(409, "evento_cerrado");
+    if (evento.estado === "abierto" && !(await repos.reconocerEventoAbierto(id))) {
+      // Otro lo cambió entre la lectura y la escritura: solo un cierre es un conflicto.
+      const actual = await repos.leerResumenEvento(id);
+      if (actual?.estado === "cerrado") throw new ErrorHttp(409, "evento_cerrado");
+    }
+    alCambiar();
+    res.json({ id, estado: "reconocido" });
+  }));
+
+  router.post("/eventos/:id/cerrar", manejar(async (req, res) => {
+    const id = validarParam(req.params.id, ID_EVENTO_RE);
+    const evento = await repos.leerResumenEvento(id);
+    if (!evento) throw new ErrorHttp(404, "evento_no_encontrado");
+    if (evento.estado === "cerrado") throw new ErrorHttp(409, "evento_cerrado");
+    const finTs = ahora();
+    if (!(await repos.cerrarEventoOperador(id, finTs))) throw new ErrorHttp(409, "evento_cerrado");
+    // El detector suelta el evento en la ronda siguiente; el incidente, si lo hay, sigue con sus otros eventos.
+    motor?.olvidarEvento(evento.mac, id);
+    alCambiar();
+    res.json({ id, estado: "cerrado", cierre: "operador", finTs });
+  }));
+
+  router.post("/incidentes/:id/reconocer", manejar(async (req, res) => {
+    const id = validarParam(req.params.id, ID_INCIDENTE_RE);
+    const incidente = await repos.leerIncidente(id);
+    if (!incidente) throw new ErrorHttp(404, "incidente_no_encontrado");
+    if (incidente.estado === "cerrado") throw new ErrorHttp(409, "incidente_cerrado");
+    if (incidente.estado === "abierto") await repos.reconocerIncidenteAbierto(id);
+    await repos.reconocerEventosAbiertos(incidente.eventoIds ?? []);
+    alCambiar();
+    res.json({ id, estado: "reconocido" });
+  }));
+
+  return router;
+}

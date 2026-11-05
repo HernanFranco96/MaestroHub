@@ -1,0 +1,427 @@
+import { describe, it, before, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import express from "express";
+import mongoose from "mongoose";
+import { conectarMongoPrueba } from "./conectarMongo.js";
+
+const motivoSalto = await conectarMongoPrueba();
+
+const R = motivoSalto ? null : await import("../src/repos/muestras.js");
+const E = motivoSalto ? null : await import("../src/repos/eventos.js");
+const L = motivoSalto ? null : await import("../src/repos/lecturas.js");
+const { crearRutaAhora } = motivoSalto ? {} : await import("../src/rutas/ahora.js");
+const { crearRutaEventos } = motivoSalto ? {} : await import("../src/rutas/eventos.js");
+const { crearRutaAps } = motivoSalto ? {} : await import("../src/rutas/aps.js");
+
+const db = () => mongoose.connection.db;
+const S = 30000, MIN = 60000, H = 3600000, DIA = 86400000;
+const NOW = Math.floor(Date.now() / S) * S;
+const M = (n) => `AA:00:00:00:00:${String(n).padStart(2, "0")}`;
+const q = encodeURIComponent;
+
+const identidad = (mac, nombre, torre = "T1") => ({ _id: mac, nombre, ip: "10.0.0.1", modelo: "F300", firmware: "4.7", torre, red: "R", serie: "S", actualizado: new Date() });
+const evento = (mac, inicioTs, o = {}) => ({
+  _id: `${mac}|${inicioTs}`, mac, torre: "T1", nombreAp: `AP ${mac}`, clase: "clientes_en_linea", estado: "abierto",
+  inicioTs, referencia: 20, repeticiones: 1, sinContactoProlongado: false, fecha: new Date(inicioTs),
+  episodios: [{ inicioTs, finTs: null, clase: "clientes_en_linea", evidencia: { valores: [] } }], ...o,
+});
+
+async function sembrarEstado(mac, desde, hasta, f = () => ({ clientes: 20 })) {
+  const porHora = new Map();
+  for (let ts = desde; ts <= hasta; ts += S) {
+    const h = Math.floor(ts / H) * H;
+    if (!porHora.has(h)) porHora.set(h, []);
+    porHora.get(h).push({ ts, clientes: 20, offline: 0, nosta: 20, enLinea: true, lstUpd: ts, hueco: false, ...f(ts) });
+  }
+  const docs = [...porHora].map(([h, m]) => ({ _id: `${mac}|${new Date(h).toISOString()}`, mac, hora: new Date(h), fecha: new Date(h), m }));
+  if (docs.length) await db().collection("estado_ap").insertMany(docs);
+}
+
+let servidor, base;
+let ultimaRonda = NOW;
+let llamadas = {};
+let olvidados = [];
+let cambios = 0;
+let rutaAhora;
+
+function contar(repos) {
+  const out = {};
+  for (const [k, v] of Object.entries(repos)) {
+    out[k] = typeof v === "function" ? (...a) => { llamadas[k] = (llamadas[k] ?? 0) + 1; return v(...a); } : v;
+  }
+  return out;
+}
+
+async function levantar(over = {}) {
+  const repos = contar({ ...R, ...E, ...L, ...over });
+  const colector = { estado: () => ({ ultimaRondaTs: ultimaRonda, ultimaExitosaTs: ultimaRonda, ultimoError: null, rondasHoy: 1, huecosHoy: 0, apsEnLinea: 0 }) };
+  const motor = { olvidarEvento: (...a) => { olvidados.push(a); } };
+  const app = express();
+  const logger = { info() {}, warn() {}, error() {}, debug() {} };
+  const ahoraRuta = crearRutaAhora({ repos, colector, ahora: () => NOW, logger });
+  app.use("/api", ahoraRuta);
+  if (!Object.keys(over).length) rutaAhora = ahoraRuta;
+  app.use("/api", crearRutaEventos({ repos, motor, ahora: () => NOW, logger, alCambiar: () => { cambios++; ahoraRuta.invalidar(); } }));
+  app.use("/api", crearRutaAps({ repos, ahora: () => NOW, logger }));
+  const s = await new Promise((r) => { const x = app.listen(0, "127.0.0.1", () => r(x)); });
+  return { s, base: `http://127.0.0.1:${s.address().port}/api` };
+}
+
+const get = (p) => fetch(base + p);
+const post = (p) => fetch(base + p, { method: "POST" });
+
+describe("rutas de lectura", { skip: motivoSalto }, () => {
+  before(async () => {
+    await db().dropDatabase();
+    await R.asegurarIndices();
+    await E.asegurarIndicesEventos();
+    ({ s: servidor, base } = await levantar());
+  });
+  beforeEach(async () => {
+    for (const c of ["eventos", "incidentes", "estado_ap", "metricas_ap", "aps"]) await db().collection(c).deleteMany({});
+    llamadas = {}; olvidados = []; cambios = 0; ultimaRonda = NOW;
+    rutaAhora.invalidar();
+  });
+  after(async () => {
+    await new Promise((r) => servidor.close(r));
+    await mongoose.disconnect();
+  });
+
+  it("ahora_ordena_por_gravedad", async () => {
+    await db().collection("aps").insertMany([
+      identidad(M(1), "Zeta sin contacto"), identidad(M(2), "Mike con evento"), identidad(M(3), "Bravo cerrado"),
+      identidad(M(4), "Alfa normal"), identidad(M(5), "Aaa sin muestras"), identidad(M(6), "Viejo"),
+    ]);
+    await sembrarEstado(M(1), NOW - 2 * S, NOW, () => ({ enLinea: false, clientes: 0 }));
+    await sembrarEstado(M(2), NOW - 2 * S, NOW, (ts) => ({ clientes: ts === NOW ? 5 : 20 }));
+    await sembrarEstado(M(3), NOW - 2 * S, NOW);
+    await sembrarEstado(M(4), NOW - 2 * S, NOW, (ts) => (ts === NOW - S ? { hueco: true, clientes: 99 } : {}));
+    await sembrarEstado(M(6), NOW - 3 * H, NOW - 2 * H, () => ({ clientes: 77 })); // fuera del periodo
+    await db().collection("eventos").insertMany([
+      evento(M(1), NOW - 20 * MIN, { clase: "ap_sin_contacto" }),
+      evento(M(2), NOW - 5 * MIN),
+      evento(M(3), NOW - 40 * MIN, { estado: "cerrado", cierre: "recuperado", finTs: NOW - 10 * MIN }),
+    ]);
+    const r = await get("/ahora");
+    assert.equal(r.status, 200);
+    const b = await r.json();
+    assert.deepEqual(b.grilla.filas.map((f) => [f.nombre, f.gravedad]), [
+      ["Zeta sin contacto", 3], ["Mike con evento", 2], ["Bravo cerrado", 1],
+      ["Aaa sin muestras", 0], ["Alfa normal", 0], ["Viejo", 0],
+    ]);
+    assert.equal(b.grilla.pasos.length, 120);
+    assert.equal(b.grilla.pasos.at(-1), NOW);
+    assert.equal(b.grilla.pasos[1] - b.grilla.pasos[0], S);
+    const fila = (n) => b.grilla.filas.find((f) => f.nombre === n);
+    assert.ok(fila("Aaa sin muestras").valores.every((v) => v === null), "sin muestras: todo null");
+    assert.ok(fila("Viejo").valores.every((v) => v === null), "nunca se presenta un valor viejo como actual");
+    assert.deepEqual(fila("Mike con evento").valores.slice(-3), [20, 20, 5]);
+    assert.deepEqual(fila("Mike con evento").estados.slice(-3), ["evento", "evento", "evento"]);
+    assert.equal(fila("Alfa normal").valores.at(-2), null, "una muestra hueco no es un valor");
+    assert.equal(fila("Alfa normal").estados.at(-2), "sin_datos");
+    assert.equal(fila("Zeta sin contacto").estados.at(-1), "sin_contacto");
+    assert.deepEqual(b.resumen, { aps: 6, apsEnLinea: 3, apsSinContacto: 1, clientes: 0 + 5 + 20 + 20 });
+    assert.equal(b.salud.apsConocidos, 6);
+    assert.equal(b.alarmas.length, 2);
+  });
+
+  it("ahora_alarmas_por_incidente_y_prolongado_aparte", async () => {
+    await db().collection("aps").insertMany([identidad(M(1), "A"), identidad(M(2), "B"), identidad(M(3), "C"), identidad(M(4), "D")]);
+    await sembrarEstado(M(1), NOW - S, NOW);
+    const inc = { _id: `torre|T1|${NOW - 9 * MIN}`, alcance: "torre", clave: "T1", estado: "abierto", inicioTs: NOW - 10 * MIN, eventoIds: [`${M(1)}|${NOW - 10 * MIN}`, `${M(2)}|${NOW - 9 * MIN}`], repeticiones: 1, fecha: new Date() };
+    await db().collection("incidentes").insertOne(inc);
+    await db().collection("eventos").insertMany([
+      evento(M(1), NOW - 10 * MIN, { incidenteId: inc._id }),
+      evento(M(2), NOW - 9 * MIN, { incidenteId: inc._id, estado: "reconocido" }),
+      evento(M(3), NOW - 3 * MIN),
+      evento(M(4), NOW - 30 * H, { clase: "ap_sin_contacto", sinContactoProlongado: true }),
+    ]);
+    const b = await (await get("/ahora")).json();
+    assert.equal(b.alarmas.length, 2, "el incidente y el evento suelto; nada del AP dentro del incidente ni el prolongado");
+    const i = b.alarmas.find((a) => a.id === inc._id);
+    assert.deepEqual(i.eventoIds, inc.eventoIds);
+    assert.equal(i.cantidadAps, 2);
+    assert.ok(b.alarmas.some((a) => a.id === `${M(3)}|${NOW - 3 * MIN}`));
+    assert.equal(b.sinContactoProlongado.length, 1);
+    assert.equal(b.sinContactoProlongado[0].mac, M(4));
+  });
+
+  it("ahora_cache_por_ronda", async () => {
+    await db().collection("aps").insertOne(identidad(M(1), "A"));
+    await sembrarEstado(M(1), NOW - S, NOW);
+    await get("/ahora"); await get("/ahora"); await get("/ahora");
+    assert.equal(llamadas.leerEventosAbiertos, 1);
+    ultimaRonda = NOW + S;
+    await get("/ahora");
+    assert.equal(llamadas.leerEventosAbiertos, 2);
+  });
+
+  it("ap_rango_excesivo_400", async () => {
+    await db().collection("aps").insertOne(identidad(M(1), "A"));
+    for (const qs of [`desde=${NOW - 31 * DIA}&hasta=${NOW}`, `desde=${NOW}&hasta=${NOW - S}`, "desde=abc", `desde=${NOW}&hasta=${NOW}`, "desde=1e12", "desde=-5", "desde=1&desde=2"]) {
+      const r = await get(`/ap/${q(M(1))}?${qs}`);
+      assert.equal(r.status, 400, qs);
+    }
+    assert.equal((await get(`/ap/${q(M(1))}?desde=${NOW - 30 * DIA}&hasta=${NOW}`)).status, 200, "30 días justos");
+  });
+
+  it("ap_mac_invalida_400", async () => {
+    for (const mac of ["zz", "AA:00:00:00:00", "AA:00:00:00:00:0G", "AA:00:00:00:00:011", "AA:00:00:00:00:01;$gt"]) {
+      assert.equal((await get(`/ap/${q(mac)}`)).status, 400, mac);
+    }
+    assert.equal((await get(`/ap/${q(M(9))}`)).status, 404, "bien formada pero desconocida");
+  });
+
+  it("ap_reduce_a_1000", async () => {
+    await db().collection("aps").insertOne(identidad(M(1), "A"));
+    const desde = NOW - 2 * DIA;
+    const caida = NOW - DIA - 7 * S;
+    await sembrarEstado(M(1), desde, NOW, (ts) => ({ clientes: ts === caida ? 1 : 20 + (ts % 3) }));
+    await db().collection("metricas_ap").insertMany(Array.from({ length: 3000 }, (_, i) => ({
+      mac: M(1), lstUpd: desde + i * 50000, ts: desde + i * 50000, fecha: new Date(desde + i * 50000),
+      metricas: { cpu: 10 + (i % 5), nombre: "texto" }, nosta: 20, clientesOnline: 20,
+    })));
+    await db().collection("eventos").insertOne(evento(M(1), NOW - H));
+    const r = await get(`/ap/${q(M(1))}?desde=${desde}&hasta=${NOW}`);
+    assert.equal(r.status, 200);
+    const b = await r.json();
+    assert.equal(b.reducido, true);
+    assert.ok(b.clientes.ts.length <= 1000 && b.clientes.ts.length > 500);
+    assert.equal(b.clientes.valores.length, b.clientes.ts.length);
+    assert.ok(b.clientes.valores.includes(1), "la caída no se promedia");
+    assert.ok(b.metricas.ts.length <= 1000);
+    assert.equal(b.metricas.series.cpu.length, b.metricas.ts.length);
+    assert.equal(b.metricas.series.nombre, undefined, "solo series numéricas");
+    assert.equal(b.identidad.nombre, "A");
+    assert.deepEqual(b.rango, { desde, hasta: NOW });
+    assert.equal(b.eventos.length, 1);
+    assert.equal(b.eventos[0].episodios, undefined);
+  });
+
+  it("ap_por_defecto_24h_sin_reducir", async () => {
+    await db().collection("aps").insertOne(identidad(M(1), "A"));
+    await sembrarEstado(M(1), NOW - 2 * H, NOW);
+    const b = await (await get(`/ap/${q(M(1))}`)).json();
+    assert.deepEqual(b.rango, { desde: NOW - DIA, hasta: NOW });
+    assert.equal(b.reducido, false);
+    assert.equal(b.clientes.ts.length, 2 * 120 + 1);
+  });
+
+  it("aps_lista", async () => {
+    await db().collection("aps").insertMany([identidad(M(2), "B"), identidad(M(1), "A")]);
+    const b = await (await get("/aps")).json();
+    assert.deepEqual(b.map((a) => [a.mac, a.nombre]), [[M(1), "A"], [M(2), "B"]]);
+    assert.equal(b[0].torre, "T1");
+  });
+
+  it("eventos_limit_200", async () => {
+    await db().collection("eventos").insertMany(Array.from({ length: 250 }, (_, i) => evento(M(1), NOW - (i + 1) * MIN)));
+    const b = await (await get("/eventos?limit=1000")).json();
+    assert.equal(b.eventos.length, 200);
+    assert.equal(b.limit, 200);
+    assert.equal(b.hayMas, true);
+    assert.ok(b.eventos[0].inicioTs > b.eventos[1].inicioTs, "orden por inicioTs descendente");
+    assert.equal(b.eventos[0].episodios, undefined, "la lista no trae la evidencia");
+    const p2 = await (await get("/eventos?limit=200&page=2")).json();
+    assert.equal(p2.eventos.length, 50);
+    assert.equal(p2.hayMas, false);
+    assert.equal((await get("/eventos?limit=0")).status, 400);
+    assert.equal((await get("/eventos?page=0")).status, 400);
+  });
+
+  it("eventos_filtros", async () => {
+    await db().collection("eventos").insertMany([
+      evento(M(1), NOW - 3 * MIN), evento(M(2), NOW - 2 * MIN, { torre: "T2", clase: "gradual" }),
+      evento(M(3), NOW - 1 * MIN, { estado: "cerrado", finTs: NOW }),
+    ]);
+    const ids = async (qs) => (await (await get(`/eventos?${qs}`)).json()).eventos.map((e) => e.mac);
+    assert.deepEqual(await ids("torre=T2"), [M(2)]);
+    assert.deepEqual(await ids("clase=gradual"), [M(2)]);
+    assert.deepEqual(await ids("estado=cerrado"), [M(3)]);
+    assert.deepEqual(await ids(`desde=${NOW - 150000}&hasta=${NOW}`), [M(3), M(2)]);
+  });
+
+  it("eventos_query_con_objeto_400", async () => {
+    for (const qs of ["torre[x]=1", "torre=a&torre=b", "estado[$ne]=x", "estado=raro", "clase=otra", "desde=abc", "limit=1&limit=2", "page[a]=1", "zzz=1", `torre=${"x".repeat(200)}`]) {
+      const r = await get(`/eventos?${qs}`);
+      assert.equal(r.status, 400, qs);
+      assert.ok((await r.json()).error);
+    }
+    assert.equal((await get("/eventos.csv?torre[x]=1")).status, 400);
+  });
+
+  it("evento_por_id_y_incidente", async () => {
+    const e = evento(M(1), NOW - MIN);
+    await db().collection("eventos").insertOne(e);
+    const inc = { _id: `torre|T 1|${NOW}`, alcance: "torre", clave: "T 1", estado: "abierto", inicioTs: NOW, eventoIds: [e._id], repeticiones: 1, fecha: new Date() };
+    await db().collection("incidentes").insertOne(inc);
+    const r = await get(`/eventos/${q(e._id)}`);
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).episodios.length, 1, "el detalle sí trae los episodios");
+    assert.equal((await get(`/eventos/${q(M(1) + "|999")}`)).status, 404);
+    for (const id of ["x", "abc|1", `${M(1)}|1x`, `${M(1)}|{"$ne":1}`]) assert.equal((await get(`/eventos/${q(id)}`)).status, 400, id);
+    const i = await (await get(`/incidentes/${q(inc._id)}`)).json();
+    assert.equal(i.clave, "T 1");
+    assert.equal(i.eventos.length, 1);
+    assert.equal(i.eventos[0].episodios, undefined);
+    assert.equal((await get(`/incidentes/${q("malo")}`)).status, 400);
+    assert.equal((await get(`/incidentes/${q("torre|X|1")}`)).status, 404);
+  });
+
+  it("sin_lookup", () => {
+    for (const f of ["src/rutas/ahora.js", "src/rutas/eventos.js", "src/rutas/aps.js", "src/rutas/comun.js", "src/repos/eventos.js", "src/repos/lecturas.js"]) {
+      assert.ok(!fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8").includes("$lookup"), f);
+    }
+  });
+
+  it("csv_con_encabezado", async () => {
+    await db().collection("eventos").insertMany([evento(M(1), NOW - 2 * MIN, { nombreAp: 'Torre "Norte", 1' }), evento(M(2), NOW - MIN)]);
+    const r = await get("/eventos.csv");
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get("content-type"), /text\/csv; charset=utf-8/);
+    assert.match(r.headers.get("content-disposition"), /attachment/);
+    const t = (await r.text()).replace(/^﻿/, "");
+    const lineas = t.trim().split("\r\n");
+    assert.equal(lineas[0], "id,mac,nombreAp,torre,clase,estado,cierre,inicioTs,finTs,inicio,fin,repeticiones,confirmada,incidenteId,sinContactoProlongado");
+    assert.equal(lineas.length, 3);
+    assert.ok(lineas[2].includes('"Torre ""Norte"", 1"'), lineas[2]);
+    assert.ok(lineas[1].includes(M(2)), "más reciente primero");
+  });
+
+  it("csv_neutraliza_formulas", async () => {
+    await db().collection("eventos").insertMany([
+      evento(M(1), NOW - 4 * MIN, { nombreAp: "=SUMA(A1:A2)" }), evento(M(2), NOW - 3 * MIN, { nombreAp: "+1" }),
+      evento(M(3), NOW - 2 * MIN, { nombreAp: "-2" }), evento(M(4), NOW - MIN, { nombreAp: "@x" }),
+    ]);
+    const t = await (await get("/eventos.csv")).text();
+    for (const v of ["'=SUMA(A1:A2)", "'+1", "'-2", "'@x"]) assert.ok(t.includes(v), v);
+    assert.ok(!/,=SUMA|,\+1,|,-2,|,@x,/.test(t), "ninguna celda empieza con el signo");
+  });
+
+  it("csv_tope_5000", async () => {
+    await db().collection("eventos").insertMany(Array.from({ length: 5003 }, (_, i) => evento(M(1), NOW - (i + 1) * 1000)));
+    const r = await get("/eventos.csv");
+    const t = (await r.text()).trim().split("\r\n");
+    assert.equal(t.length, 5001);
+    assert.equal(r.headers.get("x-truncado"), "true");
+  });
+
+  it("max_time_ms", async () => {
+    const lento = async () => { throw Object.assign(new Error("operation exceeded time limit"), { code: 50, codeName: "MaxTimeMSExpired" }); };
+    const roto = async () => { throw new Error("secreto interno /ruta/de/archivo.js"); };
+    const a = await levantar({ listarEventos: lento, leerIdentidades: roto });
+    try {
+      const r = await fetch(`${a.base}/eventos`);
+      assert.equal(r.status, 503);
+      assert.deepEqual(await r.json(), { error: "tiempo_agotado" });
+      const r2 = await fetch(`${a.base}/aps`);
+      assert.equal(r2.status, 500);
+      const t = await r2.text();
+      assert.ok(!t.includes("secreto") && !t.includes("at "), "sin detalle ni stack");
+      assert.deepEqual(JSON.parse(t), { error: "error_interno" });
+    } finally {
+      await new Promise((r) => a.s.close(r));
+    }
+  });
+
+  it("max_time_ms_en_cada_consulta", () => {
+    const src = fs.readFileSync(new URL("../src/repos/lecturas.js", import.meta.url), "utf8");
+    const consultas = src.split(/\.collection\b/).slice(1);
+    assert.ok(consultas.length >= 8);
+    for (const c of consultas) assert.ok(c.split(/\nexport /)[0].includes("maxTimeMS"), c.slice(0, 120));
+  });
+
+  it("reconocer_evento", async () => {
+    const e = evento(M(1), NOW - MIN, { avisoReabre: true });
+    await db().collection("eventos").insertOne(e);
+    const r = await post(`/eventos/${q(e._id)}/reconocer`);
+    assert.equal(r.status, 200);
+    const doc = await db().collection("eventos").findOne({ _id: e._id });
+    assert.equal(doc.estado, "reconocido");
+    assert.equal(doc.avisoReabre, undefined, "rearma el aviso de reapertura");
+    assert.equal((await post(`/eventos/${q(e._id)}/reconocer`)).status, 200, "repetido");
+    assert.equal((await db().collection("eventos").findOne({ _id: e._id })).estado, "reconocido");
+    assert.ok(cambios >= 1);
+    await db().collection("eventos").updateOne({ _id: e._id }, { $set: { estado: "cerrado", finTs: NOW } });
+    const c = await post(`/eventos/${q(e._id)}/reconocer`);
+    assert.equal(c.status, 409);
+    assert.equal((await db().collection("eventos").findOne({ _id: e._id })).estado, "cerrado");
+    assert.equal((await post(`/eventos/${q(M(1) + "|1")}/reconocer`)).status, 404);
+    assert.equal((await post(`/eventos/${q("xx")}/reconocer`)).status, 400);
+  });
+
+  it("cerrar_evento_por_operador", async () => {
+    const e = evento(M(1), NOW - 10 * MIN);
+    await db().collection("eventos").insertOne(e);
+    const r = await post(`/eventos/${q(e._id)}/cerrar`);
+    assert.equal(r.status, 200);
+    const doc = await db().collection("eventos").findOne({ _id: e._id });
+    assert.equal(doc.estado, "cerrado");
+    assert.equal(doc.cierre, "operador");
+    assert.equal(doc.finTs, NOW);
+    assert.equal(doc.episodios.at(-1).finTs, NOW);
+    assert.deepEqual(olvidados, [[M(1), e._id]]);
+    assert.equal((await post(`/eventos/${q(e._id)}/cerrar`)).status, 409);
+    assert.equal(olvidados.length, 1, "no se vuelve a pedir olvidar");
+  });
+
+  it("cerrar_evento_de_un_incidente_deja_el_incidente", async () => {
+    const a = evento(M(1), NOW - 10 * MIN, { incidenteId: "torre|T1|1" });
+    const b = evento(M(2), NOW - 9 * MIN, { incidenteId: "torre|T1|1" });
+    await db().collection("eventos").insertMany([a, b]);
+    await db().collection("incidentes").insertOne({ _id: "torre|T1|1", alcance: "torre", clave: "T1", estado: "abierto", inicioTs: NOW - 10 * MIN, eventoIds: [a._id, b._id], repeticiones: 1, fecha: new Date() });
+    assert.equal((await post(`/eventos/${q(a._id)}/cerrar`)).status, 200);
+    assert.equal((await db().collection("incidentes").findOne({ _id: "torre|T1|1" })).estado, "abierto");
+    assert.equal((await db().collection("eventos").findOne({ _id: b._id })).estado, "abierto");
+  });
+
+  it("cerrar_toca_solo_el_episodio_abierto_del_final", async () => {
+    const e = evento(M(1), NOW - 10 * MIN, {
+      episodios: [
+        { inicioTs: NOW - 10 * MIN, finTs: NOW - 9 * MIN, clase: "clientes_en_linea" },
+        { inicioTs: NOW - 8 * MIN, finTs: null, clase: "clientes_en_linea" }, // recortado, sin cierre
+        { inicioTs: NOW - 2 * MIN, finTs: null, clase: "clientes_en_linea", evidencia: { valores: [] } },
+      ],
+    });
+    await db().collection("eventos").insertOne(e);
+    assert.equal((await post(`/eventos/${q(e._id)}/cerrar`)).status, 200);
+    const doc = await db().collection("eventos").findOne({ _id: e._id });
+    assert.deepEqual(doc.episodios.map((x) => x.finTs), [NOW - 9 * MIN, null, NOW]);
+  });
+
+  it("cerrarEvento_no_se_bloquea_por_episodio_intermedio_sin_finTs", async () => {
+    const e = evento(M(1), NOW - 10 * MIN, {
+      episodios: [
+        { inicioTs: NOW - 10 * MIN, finTs: null, clase: "clientes_en_linea" }, // recortado a la mitad con finTs null
+        { inicioTs: NOW - 5 * MIN, finTs: null, clase: "clientes_en_linea", evidencia: { clientes: [], valores: [] } },
+      ],
+    });
+    await db().collection("eventos").insertOne(e);
+    assert.equal(await E.cerrarEvento(e._id, { cierre: "operador", finTs: null }), false, "un finTs que no es número no cierra ni bloquea");
+    assert.equal(await E.cerrarEvento(e._id, { cierre: "recuperado", finTs: NOW }), true);
+    const doc = await db().collection("eventos").findOne({ _id: e._id });
+    assert.equal(doc.estado, "cerrado");
+    assert.equal(doc.episodios.at(-1).finTs, NOW);
+  });
+
+  it("reconocer_incidente", async () => {
+    const a = evento(M(1), NOW - 10 * MIN, { incidenteId: "torre|T1|1" });
+    const b = evento(M(2), NOW - 9 * MIN, { incidenteId: "torre|T1|1", avisoReabre: true });
+    const c = evento(M(3), NOW - 9 * MIN, { estado: "cerrado", finTs: NOW });
+    await db().collection("eventos").insertMany([a, b, c]);
+    await db().collection("incidentes").insertOne({ _id: "torre|T1|1", alcance: "torre", clave: "T1", estado: "abierto", inicioTs: NOW - 10 * MIN, eventoIds: [a._id, b._id, c._id], repeticiones: 1, fecha: new Date() });
+    const id = q("torre|T1|1");
+    assert.equal((await post(`/incidentes/${id}/reconocer`)).status, 200);
+    assert.equal((await post(`/incidentes/${id}/reconocer`)).status, 200, "repetido");
+    assert.equal((await db().collection("incidentes").findOne({ _id: "torre|T1|1" })).estado, "reconocido");
+    assert.deepEqual((await db().collection("eventos").find({}).sort({ _id: 1 }).toArray()).map((x) => x.estado), ["reconocido", "reconocido", "cerrado"]);
+    await db().collection("incidentes").updateOne({ _id: "torre|T1|1" }, { $set: { estado: "cerrado" } });
+    assert.equal((await post(`/incidentes/${id}/reconocer`)).status, 409);
+    assert.equal((await post(`/incidentes/${q("torre|X|1")}/reconocer`)).status, 404);
+  });
+
+  it("la_ruta_csv_va_antes_que_el_id", async () => {
+    assert.match((await get("/eventos.csv")).headers.get("content-type"), /csv/);
+  });
+});

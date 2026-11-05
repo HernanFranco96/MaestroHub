@@ -11,7 +11,11 @@ import { crearMotor } from "./src/motor/motor.js";
 import { umbrales } from "./src/config/umbrales.js";
 import * as repos from "./src/repos/muestras.js";
 import * as reposEventos from "./src/repos/eventos.js";
+import * as reposLecturas from "./src/repos/lecturas.js";
 import { crearRutaSalud } from "./src/rutas/salud.js";
+import { crearRutaAhora } from "./src/rutas/ahora.js";
+import { crearRutaEventos } from "./src/rutas/eventos.js";
+import { crearRutaAps } from "./src/rutas/aps.js";
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || "0.0.0.0";
@@ -59,6 +63,11 @@ const app = express();
 app.disable("x-powered-by");
 app.get("/api", (_req, res) => res.json({ status: "ok" })); // healthcheck de Docker
 app.use("/api", crearRutaSalud({ colector, repos }));
+const reposRutas = { ...repos, ...reposEventos, ...reposLecturas };
+const rutaAhora = crearRutaAhora({ repos: reposRutas, colector });
+app.use("/api", rutaAhora);
+app.use("/api", crearRutaEventos({ repos: reposRutas, motor, alCambiar: rutaAhora.invalidar }));
+app.use("/api", crearRutaAps({ repos: reposRutas }));
 
 const server = app.listen(PORT, HOST, () => {
   logger.info(`API escuchando en ${HOST}:${PORT}`);

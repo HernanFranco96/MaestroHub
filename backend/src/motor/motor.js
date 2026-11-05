@@ -33,6 +33,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
   let enCurso = false; // una sola ronda a la vez: el estado nunca se guarda con detectores a medio avanzar
   const ultimaGrilla = new Map(); // mac -> { valor, estado } publicado
   const prolongados = new Set(); // eventos ya marcados
+  const aOlvidar = new Map(); // mac -> id del evento que el operador cerró; se aplica al comienzo de la ronda siguiente
 
   async function emitir(evento, datos) {
     try {
@@ -76,6 +77,26 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
     }
     await guardarEstado(ts, false);
     if (!replay) await emitir("ronda", { ts, hueco: true, ceguera: true, resumen: resumir(aps), deltaGrilla: [] });
+  }
+
+  // El operador cerró un evento: el detector lo suelta sin cerrarlo en la base (ya está cerrado) y el agrupador
+  // lo recibe como un cierre, así su incidente puede terminar. Solo si el evento abierto del detector es ese.
+  function aplicarOlvidos(aps, ts) {
+    const cambios = [];
+    for (const [mac, id] of aOlvidar) {
+      const st = detectores[mac];
+      if (!st?.evento) continue;
+      const eventoId = idEvento(mac, st.evento.inicioTs);
+      if (id != null && id !== eventoId) continue;
+      cambios.push({
+        mac, torre: aps.find((a) => a.mac === mac)?.torre ?? null, eventoId,
+        cambio: { tipo: "cierra", clase: st.evento.clase, inicioTs: st.evento.inicioTs, finTs: ts, referencia: st.evento.referencia, cierre: "operador" },
+      });
+      detectores[mac] = { ...estadoInicial(), ultimoTs: st.ultimoTs };
+      prolongados.delete(eventoId);
+    }
+    aOlvidar.clear();
+    return cambios;
   }
 
   // Corre el detector de cada AP. Si falla una escritura el estado de ese AP no avanza: la ronda siguiente
@@ -190,7 +211,9 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
     if (salud === "duda_cnmaestro") dudaTs = ts;
     else if (dudaTs != null && ts - dudaTs > umbrales.incidenteVentanaMs) dudaTs = null;
 
+    const olvidados = aplicarOlvidos(aps, ts);
     const { efectos, paraAgrupar } = await correrDetectores(aps, ts);
+    paraAgrupar.unshift(...olvidados);
 
     const previo = agrupador;
     const { estado: nuevo, cambios } = agrupar(previo, paraAgrupar, ts, conocidos || aps.length, umbrales, dudaTs != null ? { rotulo: ROTULO_DUDA } : {});
@@ -297,5 +320,11 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
     for (const r of lectura.rondas) await ejecutarRonda(r, { replay: true });
   }
 
-  return { reconstruir, procesarRonda, esperarTareas: () => eventos.esperarBandas() };
+  // Lo llama la ruta de cierre del operador: el detector suelta el evento en la ronda siguiente. `id` evita soltar
+  // un evento nuevo del mismo AP.
+  function olvidarEvento(mac, id = null) {
+    aOlvidar.set(mac, id);
+  }
+
+  return { reconstruir, procesarRonda, olvidarEvento, esperarTareas: () => eventos.esperarBandas() };
 }

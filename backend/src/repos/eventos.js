@@ -182,6 +182,8 @@ export async function reclasificarEvento(id, clase, ts) {
 // episodio posterior. true si cerró.
 // `vueltas`: [{ mac, volvioS }] de los clientes del episodio; se escribe por ruta, sin traer sus muestras.
 export async function cerrarEvento(id, { cierre, finTs, vueltas }) {
+  // Un finTs que no es número haría coincidir el filtro con cualquier episodio sin fin y bloquearía el cierre.
+  if (!Number.isFinite(finTs)) return false;
   const set = { estado: "cerrado", cierre, finTs, "episodios.$[ep].finTs": finTs };
   const arrayFilters = [{ "ep.finTs": null }];
   (vueltas ?? []).forEach(({ mac, volvioS }, i) => {
@@ -310,5 +312,6 @@ export function alarmaDeIncidente(i) {
     estado: i.estado, inicioTs: i.inicioTs,
     ...(i.finTs != null ? { finTs: i.finTs } : {}),
     cantidadAps: macs.size, repeticiones: i.repeticiones,
+    eventoIds: i.eventoIds ?? [],
   };
 }

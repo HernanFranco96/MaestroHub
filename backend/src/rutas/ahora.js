@@ -1,0 +1,147 @@
+// GET /api/ahora: salud, resumen, alarmas y grilla de la última hora. Se recalcula una vez por ronda del colector.
+import { Router } from "express";
+import { crearManejar, leerQuery } from "./comun.js";
+import { armarSalud } from "./salud.js";
+import { alarmaDeEvento, alarmaDeIncidente } from "../repos/eventos.js";
+import loggerPorDefecto from "../config/logger.js";
+
+const PASO_MS = 30000;
+const PASOS = 120;
+const HORA_MS = 3600000;
+
+const activo = (e) => e.estado === "abierto" || e.estado === "reconocido";
+
+// Intervalos [inicio, fin] de los eventos de cada AP; fin null = sigue activo.
+function intervalosPorAp(eventos) {
+  const porAp = new Map();
+  for (const e of eventos) {
+    if (!porAp.has(e.mac)) porAp.set(e.mac, []);
+    porAp.get(e.mac).push({ inicio: e.inicioTs, fin: activo(e) ? null : e.finTs ?? null });
+  }
+  return porAp;
+}
+
+const estadoDelPaso = (muestra, ts, intervalos) => {
+  if (muestra?.enLinea === false && muestra.hueco !== true) return "sin_contacto";
+  if (!muestra || muestra.hueco === true || muestra.enLinea == null || typeof muestra.clientes !== "number") return "sin_datos";
+  return intervalos?.some((i) => ts >= i.inicio && (i.fin == null || ts <= i.fin)) ? "evento" : "normal";
+};
+
+function gravedadDe(activos, cerrados) {
+  if (activos.some((e) => e.clase === "ap_sin_contacto")) return 3;
+  if (activos.length) return 2;
+  return cerrados.length ? 1 : 0;
+}
+
+const porMac = (lista) => {
+  const m = new Map();
+  for (const e of lista) {
+    if (!m.has(e.mac)) m.set(e.mac, []);
+    m.get(e.mac).push(e);
+  }
+  return m;
+};
+
+// Arma la grilla, el resumen y las alarmas a partir de lo que leyó la ronda. Sin base ni reloj.
+export function armarAhora({ identidades, estados, abiertos, cerrados, incidentes, fin }) {
+  const inicio = fin - (PASOS - 1) * PASO_MS;
+  const pasos = Array.from({ length: PASOS }, (_, i) => inicio + i * PASO_MS);
+
+  // mac -> muestra por paso; solo entra lo que cae dentro de la ventana de la grilla.
+  const muestras = new Map();
+  let ultimoTs = null;
+  for (const d of estados) {
+    for (const m of d.m ?? []) {
+      const i = Math.round((m.ts - inicio) / PASO_MS);
+      if (i < 0 || i >= PASOS) continue;
+      if (!muestras.has(d.mac)) muestras.set(d.mac, new Array(PASOS).fill(null));
+      muestras.get(d.mac)[i] = m;
+      if (m.hueco !== true && (ultimoTs === null || m.ts > ultimoTs)) ultimoTs = m.ts;
+    }
+  }
+
+  const macs = new Map(identidades.map((a) => [a._id, a]));
+  for (const mac of muestras.keys()) if (!macs.has(mac)) macs.set(mac, { _id: mac });
+
+  const intervalos = intervalosPorAp(abiertos.concat(cerrados));
+  const activosPorAp = porMac(abiertos.filter(activo));
+  const cerradosPorAp = porMac(cerrados);
+
+  const filas = [...macs.values()].map((a) => {
+    const serie = muestras.get(a._id) ?? [];
+    const valores = pasos.map((_, i) => {
+      const m = serie[i];
+      return m && m.hueco !== true && typeof m.clientes === "number" ? m.clientes : null;
+    });
+    const estados_ = pasos.map((ts, i) => estadoDelPaso(serie[i], ts, intervalos.get(a._id)));
+    return {
+      mac: a._id, nombre: a.nombre ?? null, torre: a.torre ?? null, red: a.red ?? null,
+      valores, estados: estados_, gravedad: gravedadDe(activosPorAp.get(a._id) ?? [], cerradosPorAp.get(a._id) ?? []),
+    };
+  });
+  filas.sort((x, y) => y.gravedad - x.gravedad || (x.nombre ?? x.mac).localeCompare(y.nombre ?? y.mac, "es"));
+
+  // Resumen: la última ronda con datos. Un AP sin muestra en esa ronda no cuenta como en línea ni sin contacto.
+  const resumen = { aps: macs.size, apsEnLinea: 0, apsSinContacto: 0, clientes: 0 };
+  if (ultimoTs !== null) {
+    const i = Math.round((ultimoTs - inicio) / PASO_MS);
+    for (const serie of muestras.values()) {
+      const m = serie[i];
+      if (!m || m.hueco === true) continue;
+      if (m.enLinea === true) resumen.apsEnLinea++;
+      if (m.enLinea === false) resumen.apsSinContacto++;
+      if (typeof m.clientes === "number") resumen.clientes += m.clientes;
+    }
+  }
+
+  // Alarmas: una por incidente; un evento de AP dentro de un incidente no se lista aparte.
+  // El sin contacto prolongado va en su lista y no cuenta como alarma.
+  const prolongados = abiertos.filter((e) => e.sinContactoProlongado === true);
+  const idsProlongados = new Set(prolongados.map((e) => e._id));
+  const alarmas = [
+    ...incidentes.filter(activo).map(alarmaDeIncidente),
+    ...abiertos.filter((e) => activo(e) && !e.incidenteId && !idsProlongados.has(e._id)).map(alarmaDeEvento),
+  ].sort((a, b) => b.inicioTs - a.inicioTs);
+  const sinContactoProlongado = prolongados.map((e) => ({
+    id: e._id, mac: e.mac, nombreAp: e.nombreAp ?? null, torre: e.torre ?? null, clase: e.clase, estado: e.estado, inicioTs: e.inicioTs,
+  }));
+
+  return { apsConocidos: identidades.length, cuerpo: { resumen, alarmas, sinContactoProlongado, grilla: { pasos, filas } } };
+}
+
+export function crearRutaAhora({ repos, colector, ahora = () => Date.now(), logger = loggerPorDefecto }) {
+  const router = Router();
+  const manejar = crearManejar(logger);
+  let cache = null; // { clave, promesa }
+
+  async function calcular(ultimaRondaTs) {
+    const fin = Math.floor((ultimaRondaTs ?? ahora()) / PASO_MS) * PASO_MS;
+    const desde = fin - (PASOS - 1) * PASO_MS;
+    const [identidades, estados, abiertos, incidentes, cerrados] = await Promise.all([
+      repos.leerIdentidades(), repos.leerEstadosGrilla(desde), repos.leerEventosAbiertos(),
+      repos.leerIncidentesAbiertos(), repos.leerCerradosDesde(fin - HORA_MS),
+    ]);
+    return armarAhora({ identidades, estados, abiertos, cerrados, incidentes, fin });
+  }
+
+  function datos() {
+    const clave = colector.estado().ultimaRondaTs ?? null;
+    if (!cache || cache.clave !== clave) {
+      const promesa = calcular(clave);
+      const entrada = { clave, promesa };
+      cache = entrada;
+      promesa.catch(() => { if (cache === entrada) cache = null; }); // un error no se queda en la caché
+    }
+    return cache.promesa;
+  }
+
+  router.get("/ahora", manejar(async (req, res) => {
+    leerQuery(req, []);
+    const { apsConocidos, cuerpo } = await datos();
+    res.json({ salud: armarSalud(colector.estado(), apsConocidos, ahora()), ...cuerpo });
+  }));
+
+  // Una acción del operador cambia las alarmas antes de la próxima ronda.
+  router.invalidar = () => { cache = null; };
+  return router;
+}

@@ -1,0 +1,84 @@
+// Listado de AP y detalle de un AP por rango: clientes (estado_ap), métricas (metricas_ap) y eventos.
+import { Router } from "express";
+import { MAC_RE, ErrorHttp, conId, crearManejar, entero, leerQuery, malPedido, reducirSeries, validarParam } from "./comun.js";
+import loggerPorDefecto from "../config/logger.js";
+
+const DIA_MS = 86400000;
+const MAX_RANGO_MS = 30 * DIA_MS;
+const MAX_PUNTOS = 1000;
+const MAX_SERIES_METRICAS = 60;
+
+const publica = ({ _id, nombre, ip, modelo, firmware, torre, red }) => ({ mac: _id, nombre, ip, modelo, firmware, torre, red });
+
+// Una muestra hueco no tiene valores: nunca se presenta lo que quedó guardado en ella.
+export function serieClientes(docs, desde, hasta) {
+  const muestras = docs.flatMap((d) => d.m ?? []).filter((m) => m.ts >= desde && m.ts <= hasta).sort((a, b) => a.ts - b.ts);
+  const v = (m, campo) => (m.hueco === true || typeof m[campo] !== "number" ? null : m[campo]);
+  return {
+    ts: muestras.map((m) => m.ts),
+    series: {
+      valores: muestras.map((m) => v(m, "clientes")),
+      offline: muestras.map((m) => v(m, "offline")),
+      nosta: muestras.map((m) => v(m, "nosta")),
+      enLinea: muestras.map((m) => (m.hueco === true || typeof m.enLinea !== "boolean" ? null : m.enLinea)),
+    },
+  };
+}
+
+// Solo campos numéricos de `metricas`; el nombre de la serie es el de la métrica.
+export function serieMetricas(docs) {
+  const claves = new Set();
+  for (const d of docs) {
+    for (const [k, val] of Object.entries(d.metricas ?? {})) {
+      if (Number.isFinite(val) && claves.size < MAX_SERIES_METRICAS) claves.add(k);
+    }
+  }
+  const series = Object.fromEntries([...claves].map((k) => [k, docs.map((d) => (Number.isFinite(d.metricas?.[k]) ? d.metricas[k] : null))]));
+  return { ts: docs.map((d) => d.lstUpd), series };
+}
+
+export function crearRutaAps({ repos, ahora = () => Date.now(), logger = loggerPorDefecto }) {
+  const router = Router();
+  const manejar = crearManejar(logger);
+
+  router.get("/aps", manejar(async (req, res) => {
+    leerQuery(req, []);
+    const lista = (await repos.leerIdentidades()).map(publica);
+    lista.sort((a, b) => (a.nombre ?? a.mac).localeCompare(b.nombre ?? b.mac, "es"));
+    res.json(lista);
+  }));
+
+  router.get("/ap/:mac", manejar(async (req, res) => {
+    const mac = validarParam(req.params.mac, MAC_RE, "mac_invalida");
+    const q = leerQuery(req, ["desde", "hasta"]);
+    const hasta = q.hasta === undefined ? ahora() : entero(q.hasta);
+    const desde = q.desde === undefined ? hasta - DIA_MS : entero(q.desde);
+    if (desde >= hasta) throw malPedido("rango_invalido");
+    if (hasta - desde > MAX_RANGO_MS) throw malPedido("rango_excesivo");
+
+    const identidad = await repos.leerIdentidad(mac);
+    if (!identidad) throw new ErrorHttp(404, "ap_no_encontrado");
+    const [estados, metricas, eventos] = await Promise.all([
+      repos.leerEstadosDeAp(mac, desde, hasta),
+      repos.leerMetricasDeAp(mac, desde, hasta),
+      repos.leerEventosDeAp(mac, desde, hasta),
+    ]);
+
+    // Clientes: se conserva el mínimo de cada cubeta. Las demás series, el promedio.
+    const c = serieClientes(estados, desde, hasta);
+    const cr = reducirSeries(c.ts, c.series, { valores: "min", enLinea: "min" }, MAX_PUNTOS);
+    const m = serieMetricas(metricas);
+    const mr = reducirSeries(m.ts, m.series, {}, MAX_PUNTOS);
+
+    res.json({
+      identidad: publica(identidad),
+      clientes: { ts: cr.ts, ...cr.series },
+      metricas: { ts: mr.ts, series: mr.series },
+      eventos: eventos.map(conId),
+      rango: { desde, hasta },
+      reducido: cr.reducido || mr.reducido,
+    });
+  }));
+
+  return router;
+}

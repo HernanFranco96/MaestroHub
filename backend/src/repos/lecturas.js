@@ -1,0 +1,160 @@
+// Lecturas y acciones de las rutas de la API. Toda consulta lleva límite y maxTimeMS; ninguna usa joins por AP.
+// Las listas nunca traen la evidencia de los episodios: solo el detalle de un evento.
+import EstadoAp from "../modelos/estadoAp.js";
+import MetricaAp from "../modelos/metricaAp.js";
+import Evento from "../modelos/evento.js";
+import Incidente from "../modelos/incidente.js";
+
+const MAX_TIME_MS = 8000;
+const HORA_MS = 3600000;
+const SIN_EPISODIOS = { episodios: 0 };
+export const MAX_IDS = 2000;
+export const MAX_CSV = 5000;
+const MAX_EVENTOS_AP = 500;
+const MAX_METRICAS = 20000;
+
+const inicioHora = (ts) => Math.floor(ts / HORA_MS) * HORA_MS;
+
+// Todos los valores ya vienen validados como string o número por la ruta: nunca se pasa un objeto.
+export function filtroEventos({ desde, hasta, torre, clase, estado }) {
+  const filtro = {};
+  if (desde != null || hasta != null) {
+    filtro.inicioTs = {};
+    if (desde != null) filtro.inicioTs.$gte = desde;
+    if (hasta != null) filtro.inicioTs.$lte = hasta;
+  }
+  if (torre != null) filtro.torre = torre;
+  if (clase != null) filtro.clase = clase;
+  if (estado != null) filtro.estado = estado;
+  return filtro;
+}
+
+// Pide uno más que `limit` para saber si hay otra página.
+export async function listarEventos(filtro, { skip, limit }) {
+  return Evento.collection
+    .find(filtro, { projection: SIN_EPISODIOS, sort: { inicioTs: -1 }, skip, limit: limit + 1, maxTimeMS: MAX_TIME_MS })
+    .toArray();
+}
+
+export async function listarEventosCsv(filtro) {
+  return Evento.collection
+    .find(filtro, { projection: SIN_EPISODIOS, sort: { inicioTs: -1 }, limit: MAX_CSV + 1, maxTimeMS: MAX_TIME_MS })
+    .toArray();
+}
+
+export async function leerEventosPorIds(ids) {
+  const lista = ids.slice(0, MAX_IDS);
+  if (!lista.length) return [];
+  return Evento.collection
+    .find({ _id: { $in: lista } }, { projection: SIN_EPISODIOS, limit: lista.length, maxTimeMS: MAX_TIME_MS })
+    .toArray();
+}
+
+// Eventos que tocan el rango: empezaron antes de `hasta` y siguen abiertos o cerraron después de `desde`.
+export async function leerEventosDeAp(mac, desde, hasta) {
+  return Evento.collection
+    .find(
+      { mac, inicioTs: { $lte: hasta }, $or: [{ finTs: null }, { finTs: { $gte: desde } }] },
+      { projection: SIN_EPISODIOS, sort: { inicioTs: -1 }, limit: MAX_EVENTOS_AP, maxTimeMS: MAX_TIME_MS },
+    )
+    .toArray();
+}
+
+// Cerrados desde `ts`, sobre el índice (estado, finTs).
+export async function leerCerradosDesde(ts) {
+  return Evento.collection
+    .find({ estado: "cerrado", finTs: { $gte: ts } }, { projection: SIN_EPISODIOS, sort: { finTs: -1 }, limit: MAX_IDS, maxTimeMS: MAX_TIME_MS })
+    .toArray();
+}
+
+// Documentos de estado_ap de todas las horas desde la de `ts`: ~324 AP por hora.
+export async function leerEstadosGrilla(ts) {
+  return EstadoAp.collection
+    .find({ hora: { $gte: new Date(inicioHora(ts)) } }, { projection: { mac: 1, m: 1 }, limit: 5000, maxTimeMS: MAX_TIME_MS })
+    .toArray();
+}
+
+// El _id es "<mac>|<hora ISO>": el rango de un AP se lee sobre el índice del _id, sin tocar a los demás.
+export async function leerEstadosDeAp(mac, desde, hasta) {
+  const desdeId = `${mac}|${new Date(inicioHora(desde)).toISOString()}`;
+  const hastaId = `${mac}|${new Date(hasta).toISOString()}`;
+  return EstadoAp.collection
+    .find({ _id: { $gte: desdeId, $lte: hastaId } }, { projection: { m: 1 }, sort: { _id: 1 }, limit: 800, maxTimeMS: MAX_TIME_MS })
+    .toArray();
+}
+
+// Las más recientes del rango, devueltas en orden ascendente.
+export async function leerMetricasDeAp(mac, desde, hasta) {
+  const docs = await MetricaAp.collection
+    .find(
+      { mac, lstUpd: { $gte: desde, $lte: hasta } },
+      { projection: { _id: 0, lstUpd: 1, metricas: 1 }, sort: { lstUpd: -1 }, limit: MAX_METRICAS, maxTimeMS: MAX_TIME_MS },
+    )
+    .toArray();
+  return docs.reverse();
+}
+
+// --- Acciones del operador. Toda escritura lleva maxTimeMS y filtra por el estado que espera. ---
+
+export async function reconocerEventoAbierto(id) {
+  const r = await Evento.collection.updateOne(
+    { _id: id, estado: "abierto" },
+    { $set: { estado: "reconocido" }, $unset: { avisoReabre: "" } },
+    { maxTimeMS: MAX_TIME_MS },
+  );
+  return r.modifiedCount === 1;
+}
+
+// Cierre del operador: el evento y el episodio abierto del final (el último, si no tiene fin) quedan con `finTs`.
+// Los episodios del medio no se tocan aunque tengan finTs null. true si cerró.
+export async function cerrarEventoOperador(id, finTs) {
+  if (!Number.isFinite(finTs)) return false;
+  const ultimo = { $subtract: [{ $size: "$episodios" }, 1] };
+  const r = await Evento.collection.updateOne(
+    { _id: id, estado: { $ne: "cerrado" } },
+    [
+      {
+        $set: {
+          estado: "cerrado",
+          cierre: "operador",
+          finTs: { $literal: finTs },
+          episodios: {
+            $map: {
+              input: { $range: [0, { $size: "$episodios" }] },
+              as: "i",
+              in: {
+                $let: {
+                  vars: { e: { $arrayElemAt: ["$episodios", "$$i"] } },
+                  in: {
+                    $cond: [
+                      { $and: [{ $eq: ["$$i", ultimo] }, { $eq: [{ $ifNull: ["$$e.finTs", null] }, null] }] },
+                      { $mergeObjects: ["$$e", { finTs: { $literal: finTs } }] },
+                      "$$e",
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    ],
+    { maxTimeMS: MAX_TIME_MS },
+  );
+  return r.modifiedCount === 1;
+}
+
+export async function reconocerIncidenteAbierto(id) {
+  const r = await Incidente.collection.updateOne({ _id: id, estado: "abierto" }, { $set: { estado: "reconocido" } }, { maxTimeMS: MAX_TIME_MS });
+  return r.modifiedCount === 1;
+}
+
+export async function reconocerEventosAbiertos(ids) {
+  const lista = ids.slice(0, MAX_IDS);
+  if (!lista.length) return;
+  await Evento.collection.updateMany(
+    { _id: { $in: lista }, estado: "abierto" },
+    { $set: { estado: "reconocido" }, $unset: { avisoReabre: "" } },
+    { maxTimeMS: MAX_TIME_MS },
+  );
+}

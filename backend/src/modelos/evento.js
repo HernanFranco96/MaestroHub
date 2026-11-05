@@ -30,6 +30,7 @@ esquema.index({ estado: 1, inicioTs: -1 });
 esquema.index({ mac: 1, inicioTs: -1 });
 esquema.index({ torre: 1, inicioTs: -1 });
 esquema.index({ inicioTs: -1 });
+esquema.index({ estado: 1, finTs: -1 }); // cerrados en la última hora, para la grilla de /api/ahora
 esquema.index({ fecha: 1 }, { expireAfterSeconds: 365 * 86400 });
 
 export default mongoose.models.Evento || mongoose.model("Evento", esquema);

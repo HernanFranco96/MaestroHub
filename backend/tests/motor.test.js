@@ -950,4 +950,37 @@ describe("motor", { skip: motivoSalto }, () => {
     assert.equal(n, 3, "con cambio");
     await ctx.motor.esperarTareas();
   });
+
+  describe("cierre del operador: olvidarEvento", () => {
+    const estadoGuardado = () => db().collection("estado_motor").findOne({ _id: "motor" });
+
+    it("el detector suelta el evento en la ronda siguiente y el agrupador lo da por cerrado", async () => {
+      const ctx = nuevo();
+      const t = await caer(ctx, "A1");
+      const id = `A1|${t}`;
+      assert.deepEqual((await estadoGuardado()).agrupador.abiertos, [id]);
+      await db().collection("eventos").updateOne({ _id: id }, { $set: { estado: "cerrado", cierre: "operador", finTs: t + S, "episodios.0.finTs": t + S } });
+      ctx.motor.olvidarEvento("A1", id);
+      await ronda(ctx, t + S, [apM("A1", 5)]);
+      const g = await estadoGuardado();
+      assert.equal(g.detectores.A1.evento, null);
+      assert.deepEqual(g.agrupador.abiertos, []);
+      for (let i = 2; i < 8; i++) await ronda(ctx, t + i * S, [apM("A1", 5)]);
+      const evs = await eventos();
+      assert.equal(evs.length, 1, "no abre otro evento por la misma caída");
+      assert.equal(evs[0].estado, "cerrado");
+      assert.equal(evs[0].cierre, "operador");
+      assert.equal(ctx.alarmas().length, 1, "solo la alarma de la apertura");
+      await ctx.motor.esperarTareas();
+    });
+
+    it("un id que no es el del evento abierto no suelta nada", async () => {
+      const ctx = nuevo();
+      const t = await caer(ctx, "A1");
+      ctx.motor.olvidarEvento("A1", `A1|${t - S}`);
+      await ronda(ctx, t + S, [apM("A1", 5)]);
+      assert.notEqual((await estadoGuardado()).detectores.A1.evento, null);
+      await ctx.motor.esperarTareas();
+    });
+  });
 });

@@ -32,7 +32,8 @@ export function crearColector({ cliente, repos, reloj = relojReal, alRonda, grab
   let timer = null;
   let detenido = true;
   let procesando = null; // promesa de la ronda en curso
-  let consultasVivas = 0; // consultas al cliente que aún no terminaron (aunque se hayan dado por perdidas)
+  let consultasVivas = 0; // consultas de ronda que aún no terminaron (aunque se hayan dado por perdidas)
+  let identidadEnCurso = null; // promesa de la identidad en curso; corre aparte de las rondas
   let ultimaIdentidadTs = null;
   let proximoIntentoIdentidad = 0;
 
@@ -43,10 +44,11 @@ export function crearColector({ cliente, repos, reloj = relojReal, alRonda, grab
 
   // Consulta con tope global de 25 s: el cliente limita cada petición, pero login + reintento
   // pueden sumar más. Si vence, la consulta sigue viva y su resultado se descarta.
-  function consultarConTope(campos) {
-    consultasVivas++;
+  function consultarConTope(campos, esRonda = true) {
+    if (esRonda) consultasVivas++;
     const viva = cliente.consultar(campos);
-    viva.then(() => { consultasVivas--; }, () => { consultasVivas--; });
+    const fin = () => { if (esRonda) consultasVivas--; };
+    viva.then(fin, fin);
     return new Promise((resolve, reject) => {
       const t = reloj.setTimeout(
         () => reject(new ErrorCnMaestro("timeout", `La consulta no terminó en ${LIMITE_RONDA_MS / 1000} s`)),
@@ -75,9 +77,9 @@ export function crearColector({ cliente, repos, reloj = relojReal, alRonda, grab
     await seguro("alRonda", () => alRonda(payload));
   }
 
-  async function registrarHueco(ts, error, tipo, ms) {
-    est.ultimaRondaTs = ts;
-    if (tipo) est.ultimoError = { tipo, mensaje: error, ts };
+  async function registrarHueco(ts, error, tipo, ms, mensaje) {
+    est.ultimaRondaTs = Math.max(est.ultimaRondaTs ?? ts, ts);
+    if (tipo) est.ultimoError = { tipo, mensaje, ts };
     contar(ts, true);
     const huecoMs = est.ultimaExitosaTs == null ? 0 : ts - est.ultimaExitosaTs;
     await seguro("guardarRonda", () => repos.guardarRonda({ ts, ms, bytesRed: 0, equipos: 0, error, hueco: true }));
@@ -108,7 +110,7 @@ export function crearColector({ cliente, repos, reloj = relojReal, alRonda, grab
     const hayNuevas = aps.some((a) => !apsPedidos.has(a.mac));
     if (!(vencida || hayNuevas) || ahora < proximoIntentoIdentidad) return;
     try {
-      const r = await consultarConTope(CAMPOS_IDENTIDAD);
+      const r = await consultarConTope(CAMPOS_IDENTIDAD, false);
       if (detenido) return;
       const lista = normalizarIdentidad(r.equipos);
       await repos.guardarIdentidades(lista);
@@ -129,7 +131,7 @@ export function crearColector({ cliente, repos, reloj = relojReal, alRonda, grab
     } catch (err) {
       if (detenido) return;
       logger.warn({ err }, "Colector: ronda fallida, queda como hueco");
-      await registrarHueco(ts, textoDe(err), tipoDe(err), reloj.ahora() - inicio);
+      await registrarHueco(ts, textoDe(err), tipoDe(err), reloj.ahora() - inicio, err?.message ?? String(err));
       return;
     }
     if (detenido) return;
@@ -148,14 +150,19 @@ export function crearColector({ cliente, repos, reloj = relojReal, alRonda, grab
     }));
     if (grabarEn) await seguro("grabar", () => grabar(ts, r.equipos));
 
-    est.ultimaRondaTs = ts;
+    est.ultimaRondaTs = Math.max(est.ultimaRondaTs ?? ts, ts);
     est.ultimaExitosaTs = ts;
     est.ultimoError = null;
     est.apsEnLinea = aps.filter((a) => a.enLinea === true).length;
     contar(ts, false);
 
     await notificar({ ts, hueco: false, error: null, aps, sms, transiciones, huecoMs });
-    await pedirIdentidad(aps);
+    // Aparte de la ronda: una identidad lenta o colgada no hace hueco en los turnos siguientes.
+    if (!identidadEnCurso) {
+      identidadEnCurso = pedirIdentidad(aps)
+        .catch((err) => logger.error({ err }, "Colector: error inesperado en la identidad"))
+        .finally(() => { identidadEnCurso = null; });
+    }
   }
 
   async function ejecutar(ts) {

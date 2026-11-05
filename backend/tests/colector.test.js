@@ -262,6 +262,45 @@ describe("colector", () => {
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
 
+  it("identidad lenta o colgada no genera huecos y no se solapan dos identidades", async () => {
+    let equipos = [crudoAp("A1")];
+    let maxIdent = 0, enIdent = 0;
+    const { reloj, cliente, colector, llamadas } = montar({
+      ronda: async () => ({ equipos }),
+      ident: async () => { // nunca termina
+        maxIdent = Math.max(maxIdent, ++enIdent);
+        return new Promise(() => {});
+      },
+    });
+    colector.iniciar();
+    await reloj.avanzar(primerSlot() - T0 + 4 * SLOT); // vence a los 25 s y sigue viva
+    equipos = [crudoAp("A1"), crudoAp("A2")]; // MAC nueva con una identidad ya colgada
+    await reloj.avanzar(5 * SLOT);
+    assert.equal(llamadas.length, 10);
+    assert.ok(llamadas.every((l) => l.hueco === false));
+    assert.equal(cliente.llamadasRonda, 10);
+    assert.equal(cliente.llamadasIdent, 1);
+    assert.equal(maxIdent, 1);
+    assert.equal(colector.estado().huecosHoy, 0);
+    await colector.detener();
+  });
+
+  it("ultimoError.mensaje no repite el tipo y un turno saltado no retrocede ultimaRondaTs", async () => {
+    const { reloj, colector } = montar({
+      ronda: (n, rl) => n === 1
+        ? new Promise((res) => rl.setTimeout(() => res({ equipos: [] }), 40000))
+        : Promise.resolve({ equipos: [crudoAp("A1")] }),
+    });
+    colector.iniciar();
+    await reloj.avanzar(primerSlot() - T0 + 26000);
+    const e = colector.estado();
+    assert.equal(e.ultimoError.tipo, "timeout");
+    assert.doesNotMatch(e.ultimoError.mensaje, /^timeout:/);
+    await reloj.avanzar(5000); // turno saltado
+    assert.equal(colector.estado().ultimaRondaTs, primerSlot() + SLOT);
+    await colector.detener();
+  });
+
   it("detener cancela el temporizador", async () => {
     const { reloj, colector, llamadas } = montar();
     colector.iniciar();

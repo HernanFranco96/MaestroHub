@@ -34,14 +34,18 @@ export function agrupar(estadoPrevio, cambiosConAp, ts, total, umbrales = umbral
     if (t === "cierra") {
       e.abiertos = e.abiertos.filter((id) => id !== eventoId);
       const inc = [e.red, ...Object.values(e.torres)].find((i) => i && i.eventoIds.includes(eventoId));
-      if (inc) inc.ultimoCierreTs = cambio.finTs ?? ts;
+      if (inc) inc.ultimoCierreTs = Math.max(inc.ultimoCierreTs ?? -Infinity, cambio.finTs ?? ts);
       continue;
     }
     // abre | reabre
     if (!abierto(eventoId)) e.abiertos.push(eventoId);
     const tk = torre == null ? null : String(torre);
-    if (e.red) sumar(e.red, "red", [eventoId]);
+    // Un evento que ya esta en un incidente se queda ahi. Si no, va a la torre con incidente abierto,
+    // y si la torre no tiene, a la red abierta.
+    const dueno = [e.red, ...Object.values(e.torres)].find((i) => i && i.eventoIds.includes(eventoId));
+    if (dueno) dueno.ultimoCierreTs = null;
     else if (tk != null && e.torres[tk]) sumar(e.torres[tk], "torre", [eventoId]);
+    else if (e.red) sumar(e.red, "red", [eventoId]);
     if (cambio.clase !== CLASE_GRADUAL) {
       const tsEv = t === "abre" ? cambio.inicioTs : ts;
       e.pendientes.push({ mac, torre: torre ?? null, eventoId, ts: tsEv });
@@ -76,14 +80,16 @@ export function agrupar(estadoPrevio, cambiosConAp, ts, total, umbrales = umbral
     if (w) {
       const ids = [];
       const meter = (id) => { if (!ids.includes(id)) ids.push(id); };
-      const enVentana = new Set(w.map((p) => p.eventoId));
+      // Solo se absorben las torres que abrieron dentro de la ventana.
       for (const [k, inc] of Object.entries(e.torres)) {
-        if (!inc.eventoIds.some((id) => enVentana.has(id))) continue;
+        if (inc.aperturaTs < ts - u.incidenteVentanaMs) continue;
         salida.push({ tipo: "cierra", alcance: "torre", clave: inc.clave, eventoIds: [...inc.eventoIds], motivo: "absorbido" });
         inc.eventoIds.forEach(meter);
         delete e.torres[k];
       }
-      w.forEach((p) => meter(p.eventoId));
+      // Los eventos de la ventana que ya estan en una torre que sigue abierta se quedan en ella.
+      const enTorres = new Set(Object.values(e.torres).flatMap((i) => i.eventoIds));
+      w.filter((p) => !enTorres.has(p.eventoId)).forEach((p) => meter(p.eventoId));
       e.red = { clave: "red", eventoIds: ids, ultimoCierreTs: null };
       const apertura = { tipo: "abre", alcance: "red", clave: "red", eventoIds: [...ids] };
       if (rotulo) { e.red.rotulo = rotulo; apertura.rotulo = rotulo; }
@@ -105,14 +111,14 @@ export function agrupar(estadoPrevio, cambiosConAp, ts, total, umbrales = umbral
       const w = buscarVentana(lista, (v) => v.length >= u.incidenteTorreAps);
       if (!w) continue;
       const ids = w.map((p) => p.eventoId);
-      e.torres[k] = { clave: lista[0].torre, eventoIds: ids, ultimoCierreTs: null };
+      e.torres[k] = { clave: lista[0].torre, eventoIds: ids, ultimoCierreTs: null, aperturaTs: ts };
       salida.push({ tipo: "abre", alcance: "torre", clave: lista[0].torre, eventoIds: [...ids] });
     }
   }
 
   // Cierre: todos recuperados y 15 min desde el ultimo cierre. Una recaida lo reinicia.
   const evaluarCierre = (inc, alcance, borrar) => {
-    if (abiertoInc(inc)) { inc.ultimoCierreTs = null; return; }
+    if (abiertoInc(inc)) return;
     if (inc.ultimoCierreTs == null) inc.ultimoCierreTs = ts;
     if (ts - inc.ultimoCierreTs >= u.incidenteCierreMs) {
       salida.push({ tipo: "cierra", alcance, clave: inc.clave, eventoIds: [...inc.eventoIds] });

@@ -207,6 +207,51 @@ describe("incidentes de red", () => {
     const d = s.paso(T0 + 10 * MIN, [abre(50, "A", T0 + 10 * MIN)]);
     assert.deepEqual(d, [{ tipo: "suma", alcance: "red", clave: "red", eventoIds: ["E50"] }]);
   });
+  it("torre_abierta_hace_mas_de_60s_no_se_absorbe_y_no_hay_ids_repetidos", () => {
+    const s = sim(100);
+    s.paso(T0, [abre(1, "A", T0), abre(2, "A", T0), abre(3, "A", T0)]);
+    const t = T0 + 10 * MIN;
+    const c = s.paso(t, [abre(50, "A", t), ...caen(100, 26, ["B", "C"], t)]);
+    assert.equal(c.filter((x) => x.tipo === "cierra").length, 0);
+    assert.ok(s.estado.torres.A);
+    assert.deepEqual(s.estado.torres.A.eventoIds, ["E1", "E2", "E3", "E50"]);
+    assert.ok(s.estado.red);
+    assert.ok(!s.estado.red.eventoIds.includes("E50"));
+    const todos = [...s.estado.red.eventoIds, ...Object.values(s.estado.torres).flatMap((i) => i.eventoIds)];
+    assert.equal(new Set(todos).size, todos.length);
+    // evento nuevo de torre con incidente viejo: va a su torre; de torre sin incidente: a la red
+    const d = s.paso(t + 1000, [abre(60, "A", t + 1000), abre(61, "D", t + 1000)]);
+    assert.deepEqual(d, [
+      { tipo: "suma", alcance: "torre", clave: "A", eventoIds: ["E60"] },
+      { tipo: "suma", alcance: "red", clave: "red", eventoIds: ["E61"] },
+    ]);
+  });
+  it("red_con_torre_absorbida_no_cierra_con_un_ap_abierto", () => {
+    const s = sim(100);
+    s.paso(T0, [abre(1, "A", T0), abre(2, "A", T0), abre(3, "A", T0)]);
+    const t = T0 + 30000;
+    s.paso(t, caen(10, 23, ["B", "C"], t));
+    assert.equal(s.estado.red.eventoIds.length, 26);
+    const cerrar = s.estado.red.eventoIds.filter((id) => id !== "E1");
+    const t1 = t + MIN;
+    s.paso(t1, cerrar.map((id) => cierra(Number(id.slice(1)), "A", t1)));
+    assert.deepEqual(s.paso(t1 + 30 * MIN), []);
+    assert.ok(s.estado.red);
+    const t2 = t1 + 31 * MIN;
+    s.paso(t2, [cierra(1, "A", t2)]);
+    assert.deepEqual(s.paso(t2 + 14 * MIN), []);
+    assert.equal(s.paso(t2 + 15 * MIN)[0].alcance, "red");
+  });
+  it("ultimoCierreTs_no_retrocede", () => {
+    const s = sim();
+    s.paso(T0, [abre(1, "T1", T0), abre(2, "T1", T0), abre(3, "T1", T0)]);
+    const t = T0 + 20 * MIN;
+    s.paso(t, [cierra(1, "T1", t), cierra(2, "T1", t - 5 * MIN)]);
+    s.paso(t + MIN, [cierra(3, "T1", t - 10 * MIN)]);
+    assert.equal(s.estado.torres.T1.ultimoCierreTs, t);
+    assert.deepEqual(s.paso(t + 14 * MIN), []);
+    assert.equal(s.paso(t + 15 * MIN).length, 1);
+  });
   it("rotulo_cnmaestro_en_el_incidente_de_red", () => {
     const s = sim(100);
     const r = "Posible falla de cnMaestro o de su enlace";

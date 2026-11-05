@@ -161,6 +161,8 @@ describe("motor", { skip: motivoSalto }, () => {
     assert.equal(r.ceguera, true);
     assert.equal(r.hueco, true);
     assert.deepEqual(r.deltaGrilla, []);
+    assert.equal(r.resumen.aps, 6, "aps significa AP conocidos, igual que /api/ahora");
+    assert.equal(r.error, null, "ceguera por lista caida: sin error de consulta");
     // Todos los AP quedan con muestra hueco, incluidos los que llegaron.
     const desde = await R.leerEstadosDesde(tsC);
     for (const m of macs) {
@@ -171,6 +173,8 @@ describe("motor", { skip: motivoSalto }, () => {
     const tsE = tsC + S;
     await ctx.motor.procesarRonda({ ts: tsE, hueco: true, error: "timeout: x", aps: [], sms: [], transiciones: [], huecoMs: S });
     assert.equal(ctx.rondas().at(-1).ceguera, true);
+    assert.deepEqual(ctx.rondas().at(-1).error, { tipo: "timeout" }, "la ronda ciega informa el tipo de error");
+    assert.equal(ctx.rondas().at(-1).resumen.aps, 6);
     assert.deepEqual(await eventos(), []);
     assert.equal(ctx.alarmas().length, 0);
     // La ronda siguiente, normal, no ve caída.

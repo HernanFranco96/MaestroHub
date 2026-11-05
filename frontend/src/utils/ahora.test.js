@@ -146,3 +146,17 @@ test("resumenVista: sin vigencia nunca muestra cifras", () => {
   assert.ok(resumenVista(r, false).every((x) => x.valor === "sin datos"));
   assert.ok(resumenVista(null, true).every((x) => x.valor === "sin datos"));
 });
+
+test("avisoCeguera: el tipo que trae la ronda manda sobre salud", () => {
+  const a = avisoCeguera({ ceguera: true, errorTipo: "certificado", ultimaTs: 1 }, null);
+  assert.equal(a.texto, "El certificado de cnMaestro no coincide. No se están tomando muestras.");
+  const b = avisoCeguera({ ceguera: true, errorTipo: "timeout", ultimaTs: 1 }, { ultimoError: { tipo: "certificado", ts: 5 } });
+  assert.match(b.texto, /no respondió a tiempo/);
+});
+test("filtrarYOrdenar: una fila cuyo ultimo estado es evento o sin contacto cuenta como con gravedad", () => {
+  const conUltimo = (mac, estado, gravedad = 0) => ({ ...fila(mac, gravedad), valores: [5], estados: [estado] });
+  const filas = [conUltimo("n", "normal"), conUltimo("e", "evento"), conUltimo("s", "sin_contacto"), conUltimo("g", "normal", 1)];
+  assert.deepEqual(filtrarYOrdenar(filas, {}).map((f) => f.mac), ["s", "e", "g"]);
+  assert.equal(filaVista(conUltimo("s", "sin_contacto"), [T0], true).gravedad, 3);
+  assert.equal(filaVista(conUltimo("e", "evento"), [T0], true).gravedad, 2);
+});

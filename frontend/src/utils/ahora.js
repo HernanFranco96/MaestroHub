@@ -13,10 +13,18 @@ export function textoCelda(valor, estado) {
   return { texto: String(valor), simbolo: "normal", etiqueta: `${valor} clientes` };
 }
 
+// La gravedad del servidor llega con la foto y no se actualiza en vivo: un AP que cae después de cargar tiene
+// gravedad 0 pero su último estado ya lo dice. Se toma lo peor de las dos.
+export function gravedadEfectiva(f) {
+  const ultimo = f.estados?.[f.estados.length - 1];
+  const delUltimo = ultimo === "sin_contacto" ? 3 : ultimo === "evento" ? 2 : 0;
+  return Math.max(f.gravedad ?? 0, delUltimo);
+}
+
 export function filtrarYOrdenar(filas, { torre = "", red = "", verTodos = false } = {}) {
   return (filas ?? [])
-    .filter((f) => (verTodos || f.gravedad > 0) && (!torre || f.torre === torre) && (!red || f.red === red))
-    .sort((a, b) => b.gravedad - a.gravedad || comparar(nombreDe(a), nombreDe(b)));
+    .filter((f) => (verTodos || gravedadEfectiva(f) > 0) && (!torre || f.torre === torre) && (!red || f.red === red))
+    .sort((a, b) => gravedadEfectiva(b) - gravedadEfectiva(a) || comparar(nombreDe(a), nombreDe(b)));
 }
 
 export function opcionesFiltro(filas) {
@@ -53,7 +61,7 @@ export function filaVista(fila, pasos, vigente) {
   // Un hueco dentro del tramo no esconde los valores que sí hay: sin_datos solo si no hay ninguno.
   const celdas = [...tramos].map(([ts, t]) => celda(ts, t.valor, t.estado === "sin_datos" && t.valor !== null ? "normal" : t.estado));
   const ultimo = largo ? celda(pasos[largo - 1], valorEn(largo - 1), estadoEn(largo - 1)) : celda(0, null, "sin_datos");
-  return { mac: fila.mac, nombre: fila.nombre ?? null, torre: fila.torre ?? null, red: fila.red ?? null, gravedad: fila.gravedad ?? 0, celdas, ultimo };
+  return { mac: fila.mac, nombre: fila.nombre ?? null, torre: fila.torre ?? null, red: fila.red ?? null, gravedad: gravedadEfectiva(fila), celdas, ultimo };
 }
 
 const mismaCelda = (a, b) => a.ts === b.ts && a.texto === b.texto && a.simbolo === b.simbolo;
@@ -110,10 +118,14 @@ const TEXTO_ERROR = {
 
 // Aviso de ceguera: la ronda lo marca, o el colector tiene un error posterior a la última muestra buena
 // (un error anterior ya se superó). Devuelve null o { tipo, texto }.
+// El tipo que trae la ronda (evento del socket o foto) manda; salud solo completa.
 export function avisoCeguera(ronda, salud) {
   const err = salud?.ultimoError;
   const vigente = err && (typeof err.ts !== "number" || typeof ronda?.ultimaTs !== "number" || err.ts >= ronda.ultimaTs);
-  if (vigente) return { tipo: err.tipo ?? null, texto: TEXTO_ERROR[err.tipo] ?? `cnMaestro no está disponible. ${SIN_MUESTRAS}` };
+  if (ronda?.errorTipo || vigente) {
+    const tipo = ronda?.errorTipo ?? err.tipo ?? null;
+    return { tipo, texto: TEXTO_ERROR[tipo] ?? `cnMaestro no está disponible. ${SIN_MUESTRAS}` };
+  }
   if (ronda?.ceguera === true) return { tipo: null, texto: `cnMaestro devolvió muy pocos AP. ${SIN_MUESTRAS}` };
   return null;
 }

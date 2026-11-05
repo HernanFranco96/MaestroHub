@@ -49,3 +49,33 @@ test("ronda con hueco posterior marca el hueco sin tocar la grilla", () => {
 test("aplicarRonda sin estado previo lo deja en null", () => {
   assert.equal(aplicarRonda(null, { ts: 1, deltaGrilla: [] }), null);
 });
+
+test("ronda ciega no pisa el resumen ni la grilla y avisa el tipo de error", () => {
+  const previa = fusionarFoto(foto(), []).ronda;
+  const r = aplicarRonda(previa, { ts: 90000, hueco: true, ceguera: true, error: { tipo: "certificado" }, resumen: { aps: 0, apsEnLinea: 0, apsSinContacto: 0, clientes: 0 }, deltaGrilla: [] });
+  assert.deepEqual(r.resumen, previa.resumen);
+  assert.equal(r.ceguera, true);
+  assert.equal(r.errorTipo, "certificado");
+  assert.equal(r.ultimaTs, previa.ultimaTs);
+  const sano = aplicarRonda(r, { ts: 120000, hueco: false, ceguera: false, resumen: { aps: 1, apsEnLinea: 1, apsSinContacto: 0, clientes: 5 }, deltaGrilla: [] });
+  assert.equal(sano.ceguera, false);
+  assert.equal(sano.errorTipo, null);
+  assert.equal(sano.resumen.clientes, 5);
+});
+test("ronda con hueco sin ceguera tampoco pisa el resumen", () => {
+  const previa = fusionarFoto(foto(), []).ronda;
+  const r = aplicarRonda(previa, { ts: 90000, hueco: true, ceguera: false, resumen: { aps: 0, apsEnLinea: 0, apsSinContacto: 0, clientes: 0 }, deltaGrilla: [] });
+  assert.deepEqual(r.resumen, previa.resumen);
+});
+test("foto con error vigente del colector arranca en ceguera con su tipo", () => {
+  const f = foto({ salud: { ultimaExitosaTs: 60000, ultimoError: { tipo: "certificado", ts: 90000 } } });
+  const { ronda: r } = fusionarFoto(f, []);
+  assert.equal(r.ceguera, true);
+  assert.equal(r.errorTipo, "certificado");
+});
+test("foto con error anterior a la ultima muestra buena no marca ceguera", () => {
+  const f = foto({ salud: { ultimaExitosaTs: 60000, ultimoError: { tipo: "http", ts: 30000 } } });
+  const { ronda: r } = fusionarFoto(f, []);
+  assert.equal(r.ceguera, false);
+  assert.equal(r.errorTipo, null);
+});

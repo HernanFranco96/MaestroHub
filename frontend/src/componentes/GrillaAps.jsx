@@ -1,7 +1,7 @@
-import { memo, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
-import { estabilizarFilas, filaVista, filtrarYOrdenar, horaCorta, opcionesFiltro } from "../utils/ahora.js";
+import { estabilizarFilas, filaVista, filtrarYOrdenar, gravedadEfectiva, horaCorta, opcionesFiltro } from "../utils/ahora.js";
 
 const CLASE_CELDA = {
   normal: "text-texto",
@@ -50,13 +50,15 @@ function GrillaAps({ grilla, vigente }) {
   const visibles = useMemo(() => {
     if (!filas || !pasos) return [];
     const vistas = filtrarYOrdenar(filas, { torre, red, verTodos }).map((f) => filaVista(f, pasos, vigente));
-    const estables = estabilizarFilas(previas.current, vistas);
-    previas.current = new Map(estables.map((f) => [f.mac, f]));
-    return estables;
+    return estabilizarFilas(previas.current, vistas);
   }, [filas, pasos, torre, red, verTodos, vigente]);
+  // La referencia se actualiza fuera del render, ya con lo que se dibujó.
+  useEffect(() => {
+    previas.current = new Map(visibles.map((f) => [f.mac, f]));
+  }, [visibles]);
 
   const total = filas?.length ?? 0;
-  const ocultas = verTodos ? 0 : (filas ?? []).filter((f) => f.gravedad === 0 && (!torre || f.torre === torre) && (!red || f.red === red)).length;
+  const ocultas = verTodos ? 0 : (filas ?? []).filter((f) => gravedadEfectiva(f) === 0 && (!torre || f.torre === torre) && (!red || f.red === red)).length;
   const columnas = visibles[0]?.celdas ?? [];
 
   return (

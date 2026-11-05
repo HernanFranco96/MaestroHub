@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import { aplicarAlarma } from "../utils/grilla.js";
 import { aplicarRonda, fusionarFoto } from "../utils/fusion.js";
+import { crearRecargaAgrupada } from "../utils/recargaAgrupada.js";
 import { edadSegundos, estadoFrescura } from "../utils/frescura.js";
 import { pedirJson } from "./useApi.js";
 
@@ -56,6 +57,8 @@ export function useTiempoReal() {
       }
     };
     recargaRef.current = cargar;
+    // La gravedad de cada AP no viaja en el delta: tras una alarma se vuelve a pedir la foto, una vez cada 3 s como máximo.
+    const recargaPorAlarma = crearRecargaAgrupada(() => { if (vivo) cargar(); }, 3000);
 
     const socket = io(import.meta.env.VITE_SOCKET_URL || undefined);
     socket.on("connect", () => {
@@ -76,12 +79,16 @@ export function useTiempoReal() {
     socket.on("alarma", (a) => {
       if (!a || typeof a !== "object" || a.id == null) return;
       if (cargando) bufer.push({ tipo: "alarma", datos: a });
-      else setAlarmas((lista) => aplicarAlarma(lista, a));
+      else {
+        setAlarmas((lista) => aplicarAlarma(lista, a));
+        recargaPorAlarma.pedir();
+      }
     });
 
     return () => {
       vivo = false;
       clearTimeout(temporizador);
+      recargaPorAlarma.cancelar();
       control?.abort();
       recargaRef.current = null;
       socket.removeAllListeners();
@@ -103,15 +110,20 @@ export function useFrescura(ultimaTs, conectado) {
   return { estado: estadoFrescura(ultimaTs, ahora, conectado), edadS: edadSegundos(ultimaTs, ahora) };
 }
 
-// Solo el nombre del estado de frescura ("vigente" | "demorado" | "sin_datos"). Se evalúa cada segundo pero solo
-// vuelve a dibujar a quien lo usa cuando el estado cambia, no cada segundo como useFrescura.
+// Solo el nombre del estado de frescura ("vigente" | "demorado" | "sin_datos"). Se calcula en el propio render (sin
+// destello al cambiar ultimaTs o la conexión); cada segundo se revisa y solo se vuelve a dibujar si el valor cambió.
 export function useEstadoFrescura(ultimaTs, conectado) {
-  const [estado, setEstado] = useState(() => estadoFrescura(ultimaTs, Date.now(), conectado));
+  const actual = estadoFrescura(ultimaTs, Date.now(), conectado);
+  const [, redibujar] = useReducer((n) => n + 1, 0);
+  const mostrado = useRef(actual);
   useEffect(() => {
-    const evaluar = () => setEstado(estadoFrescura(ultimaTs, Date.now(), conectado));
-    evaluar();
-    const id = setInterval(evaluar, 1000);
+    mostrado.current = actual;
+  });
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (estadoFrescura(ultimaTs, Date.now(), conectado) !== mostrado.current) redibujar();
+    }, 1000);
     return () => clearInterval(id);
   }, [ultimaTs, conectado]);
-  return estado;
+  return actual;
 }

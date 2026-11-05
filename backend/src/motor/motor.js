@@ -14,12 +14,19 @@ const PROLONGADO_MS = 86400000;
 const ROTULO_DUDA = "Posible falla de cnMaestro o de su enlace";
 const ARRANQUE_INTENTOS = 5;
 
-const resumir = (aps) => ({
-  aps: aps.length,
+// aps = AP conocidos (como /api/ahora), no los que llegaron en esta ronda.
+const resumir = (aps, conocidos = 0) => ({
+  aps: Math.max(conocidos, aps.length),
   apsEnLinea: aps.filter((a) => a.enLinea === true).length,
   apsSinContacto: aps.filter((a) => a.enLinea === false).length,
   clientes: aps.reduce((s, a) => s + (a.clientesOnline ?? 0), 0),
 });
+
+// El colector escribe el error como "tipo: mensaje"; la interfaz solo necesita el tipo.
+const tipoDeError = (error) => {
+  const m = typeof error === "string" ? /^([a-z_]+):/.exec(error) : null;
+  return m ? { tipo: m[1] } : null;
+};
 
 export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anillo, logger = loggerPorDefecto, esperaReintentoMs = 2000 }) {
   const eventos = crearCambiosEvento({ repos, anillo, logger });
@@ -92,7 +99,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
   const estabaEnLinea = (st) => st != null && st.ultimoTs != null && st.falsas === 0;
 
   // Sin datos: cada AP recibe una muestra hueco (el detector no cambia con ella, no hace falta evaluarla).
-  async function rondaCiega(ronda, aps, replay) {
+  async function rondaCiega(ronda, aps, replay, conocidos) {
     const { ts } = ronda;
     try {
       await repos.marcarHuecos(ts, [...new Set([...Object.keys(detectores), ...aps.map((a) => a.mac)])]);
@@ -100,7 +107,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
       logger.error({ err }, "Motor: no se pudieron marcar los huecos");
     }
     await guardarEstado(ts, false);
-    if (!replay) await emitir("ronda", { ts, hueco: true, ceguera: true, resumen: resumir(aps), deltaGrilla: [] });
+    if (!replay) await emitir("ronda", { ts, hueco: true, ceguera: true, error: tipoDeError(ronda.error), resumen: resumir(aps, conocidos), deltaGrilla: [] });
   }
 
   // El operador cerró un evento: el detector lo suelta sin cerrarlo en la base (ya está cerrado) y el agrupador
@@ -228,7 +235,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
     const salud = clasificarRonda({
       error: error || hueco, apsRecibidos: aps.length, apsConocidos: conocidos, sinContactoNuevos,
     }, umbrales);
-    if (salud === "ceguera") return rondaCiega(ronda, aps, replay);
+    if (salud === "ceguera") return rondaCiega(ronda, aps, replay, conocidos);
 
     // Los eventos de contacto abren recién en la 2.ª muestra false, cuando ya no son "nuevos":
     // la duda sigue vigente durante la ventana del incidente.
@@ -251,7 +258,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
 
     await retirarAlarmasDeAp(cambios);
     for (const a of alarmas) await emitirAlarma(a);
-    if (!replay) await emitir("ronda", { ts, hueco: false, ceguera: false, resumen: resumir(aps), deltaGrilla: deltaGrilla(aps) });
+    if (!replay) await emitir("ronda", { ts, hueco: false, ceguera: false, resumen: resumir(aps, conocidos), deltaGrilla: deltaGrilla(aps) });
     return undefined;
   }
 

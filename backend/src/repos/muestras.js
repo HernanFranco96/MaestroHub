@@ -134,3 +134,8 @@ export async function leerUltimasMetricas(mac, n) {
     .find({ mac }, { projection: { _id: 0 }, sort: { lstUpd: -1 }, limit: Math.max(1, Math.floor(n)), maxTimeMS: MAX_TIME_MS })
     .toArray();
 }
+
+// Cantidad de identidades de AP conocidas (coleccion aps, ~324 documentos).
+export async function contarAps() {
+  return Ap.collection.countDocuments({}, { maxTimeMS: MAX_TIME_MS });
+}

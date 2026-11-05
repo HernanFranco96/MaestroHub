@@ -1,6 +1,6 @@
 // ./src/config/db.js
 import mongoose from "mongoose";
-import logger from "../lib/logger.js";
+import logger from "./logger.js";
 
 export async function conectarDB() {
     try {

@@ -1,18 +1,35 @@
+x-registro: &registro
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   mongodb:
-    image: mongo:7
+    # La CPU virtual de la VM no tiene AVX: Mongo >= 5 no arranca, por eso 4.4.
+    image: mongo:4.4
     container_name: maestrohub-mongodb
     restart: unless-stopped
+    command: ["--wiredTigerCacheSizeGB", "0.25"]
+    # La VM comparte memoria con ngn-app (3,8 GB sin swap).
+    mem_limit: 700m
+    cpus: 1.0
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
       MONGO_INITDB_DATABASE: ${MONGO_DATABASE}
+      # Los lee backend/mongo-init/01-usuario.js al crear el volumen.
+      MONGO_DATABASE: ${MONGO_DATABASE}
+      MONGO_APP_USER: ${MONGO_APP_USER}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD}
     volumes:
-      - mongo_data:/data/db
+      - mongo_epmp:/data/db
+      - ./backend/mongo-init:/docker-entrypoint-initdb.d:ro
     networks:
       - maestrohub-net
+    logging: *registro
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      test: ["CMD", "mongo", "--quiet", "--eval", "db.adminCommand('ping')"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -25,24 +42,31 @@ services:
       dockerfile: Dockerfile
     container_name: maestrohub-backend
     restart: unless-stopped
-    env_file:
-      - .env
+    mem_limit: 400m
+    cpus: 0.5
     environment:
       NODE_ENV: production
       PORT: 3000
       HOST: 0.0.0.0
-      MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/${MONGO_DATABASE}?authSource=admin
-      # Opcional: si se define API_KEY (acá y en el build del frontend, ver
-      # abajo), la REST API y los WebSockets empiezan a exigirla. Si se deja
-      # vacía, el backend queda abierto como hasta ahora.
-      API_KEY: ${API_KEY:-}
+      # Usuario propio con readWrite sobre la base; sin credenciales de root.
+      # Si la clave tiene caracteres especiales, va codificada como URL.
+      MONGO_URI: mongodb://${MONGO_APP_USER}:${MONGO_APP_PASSWORD}@mongodb:27017/${MONGO_DATABASE}?authSource=${MONGO_DATABASE}
+      CNMAESTRO_HOST: ${CNMAESTRO_HOST}
+      CNMAESTRO_USER: ${CNMAESTRO_USER}
+      CNMAESTRO_PASS: ${CNMAESTRO_PASS}
+      CNMAESTRO_CERT_PATH: ${CNMAESTRO_CERT_PATH:-certs/cnmaestro.pem}
+      # Opcional: directorio donde se graba cada ronda cruda en gzip (hay que montarlo).
+      GRABAR_RONDAS: ${GRABAR_RONDAS:-}
+    volumes:
+      - ./certs:/app/certs:ro
     depends_on:
       mongodb:
         condition: service_healthy
     networks:
       - maestrohub-net
+    logging: *registro
     ports:
-      - "${BACKEND_PORT:-3000}:3000"
+      - "127.0.0.1:${BACKEND_PORT:-3000}:3000"
     healthcheck:
       test:
         [
@@ -56,6 +80,7 @@ services:
       retries: 3
       start_period: 15s
 
+  # La Tarea 13 rehace el frontend; mientras tanto sigue declarado.
   frontend:
     build:
       context: ./frontend
@@ -66,11 +91,13 @@ services:
         VITE_API_KEY: ${API_KEY:-}
     container_name: maestrohub-frontend
     restart: unless-stopped
+    mem_limit: 64m
     depends_on:
       backend:
         condition: service_healthy
     networks:
       - maestrohub-net
+    logging: *registro
     ports:
       - "${FRONTEND_PORT:-8080}:80"
     healthcheck:
@@ -85,4 +112,10 @@ networks:
     driver: bridge
 
 volumes:
+  mongo_epmp:
+  # Datos de la etapa anterior (Mongo con root). Ningún servicio lo monta: se declara
+  # como externo y con nombre fijo solo para que `docker compose down -v` no lo borre.
+  # No eliminar sin confirmación expresa.
   mongo_data:
+    external: true
+    name: maestrohub_mongo_data

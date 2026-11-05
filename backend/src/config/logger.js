@@ -1,4 +1,4 @@
-// ./src/lib/logger.js
+// ./src/config/logger.js
 import pino from "pino";
 
 const logger = pino({

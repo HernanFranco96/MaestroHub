@@ -12,6 +12,8 @@ export const MAX_IDS = 2000;
 export const MAX_CSV = 5000;
 const MAX_EVENTOS_AP = 500;
 const MAX_METRICAS = 20000;
+const MAX_TIME_REPORTE_MS = 20000;
+const MAX_TIME_FRANJA_MS = 5000;
 
 const inicioHora = (ts) => Math.floor(ts / HORA_MS) * HORA_MS;
 
@@ -169,4 +171,29 @@ export async function reconocerEventosAbiertos(ids) {
     { $set: { estado: "reconocido" }, $unset: { avisoReabre: "" } },
     { maxTimeMS: MAX_TIME_MS },
   );
+}
+
+// --- Reporte de coincidencias ---
+
+export const MAX_EVENTOS_REPORTE = 5000;
+
+// Eventos del rango sin lo que pesa y el reporte no usa (clientes y series de la evidencia). Sobre el índice de inicioTs
+// (o torre + inicioTs), sin joins.
+export async function leerEventosReporte(filtro) {
+  return Evento.collection
+    .find(filtro, {
+      projection: { "episodios.evidencia.clientes": 0, "episodios.evidencia.valores.serie": 0 },
+      sort: { inicioTs: -1 },
+      limit: MAX_EVENTOS_REPORTE + 1,
+      allowDiskUse: true,
+      maxTimeMS: MAX_TIME_REPORTE_MS,
+    })
+    .toArray();
+}
+
+// Las `n` métricas del AP anteriores a `ts`, por el índice (mac, lstUpd).
+export async function leerMetricasAntes(mac, ts, n) {
+  return MetricaAp.collection
+    .find({ mac, lstUpd: { $lt: ts } }, { projection: { _id: 0, agregadosSm: 0 }, sort: { lstUpd: -1 }, limit: n, maxTimeMS: MAX_TIME_FRANJA_MS })
+    .toArray();
 }

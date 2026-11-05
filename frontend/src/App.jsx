@@ -7,10 +7,10 @@ import Ajustes from "./paginas/Ajustes.jsx";
 import Evento from "./paginas/Evento.jsx";
 import Incidente from "./paginas/Incidente.jsx";
 import NoEncontrada from "./paginas/NoEncontrada.jsx";
-import Reportes from "./paginas/Reportes.jsx";
 
-// La pantalla de AP trae recharts: se carga solo al abrirla.
+// Las pantallas con gráficos traen recharts: se cargan solo al abrirlas.
 const Ap = lazy(() => import("./paginas/Ap.jsx"));
+const Reportes = lazy(() => import("./paginas/Reportes.jsx"));
 
 export default function App() {
   return (
@@ -22,7 +22,7 @@ export default function App() {
             <Route path="/eventos/:id" element={<Evento />} />
             <Route path="/incidentes/:id" element={<Incidente />} />
             <Route path="/ap/:mac" element={<Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Ap /></Suspense>} />
-            <Route path="/reportes" element={<Reportes />} />
+            <Route path="/reportes" element={<Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Reportes /></Suspense>} />
             <Route path="/ajustes" element={<Ajustes />} />
             <Route path="*" element={<NoEncontrada />} />
           </Route>

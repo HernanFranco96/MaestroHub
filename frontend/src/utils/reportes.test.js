@@ -1,0 +1,62 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { fechasARango, filasGrafico, filasHora, fraseCondicion, nombreCondicion, pctTexto, rangoPorDefecto, urlReporte } from "./reportes.js";
+
+const cond = (e, n, extra = {}) => ({
+  condicion: "cpu_fuera", enEventos: { n: e[0], total: e[1], pct: e[2] }, enNormal: { n: n[0], total: n[1], pct: n[2] },
+  distingue: false, pocosCasos: false, ...extra,
+});
+
+test("frase: no distingue", () => {
+  assert.equal(fraseCondicion(cond([12, 20, 60], [55, 100, 55])),
+    "Coincide en 12 de 20 eventos (60 %) y en 55 de 100 períodos normales (55 %). No distingue.");
+});
+
+test("frase: distingue, y pocos casos nunca concluye", () => {
+  assert.match(fraseCondicion(cond([12, 20, 60], [20, 100, 20], { distingue: true })), /Aparece más antes de los eventos\.$/);
+  assert.match(fraseCondicion(cond([2, 20, 10], [60, 100, 60], { distingue: true })), /Aparece menos antes de los eventos\.$/);
+  assert.match(fraseCondicion(cond([3, 5, 60], [20, 100, 20], { pocosCasos: true })), /Pocos casos: no concluyente\.$/);
+  assert.doesNotMatch(fraseCondicion(cond([12, 20, 60], [20, 100, 20], { distingue: true })), /caus/i);
+});
+
+test("porcentaje con coma decimal y sin dato", () => {
+  assert.equal(pctTexto(33.3), "33,3 %");
+  assert.equal(pctTexto(null), "sin dato");
+});
+
+test("nombres de condicion en castellano", () => {
+  assert.equal(nombreCondicion("cpu_fuera"), "CPU fuera de lo normal");
+  assert.equal(nombreCondicion("cambio_rfFreq"), "Cambio de frecuencia");
+  assert.equal(nombreCondicion("rara_fuera"), "rara fuera de lo normal");
+  assert.equal(nombreCondicion("otra"), "otra");
+});
+
+test("fechas: dia completo local, validaciones y maximo de 90 dias", () => {
+  const r = fechasARango("2026-11-01", "2026-11-05");
+  assert.equal(r.desde, new Date(2026, 10, 1).getTime());
+  assert.equal(r.hasta, new Date(2026, 10, 6).getTime() - 1);
+  assert.ok(fechasARango("2026-11-05", "2026-11-01").error);
+  assert.ok(fechasARango("", "2026-11-01").error);
+  assert.ok(fechasARango("2026-02-30", "2026-03-01").error);
+  assert.ok(!fechasARango("2026-08-08", "2026-11-05").error, "90 dias");
+  assert.ok(fechasARango("2026-08-01", "2026-11-05").error, "mas de 90 dias");
+});
+
+test("rango por defecto: 30 dias incluido hoy", () => {
+  const ahora = new Date(2026, 10, 5, 12).getTime();
+  const { desde, hasta } = rangoPorDefecto(ahora);
+  assert.equal(hasta, "2026-11-05");
+  assert.equal(desde, "2026-10-07");
+  assert.ok(!fechasARango(desde, hasta).error);
+});
+
+test("url: parametros y csv, torre codificada", () => {
+  assert.equal(urlReporte({ desde: 1, hasta: 2, torre: null }), "/api/reportes/coincidencias?desde=1&hasta=2");
+  assert.equal(urlReporte({ desde: 1, hasta: 2, torre: "Cerro Sur" }, true), "/api/reportes/coincidencias.csv?desde=1&hasta=2&torre=Cerro+Sur");
+});
+
+test("filas del grafico", () => {
+  assert.deepEqual(filasGrafico([{ clave: "A", eventos: 3 }, { clave: "B", eventos: 2 }], 1), [{ nombre: "A", eventos: 3 }]);
+  assert.deepEqual(filasGrafico(undefined), []);
+  assert.deepEqual(filasHora([{ hora: 3, eventos: 1 }]), [{ nombre: "03 h", eventos: 1 }]);
+});

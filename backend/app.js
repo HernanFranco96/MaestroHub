@@ -17,6 +17,7 @@ import { crearRutaSalud } from "./src/rutas/salud.js";
 import { crearRutaAhora } from "./src/rutas/ahora.js";
 import { crearRutaEventos } from "./src/rutas/eventos.js";
 import { crearRutaAps } from "./src/rutas/aps.js";
+import { crearRutaReportes } from "./src/rutas/reportes.js";
 import { crearSockets } from "./src/sockets.js";
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -71,6 +72,7 @@ const rutaAhora = crearRutaAhora({ repos: reposRutas, colector });
 app.use("/api", rutaAhora);
 app.use("/api", crearRutaEventos({ repos: reposRutas, motor, alCambiar: rutaAhora.invalidar }));
 app.use("/api", crearRutaAps({ repos: reposRutas }));
+app.use("/api", crearRutaReportes({ repos: reposRutas }));
 
 server.listen(PORT, HOST, () => {
   logger.info(`API escuchando en ${HOST}:${PORT}`);

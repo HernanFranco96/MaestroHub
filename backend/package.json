@@ -5,7 +5,8 @@
   "main": "capturar_100.js",
   "scripts": {
     "start": "node app.js",
-    "dev": "node --watch app.js"
+    "dev": "node --watch app.js",
+    "test": "node --test"
   },
   "keywords": [],
   "author": "",
@@ -17,7 +18,6 @@
     "express": "^5.2.1",
     "mongoose": "^9.8.0",
     "node-cron": "^4.6.0",
-    "nodemon": "^3.1.14",
     "pino": "^10.3.1",
     "socket.io": "^4.8.3"
   }

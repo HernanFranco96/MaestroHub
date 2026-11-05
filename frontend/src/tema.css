@@ -1,5 +1,5 @@
 /* Tema único, oscuro. Los colores viven aquí y se usan por nombre (bg-fondo, text-secundario...). Las pruebas
-   de src/utils/contraste.test.js comprueban el contraste de estos valores (ver src/utils/colores.js). */
+   de src/utils/contraste.test.js leen este archivo y comprueban el contraste. */
 @theme {
   --color-fondo: #0F172A;
   --color-tarjeta: #1B2336;

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
-import { aplicarAlarma, aplicarDelta } from "../utils/grilla.js";
+import { aplicarAlarma } from "../utils/grilla.js";
+import { aplicarRonda, fusionarFoto } from "../utils/fusion.js";
 import { edadSegundos, estadoFrescura } from "../utils/frescura.js";
 import { pedirJson } from "./useApi.js";
 
@@ -20,28 +21,38 @@ export function useTiempoReal() {
   useEffect(() => {
     let vivo = true;
     let control = null;
+    let cargando = false;
+    let bufer = []; // eventos del socket que llegan mientras se pide la foto
+    let intentos = 0;
+    let temporizador = null;
 
     const cargar = async () => {
-      control?.abort();
+      clearTimeout(temporizador);
+      control?.abort(); // una respuesta de una carga anterior a la ultima reconexion se descarta
       const propio = new AbortController();
       control = propio;
+      cargando = true;
+      bufer = [];
       try {
-        const ahora = await pedirJson("/api/ahora", propio.signal);
+        const foto = await pedirJson("/api/ahora", propio.signal);
         if (!vivo || propio.signal.aborted) return;
-        setAlarmas(Array.isArray(ahora.alarmas) ? ahora.alarmas : []);
-        setRonda({
-          ultimaTs: ahora.salud?.ultimaExitosaTs ?? null,
-          hueco: false,
-          ceguera: false,
-          resumen: ahora.resumen ?? null,
-          salud: ahora.salud ?? null,
-          grilla: ahora.grilla ?? null,
-          sinContactoProlongado: ahora.sinContactoProlongado ?? [],
-        });
+        const fusion = fusionarFoto(foto, bufer);
+        cargando = false;
+        bufer = [];
+        intentos = 0;
+        setAlarmas(fusion.alarmas);
+        setRonda(fusion.ronda);
         setError(null);
       } catch (err) {
-        if (err?.name === "AbortError" || !vivo) return;
+        if (err?.name === "AbortError" || !vivo || propio.signal.aborted) return;
+        cargando = false;
+        bufer = [];
         setError(err);
+        // Con el socket conectado no habra otra conexion que dispare la recarga: reintenta con espera creciente.
+        if (socket.connected) {
+          temporizador = setTimeout(cargar, Math.min(30000, 1000 * 2 ** intentos));
+          intentos += 1;
+        }
       }
     };
     recargaRef.current = cargar;
@@ -49,31 +60,28 @@ export function useTiempoReal() {
     const socket = io(import.meta.env.VITE_SOCKET_URL || undefined);
     socket.on("connect", () => {
       setConectado(true);
+      intentos = 0;
       cargar();
     });
-    socket.on("disconnect", () => setConectado(false));
+    socket.on("disconnect", () => {
+      setConectado(false);
+      clearTimeout(temporizador);
+    });
     socket.on("connect_error", () => setConectado(false));
     socket.on("ronda", (r) => {
       if (!r || typeof r !== "object") return;
-      setRonda((previa) => {
-        if (!previa) return previa; // todavía no hay estado base: lo trae la recarga
-        const conDatos = r.hueco !== true;
-        return {
-          ...previa,
-          ultimaTs: conDatos && typeof r.ts === "number" ? r.ts : previa.ultimaTs,
-          hueco: r.hueco === true,
-          ceguera: r.ceguera === true,
-          resumen: r.resumen ?? previa.resumen,
-          grilla: conDatos ? aplicarDelta(previa.grilla, r.deltaGrilla, r.ts) : previa.grilla,
-        };
-      });
+      if (cargando) bufer.push({ tipo: "ronda", datos: r });
+      else setRonda((previa) => aplicarRonda(previa, r));
     });
     socket.on("alarma", (a) => {
-      if (a && typeof a === "object" && a.id != null) setAlarmas((lista) => aplicarAlarma(lista, a));
+      if (!a || typeof a !== "object" || a.id == null) return;
+      if (cargando) bufer.push({ tipo: "alarma", datos: a });
+      else setAlarmas((lista) => aplicarAlarma(lista, a));
     });
 
     return () => {
       vivo = false;
+      clearTimeout(temporizador);
       control?.abort();
       recargaRef.current = null;
       socket.removeAllListeners();

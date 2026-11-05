@@ -240,6 +240,41 @@ describe("motor", { skip: motivoSalto }, () => {
     await ctx2.motor.esperarTareas();
   });
 
+  it("alarma agrupada: al abrir el incidente se retiran las alarmas de AP ya publicadas y al sumar se actualiza", async () => {
+    const macs = ["A1", "A2", "A3", "A4"];
+    const otros = Array.from({ length: 12 }, (_, i) => `X${i}`);
+    await db().collection("aps").deleteMany({});
+    await R.guardarIdentidades([...macs, ...otros].map((m) => identidad(m)));
+    const ctx = nuevo();
+    const lista = (caidos) => [...macs.map((m) => apM(m, caidos.includes(m) ? 5 : 20)), ...otros.map((m) => apM(m, 3))];
+    let t = T0;
+    for (let i = 0; i < 6; i++, t += S) await ronda(ctx, t, lista([]));
+    await ronda(ctx, t, lista(["A1"])); t += S;
+    await ronda(ctx, t, lista(["A1", "A2"])); t += S;
+    assert.deepEqual(ctx.alarmas().map((a) => [a.alcance, a.clave, a.estado]), [["ap", "A1", "abierto"], ["ap", "A2", "abierto"]]);
+    await ronda(ctx, t, lista(["A1", "A2", "A3"])); t += S;
+    const [inc] = await incidentes();
+    assert.equal(inc.alcance, "torre");
+    const tras = ctx.alarmas().slice(2);
+    const retiradas = tras.filter((a) => a.retirada);
+    assert.deepEqual(retiradas.map((a) => [a.alcance, a.clave, a.estado, a.retirada]).sort(), [["ap", "A1", "cerrado", true], ["ap", "A2", "cerrado", true]]);
+    assert.ok(retiradas.every((a) => a.id.startsWith(a.clave + "|")), "la retirada lleva el id de la alarma de AP");
+    const abierta = tras.filter((a) => a.alcance === "torre");
+    assert.equal(abierta.length, 1);
+    assert.equal(abierta[0].cantidadAps, 3);
+    assert.equal(tras.length, 3, "A3 nunca tuvo alarma de AP");
+
+    const n = ctx.alarmas().length;
+    await ronda(ctx, t, lista(["A1", "A2", "A3", "A4"])); t += S;
+    const nuevas = ctx.alarmas().slice(n);
+    assert.equal(nuevas.length, 1, "solo la alarma del incidente; A4 no tiene alarma de AP");
+    assert.equal(nuevas[0].id, inc._id);
+    assert.equal(nuevas[0].cantidadAps, 4);
+    assert.equal(nuevas[0].eventoIds.length, 4);
+    assert.ok(!nuevas[0].retirada);
+    await ctx.motor.esperarTareas();
+  });
+
   it("transiciones_sm_se_guardan: colector real, anillo compartido y motor", async () => {
     let t = T0 - 100;
     const timers = [];

@@ -74,8 +74,14 @@ describe("aceptación con grabación real", { skip: motivoSalto }, () => {
 
   it("revisado: alarmas, una por incidente y por AP suelto, sin una por cada AP de torre-Y", () => {
     const cuenta = (alcance, estado) => r.alarmas.filter((a) => a.alcance === alcance && a.estado === estado).length;
-    assert.equal(r.alarmas.length, 10);
-    assert.equal(cuenta("torre", "abierto"), 3);
+    // Cada suma a un incidente republica su alarma con la cantidad de AP al día: 3 aperturas y 6 actualizaciones.
+    const delIncidente = r.alarmas.filter((a) => a.alcance === "torre");
+    assert.equal(new Set(delIncidente.map((a) => a.id)).size, 3, "tres incidentes distintos");
+    assert.equal(delIncidente.length, 9);
+    assert.equal(r.alarmas.length, 16);
+    assert.deepEqual(r.incidentes.map((i) => [i._id, i.eventoIds.length]).sort(),
+      [...new Map(delIncidente.map((a) => [a.id, a.cantidadAps])).entries()].sort(), "la última alarma de cada incidente trae todos sus AP");
+    assert.equal(cuenta("torre", "abierto"), 9);
     assert.equal(cuenta("ap", "abierto"), 5); // torre-be4d2f 2, torre-9b80c7 1, torre-e6f051 2
     assert.equal(cuenta("ap", "cerrado"), 2); // torre-e6f051 se recupera
     assert.equal(r.alarmas.filter((a) => a.alcance === "ap" && r.afectados.includes(a.clave)).length, 0);

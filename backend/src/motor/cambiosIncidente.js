@@ -40,6 +40,7 @@ export function crearCambiosIncidente({ repos, logger }) {
     if (!id) return;
     await repos.sumarAIncidente(id, c.eventoIds);
     await repos.asignarIncidente(c.eventoIds, id);
+    return repos.leerIncidente(id); // para publicar la alarma con la cantidad de AP y los eventos al día
   }
 
   // Un error en un cambio no impide aplicar los siguientes. Devuelve las alarmas a publicar.
@@ -51,7 +52,7 @@ export function crearCambiosIncidente({ repos, logger }) {
         let doc = null;
         if (c.tipo === "abre") doc = await abrir(c, ts, nuevo);
         else if (c.tipo === "cierra") doc = await cerrar(c, ts, previo);
-        else await sumar(c, previo, nuevo);
+        else doc = await sumar(c, previo, nuevo);
         if (doc) alarmas.push(alarmaDeIncidente(doc));
       } catch (err) {
         logger.error({ err, cambio: c.tipo, clave: c.clave }, "Motor: no se pudo aplicar el cambio de incidente");

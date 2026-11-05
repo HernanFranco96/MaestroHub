@@ -44,6 +44,7 @@ let llamadas = {};
 let olvidados = [];
 let cambios = 0;
 let rutaAhora;
+let reloj = () => NOW;
 
 function contar(repos) {
   const out = {};
@@ -59,7 +60,7 @@ async function levantar(over = {}) {
   const motor = { olvidarEvento: (...a) => { olvidados.push(a); } };
   const app = express();
   const logger = { info() {}, warn() {}, error() {}, debug() {} };
-  const ahoraRuta = crearRutaAhora({ repos, colector, ahora: () => NOW, logger });
+  const ahoraRuta = crearRutaAhora({ repos, colector, ahora: () => reloj(), logger });
   app.use("/api", ahoraRuta);
   if (!Object.keys(over).length) rutaAhora = ahoraRuta;
   app.use("/api", crearRutaEventos({ repos, motor, ahora: () => NOW, logger, alCambiar: () => { cambios++; ahoraRuta.invalidar(); } }));
@@ -80,7 +81,7 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
   });
   beforeEach(async () => {
     for (const c of ["eventos", "incidentes", "estado_ap", "metricas_ap", "aps"]) await db().collection(c).deleteMany({});
-    llamadas = {}; olvidados = []; cambios = 0; ultimaRonda = NOW;
+    llamadas = {}; olvidados = []; cambios = 0; ultimaRonda = NOW; reloj = () => NOW;
     rutaAhora.invalidar();
   });
   after(async () => {
@@ -155,6 +156,32 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
     ultimaRonda = NOW + S;
     await get("/ahora");
     assert.equal(llamadas.leerEventosAbiertos, 2);
+  });
+
+  it("ahora_evento_de_incidente_cerrado_sigue_como_alarma", async () => {
+    await db().collection("aps").insertMany([identidad(M(1), "A"), identidad(M(2), "B")]);
+    await sembrarEstado(M(1), NOW - S, NOW);
+    const cerrado = { _id: `torre|T1|${NOW - 90 * MIN}`, alcance: "torre", clave: "T1", estado: "cerrado", inicioTs: NOW - 90 * MIN, finTs: NOW - 60 * MIN, eventoIds: [`${M(1)}|${NOW - 90 * MIN}`], repeticiones: 1, fecha: new Date() };
+    const abierto = { _id: `torre|T1|${NOW - 5 * MIN}`, alcance: "torre", clave: "T1", estado: "abierto", inicioTs: NOW - 5 * MIN, eventoIds: [`${M(2)}|${NOW - 5 * MIN}`], repeticiones: 1, fecha: new Date() };
+    await db().collection("incidentes").insertMany([cerrado, abierto]);
+    await db().collection("eventos").insertMany([
+      evento(M(1), NOW - 90 * MIN, { incidenteId: cerrado._id }), // su incidente cerro y el evento sigue abierto
+      evento(M(2), NOW - 5 * MIN, { incidenteId: abierto._id }),
+    ]);
+    const b = await (await get("/ahora")).json();
+    assert.deepEqual(b.alarmas.map((a) => a.id).sort(), [abierto._id, `${M(1)}|${NOW - 90 * MIN}`].sort());
+  });
+
+  it("ahora_cache_vence_a_los_30_s_aunque_el_colector_no_anote_rondas", async () => {
+    await db().collection("aps").insertOne(identidad(M(1), "A"));
+    await sembrarEstado(M(1), NOW - S, NOW);
+    await get("/ahora");
+    reloj = () => NOW + 29000;
+    await get("/ahora");
+    assert.equal(llamadas.leerEventosAbiertos, 1, "dentro de 30 s sigue la cache");
+    reloj = () => NOW + 31000;
+    await get("/ahora");
+    assert.equal(llamadas.leerEventosAbiertos, 2, "pasados 30 s se recalcula");
   });
 
   it("ap_rango_excesivo_400", async () => {

@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import http from "node:http";
 import express from "express";
 import mongoose from "mongoose";
 
@@ -16,6 +17,7 @@ import { crearRutaSalud } from "./src/rutas/salud.js";
 import { crearRutaAhora } from "./src/rutas/ahora.js";
 import { crearRutaEventos } from "./src/rutas/eventos.js";
 import { crearRutaAps } from "./src/rutas/aps.js";
+import { crearSockets } from "./src/sockets.js";
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || "0.0.0.0";
@@ -44,8 +46,10 @@ await repos.asegurarIndices();
 await reposEventos.asegurarIndicesEventos();
 
 const anillo = crearAnilloSm(10);
-// La Tarea 12 pone aquí los sockets.
-const publicar = (evento, datos) => logger.debug({ evento, datos }, "Motor: publicar");
+const app = express();
+const server = http.createServer(app);
+const sockets = crearSockets(server);
+const publicar = (evento, datos) => sockets.publicar(evento, datos);
 const motor = crearMotor({ repos: { ...repos, ...reposEventos }, umbrales, publicar, anillo });
 try {
   await motor.reconstruir();
@@ -59,7 +63,6 @@ const colector = crearColector({
   cliente, repos, anillo, alRonda: motor.procesarRonda, grabarEn: process.env.GRABAR_RONDAS || undefined,
 });
 
-const app = express();
 app.disable("x-powered-by");
 app.get("/api", (_req, res) => res.json({ status: "ok" })); // healthcheck de Docker
 app.use("/api", crearRutaSalud({ colector, repos }));
@@ -69,7 +72,7 @@ app.use("/api", rutaAhora);
 app.use("/api", crearRutaEventos({ repos: reposRutas, motor, alCambiar: rutaAhora.invalidar }));
 app.use("/api", crearRutaAps({ repos: reposRutas }));
 
-const server = app.listen(PORT, HOST, () => {
+server.listen(PORT, HOST, () => {
   logger.info(`API escuchando en ${HOST}:${PORT}`);
   colector.iniciar();
 });
@@ -81,7 +84,7 @@ async function cerrar(senal) {
   logger.info(`${senal}: deteniendo colector y cerrando conexiones`);
   // docker stop da 10 s: no se espera más de 3 s a la ronda en curso.
   await Promise.race([colector.detener(), new Promise((r) => setTimeout(r, 3000))]);
-  server.close();
+  await sockets.cerrar(); // desconecta a los clientes y cierra el servidor HTTP
   await mongoose.disconnect().catch(() => {});
   process.exit(0);
 }

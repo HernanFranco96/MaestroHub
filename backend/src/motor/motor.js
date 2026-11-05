@@ -33,6 +33,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
   let enCurso = false; // una sola ronda a la vez: el estado nunca se guarda con detectores a medio avanzar
   const ultimaGrilla = new Map(); // mac -> { valor, estado } publicado
   const prolongados = new Set(); // eventos ya marcados
+  const alarmasApVivas = new Set(); // ids de eventos con alarma de AP publicada y sin retirar (solo en memoria)
   const aOlvidar = new Map(); // mac -> id del evento que el operador cerró; se aplica al comienzo de la ronda siguiente
 
   async function emitir(evento, datos) {
@@ -41,6 +42,29 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
     } catch (err) {
       logger.error({ err, evento }, "Motor: falló publicar");
     }
+  }
+
+  // Un evento que ya tenía alarma de AP y pasa a un incidente: el navegador la quita, la alarma del incidente la reemplaza.
+  async function retirarAlarmasDeAp(cambios) {
+    for (const c of cambios) {
+      if (c.tipo !== "abre" && c.tipo !== "suma") continue;
+      for (const id of c.eventoIds ?? []) {
+        if (!alarmasApVivas.delete(id)) continue;
+        const corte = id.lastIndexOf("|");
+        await emitir("alarma", {
+          id, alcance: "ap", clave: id.slice(0, corte), estado: "cerrado", inicioTs: Number(id.slice(corte + 1)),
+          cantidadAps: 1, retirada: true,
+        });
+      }
+    }
+  }
+
+  async function emitirAlarma(a) {
+    if (a.alcance === "ap") {
+      if (a.estado === "cerrado") alarmasApVivas.delete(a.id);
+      else alarmasApVivas.add(a.id);
+    }
+    await emitir("alarma", a);
   }
 
   async function guardarEstado(ts, hayCambios) {
@@ -225,7 +249,8 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
     const confirmo = await eventos.revisarConfirmaciones(aps, ts);
     await guardarEstado(ts, paraAgrupar.length > 0 || cambios.length > 0 || confirmo);
 
-    for (const a of alarmas) await emitir("alarma", a);
+    await retirarAlarmasDeAp(cambios);
+    for (const a of alarmas) await emitirAlarma(a);
     if (!replay) await emitir("ronda", { ts, hueco: false, ceguera: false, resumen: resumir(aps), deltaGrilla: deltaGrilla(aps) });
     return undefined;
   }

@@ -8,6 +8,7 @@ import loggerPorDefecto from "../config/logger.js";
 const PASO_MS = 30000;
 const PASOS = 120;
 const HORA_MS = 3600000;
+const CACHE_MAX_MS = 30000; // si el colector deja de anotar rondas la caché no se congela
 
 const activo = (e) => e.estado === "abierto" || e.estado === "reconocido";
 
@@ -98,9 +99,12 @@ export function armarAhora({ identidades, estados, abiertos, cerrados, incidente
   // El sin contacto prolongado va en su lista y no cuenta como alarma.
   const prolongados = abiertos.filter((e) => e.sinContactoProlongado === true);
   const idsProlongados = new Set(prolongados.map((e) => e._id));
+  // Un evento cuyo incidente ya no está abierto se lista como alarma propia si sigue activo.
+  const incidentesActivos = incidentes.filter(activo);
+  const idsIncidentes = new Set(incidentesActivos.map((i) => i._id));
   const alarmas = [
-    ...incidentes.filter(activo).map(alarmaDeIncidente),
-    ...abiertos.filter((e) => activo(e) && !e.incidenteId && !idsProlongados.has(e._id)).map(alarmaDeEvento),
+    ...incidentesActivos.map(alarmaDeIncidente),
+    ...abiertos.filter((e) => activo(e) && !idsIncidentes.has(e.incidenteId) && !idsProlongados.has(e._id)).map(alarmaDeEvento),
   ].sort((a, b) => b.inicioTs - a.inicioTs);
   const sinContactoProlongado = prolongados.map((e) => ({
     id: e._id, mac: e.mac, nombreAp: e.nombreAp ?? null, torre: e.torre ?? null, clase: e.clase, estado: e.estado, inicioTs: e.inicioTs,
@@ -112,7 +116,7 @@ export function armarAhora({ identidades, estados, abiertos, cerrados, incidente
 export function crearRutaAhora({ repos, colector, ahora = () => Date.now(), logger = loggerPorDefecto }) {
   const router = Router();
   const manejar = crearManejar(logger);
-  let cache = null; // { clave, promesa }
+  let cache = null; // { clave, promesa, creadaMs }
 
   async function calcular(ultimaRondaTs) {
     const fin = Math.floor((ultimaRondaTs ?? ahora()) / PASO_MS) * PASO_MS;
@@ -126,9 +130,10 @@ export function crearRutaAhora({ repos, colector, ahora = () => Date.now(), logg
 
   function datos() {
     const clave = colector.estado().ultimaRondaTs ?? null;
-    if (!cache || cache.clave !== clave) {
+    const ahoraMs = ahora();
+    if (!cache || cache.clave !== clave || ahoraMs - cache.creadaMs >= CACHE_MAX_MS) {
       const promesa = calcular(clave);
-      const entrada = { clave, promesa };
+      const entrada = { clave, promesa, creadaMs: ahoraMs };
       cache = entrada;
       promesa.catch(() => { if (cache === entrada) cache = null; }); // un error no se queda en la caché
     }

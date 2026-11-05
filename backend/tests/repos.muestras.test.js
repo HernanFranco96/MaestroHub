@@ -1,16 +1,9 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import mongoose from "mongoose";
+import { conectarMongoPrueba } from "./conectarMongo.js";
 
-const URI = process.env.MONGO_URI_PRUEBA || "mongodb://127.0.0.1:27118/maestrohub_prueba";
-
-let motivoSalto = false;
-try {
-  await mongoose.connect(URI, { serverSelectionTimeoutMS: 2000 });
-} catch (e) {
-  motivoSalto = `Mongo de prueba no disponible en ${URI} (levantar con tests/mongo-prueba.sh up): ${e.message}`;
-  console.warn(motivoSalto);
-}
+const motivoSalto = await conectarMongoPrueba();
 
 const R = motivoSalto ? null : await import("../src/repos/muestras.js");
 const db = () => mongoose.connection.db;

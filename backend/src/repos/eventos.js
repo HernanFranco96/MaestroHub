@@ -15,6 +15,7 @@ const HORA_MS = 3600000;
 const DIA_MS = 86400000;
 const ID_ESTADO = "motor";
 const ABIERTOS = ["abierto", "reconocido"];
+const EPISODIOS_CON_EVIDENCIA = 3; // los primeros y los últimos: acota el documento si el AP oscila
 
 export async function asegurarIndicesEventos() {
   for (const M of [Evento, Incidente]) await M.createIndexes();
@@ -74,13 +75,39 @@ export async function marcarHuecos(ts, macs) {
 
 // --- Eventos ---
 
+// Documento completo, con la evidencia. No es para la ronda.
 export async function leerEvento(id) {
   return Evento.collection.findOne({ _id: id }, { maxTimeMS: MAX_TIME_MS });
 }
 
+// Las lecturas de la ronda no traen la evidencia.
+export async function leerResumenEvento(id) {
+  return Evento.collection.findOne({ _id: id }, { projection: { "episodios.evidencia": 0 }, maxTimeMS: MAX_TIME_MS });
+}
+
+export async function leerEventoParaCierre(id) {
+  return Evento.collection.findOne(
+    { _id: id },
+    { projection: { confirmada: 1, "episodios.inicioTs": 1, "episodios.finTs": 1, "episodios.evidencia.clientes.mac": 1 }, maxTimeMS: MAX_TIME_MS },
+  );
+}
+
+// Lo que necesita confirmarAlVolver: sin series ni clientes.
+export async function leerEventoParaConfirmar(id) {
+  return Evento.collection.findOne(
+    { _id: id },
+    {
+      projection: {
+        "episodios.finTs": 1, "episodios.evidencia.valores.campo": 1, "episodios.evidencia.valores.ultimo": 1, "episodios.evidencia.ultimosDiscretos": 1,
+      },
+      maxTimeMS: MAX_TIME_MS,
+    },
+  );
+}
+
 export async function leerEventosAbiertos() {
   return Evento.collection
-    .find({ estado: { $in: ABIERTOS } }, { projection: { "episodios.evidencia": 0 }, sort: { inicioTs: -1 }, limit: 2000, maxTimeMS: MAX_TIME_MS })
+    .find({ estado: { $in: ABIERTOS } }, { projection: { episodios: 0 }, sort: { inicioTs: -1 }, limit: 2000, maxTimeMS: MAX_TIME_MS })
     .toArray();
 }
 
@@ -98,15 +125,46 @@ export async function crearEvento({ _id, ...doc }) {
 }
 
 // Agrega el episodio salvo que ya exista uno con ese inicio (ronda). true si lo agregó.
+// En la misma escritura, el episodio que deja de ser de los últimos queda en { inicioTs, finTs, clase }.
 export async function reabrirEvento(id, { clase, referencia, episodio }) {
+  const total = { $size: "$episodios" };
+  const conserva = EPISODIOS_CON_EVIDENCIA;
   const r = await Evento.collection.updateOne(
     { _id: id, "episodios.inicioTs": { $ne: episodio.inicioTs } },
-    {
-      $set: { estado: "abierto", clase, referencia },
-      $unset: { cierre: "", finTs: "" },
-      $inc: { repeticiones: 1 },
-      $push: { episodios: episodio },
-    },
+    [
+      {
+        $set: {
+          estado: "abierto",
+          clase: { $literal: clase },
+          referencia: { $literal: referencia },
+          repeticiones: { $add: ["$repeticiones", 1] },
+          episodios: {
+            $concatArrays: [
+              {
+                $map: {
+                  input: { $range: [0, total] },
+                  as: "i",
+                  in: {
+                    $let: {
+                      vars: { e: { $arrayElemAt: ["$episodios", "$$i"] } },
+                      in: {
+                        $cond: [
+                          { $and: [{ $gte: ["$$i", conserva] }, { $lt: ["$$i", { $subtract: [total, conserva - 1] }] }] },
+                          { inicioTs: "$$e.inicioTs", finTs: "$$e.finTs", clase: "$$e.clase" },
+                          "$$e",
+                        ],
+                      },
+                    },
+                  },
+                },
+              },
+              [{ $literal: episodio }],
+            ],
+          },
+        },
+      },
+      { $unset: ["cierre", "finTs"] },
+    ],
   );
   return r.modifiedCount === 1;
 }
@@ -122,33 +180,47 @@ export async function reclasificarEvento(id, clase, ts) {
 
 // Cierra el episodio abierto. Sin efecto si ya está cerrado, si este cierre ya se aplicó o si hay un
 // episodio posterior. true si cerró.
-export async function cerrarEvento(id, { cierre, finTs, clientes }) {
+// `vueltas`: [{ mac, volvioS }] de los clientes del episodio; se escribe por ruta, sin traer sus muestras.
+export async function cerrarEvento(id, { cierre, finTs, vueltas }) {
+  const set = { estado: "cerrado", cierre, finTs, "episodios.$[ep].finTs": finTs };
+  const arrayFilters = [{ "ep.finTs": null }];
+  (vueltas ?? []).forEach(({ mac, volvioS }, i) => {
+    set[`episodios.$[ep].evidencia.clientes.$[c${i}].volvioS`] = volvioS;
+    arrayFilters.push({ [`c${i}.mac`]: mac });
+  });
   const r = await Evento.collection.updateOne(
     { _id: id, estado: { $ne: "cerrado" }, episodios: { $not: { $elemMatch: { $or: [{ finTs }, { inicioTs: { $gt: finTs } }] } } } },
-    { $set: { estado: "cerrado", cierre, finTs, "episodios.$[ep].finTs": finTs, "episodios.$[ep].evidencia.clientes": clientes } },
-    { arrayFilters: [{ "ep.finTs": null }] },
+    { $set: set },
+    { arrayFilters },
   );
   return r.modifiedCount === 1;
 }
 
-// `resultados` sigue el orden de evidencia.valores. Solo toca esas rutas: no pisa una confirmación.
+// `resultados` sigue el orden de evidencia.valores. Solo toca esas rutas: no pisa una confirmación
+// ni le devuelve evidencia a un episodio ya recortado.
 export async function guardarBandas(id, inicioEpisodio, resultados) {
   const set = {};
   resultados.forEach(({ banda, estado }, i) => {
     set[`episodios.$[ep].evidencia.valores.${i}.banda`] = banda;
     set[`episodios.$[ep].evidencia.valores.${i}.estado`] = estado;
   });
-  await Evento.collection.updateOne({ _id: id }, { $set: set }, { arrayFilters: [{ "ep.inicioTs": inicioEpisodio }] });
+  await Evento.collection.updateOne({ _id: id }, { $set: set }, { arrayFilters: [{ "ep.inicioTs": inicioEpisodio, "ep.evidencia": { $exists: true } }] });
 }
 
-export async function guardarConfirmacion(id, finTs, { confirmada, motivos, posterior, claseEpisodio }) {
-  const set = { confirmada, motivosConfirmacion: motivos, "episodios.$[ep].evidencia.posterior": posterior };
-  if (claseEpisodio) set["episodios.$[ep].clase"] = claseEpisodio;
-  await Evento.collection.updateOne({ _id: id }, { $set: set }, { arrayFilters: [{ "ep.finTs": finTs }] });
+export async function guardarConfirmacion(id, finTs, { confirmada, motivos, posterior }) {
+  await Evento.collection.updateOne(
+    { _id: id },
+    { $set: { confirmada, motivosConfirmacion: motivos, "episodios.$[ep].evidencia.posterior": posterior } },
+    { arrayFilters: [{ "ep.finTs": finTs, "ep.evidencia": { $exists: true } }] },
+  );
 }
 
 export async function marcarProlongado(id) {
   await Evento.collection.updateOne({ _id: id, estado: { $ne: "cerrado" } }, { $set: { sinContactoProlongado: true } });
+}
+
+export async function desmarcarProlongado(id) {
+  await Evento.collection.updateOne({ _id: id }, { $set: { sinContactoProlongado: false } });
 }
 
 export async function marcarAvisoReabre(id) {

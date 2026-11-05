@@ -76,13 +76,13 @@ export function crearColector({ cliente, repos, reloj = relojReal, alRonda, grab
     await seguro("alRonda", () => alRonda(payload));
   }
 
-  async function registrarHueco(ts, error, tipo, ms, mensaje) {
+  async function registrarHueco(ts, error, tipo, ms, mensaje, extra = {}) {
     est.ultimaRondaTs = Math.max(est.ultimaRondaTs ?? ts, ts);
     if (tipo) est.ultimoError = { tipo, mensaje, ts };
     contar(ts, true);
     const huecoMs = est.ultimaExitosaTs == null ? 0 : ts - est.ultimaExitosaTs;
     await seguro("guardarRonda", () => repos.guardarRonda({ ts, ms, bytesRed: 0, equipos: 0, error, hueco: true }));
-    await notificar({ ts, hueco: true, error, aps: [], sms: [], transiciones: [], huecoMs });
+    await notificar({ ts, hueco: true, error, aps: [], sms: [], transiciones: [], huecoMs, ...extra });
   }
 
   function detectarTransiciones(ts, sms) {
@@ -166,7 +166,7 @@ export function crearColector({ cliente, repos, reloj = relojReal, alRonda, grab
 
   async function ejecutar(ts) {
     if (procesando || consultasVivas > 0) {
-      await registrarHueco(ts, "La ronda anterior sigue en curso: se saltea este turno", null, 0);
+      await registrarHueco(ts, "La ronda anterior sigue en curso: se saltea este turno", null, 0, undefined, { salteada: true });
       return;
     }
     procesando = ronda(ts).catch((err) => logger.error({ err }, "Colector: error inesperado en la ronda"));

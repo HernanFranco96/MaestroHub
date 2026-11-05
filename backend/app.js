@@ -43,7 +43,13 @@ const anillo = crearAnilloSm(10);
 // La Tarea 12 pone aquí los sockets.
 const publicar = (evento, datos) => logger.debug({ evento, datos }, "Motor: publicar");
 const motor = crearMotor({ repos: { ...repos, ...reposEventos }, umbrales, publicar, anillo });
-await motor.reconstruir();
+try {
+  await motor.reconstruir();
+} catch (err) {
+  // restart: unless-stopped lo reintenta; seguir sin estado pisaría el estado bueno.
+  logger.error({ err }, "No se pudo leer el estado del motor al arrancar");
+  process.exit(1);
+}
 
 const colector = crearColector({
   cliente, repos, anillo, alRonda: motor.procesarRonda, grabarEn: process.env.GRABAR_RONDAS || undefined,

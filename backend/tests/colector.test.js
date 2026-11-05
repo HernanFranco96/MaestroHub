@@ -5,6 +5,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import assert from "node:assert/strict";
 import mongoose from "mongoose";
+import { conectarMongoPrueba } from "./conectarMongo.js";
 import { crearColector } from "../src/colector/colector.js";
 import { crearAnilloSm } from "../src/colector/anilloSm.js";
 import { CAMPOS_IDENTIDAD, CAMPOS_RONDA } from "../src/colector/campos.js";
@@ -117,6 +118,22 @@ describe("colector", () => {
     await reloj.avanzar(primerSlot() - T0);
     await colector.detener();
     assert.equal(anillo.ultimas("S1").length, 1);
+  });
+
+  it("turno salteado: el aviso lleva salteada:true; una ronda normal no", async () => {
+    let soltar;
+    const bloqueo = new Promise((r) => { soltar = r; });
+    const vistos = [];
+    const { reloj, colector } = montar({ alRonda: async (p) => { vistos.push(p); if (vistos.length === 1) await bloqueo; } });
+    colector.iniciar();
+    await reloj.avanzar(primerSlot() - T0);
+    await reloj.avanzar(SLOT);
+    assert.equal(vistos.length, 2);
+    assert.equal(vistos[0].salteada, undefined);
+    assert.equal(vistos[1].salteada, true);
+    assert.equal(vistos[1].hueco, true);
+    soltar();
+    await colector.detener();
   });
 
   it("alinea las rondas a múltiplos de 30 s y usa ese ts", async () => {
@@ -382,14 +399,7 @@ describe("anilloSm", () => {
 });
 
 // Con Mongo real: la misma MAC con otra IP/torre actualiza el mismo documento.
-const URI = process.env.MONGO_URI_PRUEBA || "mongodb://127.0.0.1:27118/maestrohub_prueba";
-let sinMongo = false;
-try {
-  await mongoose.connect(URI, { serverSelectionTimeoutMS: 2000 });
-} catch (e) {
-  sinMongo = `Mongo de prueba no disponible: ${e.message}`;
-  console.warn(sinMongo);
-}
+const sinMongo = await conectarMongoPrueba();
 after(async () => { if (!sinMongo) await mongoose.disconnect(); });
 
 describe("colector con Mongo", { skip: sinMongo }, () => {

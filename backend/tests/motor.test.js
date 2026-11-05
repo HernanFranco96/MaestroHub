@@ -1,16 +1,9 @@
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import mongoose from "mongoose";
+import { conectarMongoPrueba } from "./conectarMongo.js";
 
-const URI = process.env.MONGO_URI_PRUEBA || "mongodb://127.0.0.1:27118/maestrohub_prueba";
-
-let motivoSalto = false;
-try {
-  await mongoose.connect(URI, { serverSelectionTimeoutMS: 2000 });
-} catch (e) {
-  motivoSalto = `Mongo de prueba no disponible en ${URI} (levantar con tests/mongo-prueba.sh up): ${e.message}`;
-  console.warn(motivoSalto);
-}
+const motivoSalto = await conectarMongoPrueba();
 
 const R = motivoSalto ? null : await import("../src/repos/muestras.js");
 const E = motivoSalto ? null : await import("../src/repos/eventos.js");
@@ -33,7 +26,8 @@ const identidad = (mac, torre = "T1") => ({ mac, nombre: `AP ${mac}`, ip: "10.0.
 function nuevo({ over = {}, anillo = crearAnilloSm(10), logger = mudo, publicar } = {}) {
   const pub = [];
   const motor = crearMotor({
-    repos: { ...R, ...E, ...over }, umbrales, anillo, logger,
+    repos: { ...R, ...E, leerEvento: async () => { throw new Error("la ronda no debe leer el evento completo"); }, ...over },
+    umbrales, anillo, logger, esperaReintentoMs: 1,
     publicar: publicar ?? ((ev, d) => { pub.push([ev, d]); }),
   });
   return {
@@ -543,7 +537,7 @@ describe("motor", { skip: motivoSalto }, () => {
     assert.equal(ev.confirmada, true);
     assert.deepEqual(ev.motivosConfirmacion, ["nosta_bajo"]);
     assert.equal(ev.clase, "ap_sin_contacto");
-    assert.equal(ev.episodios.at(-1).clase, "ap_sin_contacto_confirmada");
+    assert.equal(ev.episodios.at(-1).clase, "ap_sin_contacto");
     assert.equal(ev.episodios.at(-1).evidencia.posterior.nosta, 15);
     // Una sola vez.
     lecturas.length = 0;
@@ -605,7 +599,7 @@ describe("motor", { skip: motivoSalto }, () => {
     await ctx.motor.esperarTareas();
     const [ev] = await eventos();
     assert.equal(ev.confirmada, true);
-    assert.equal(ev.episodios[0].clase, "clientes_en_linea_confirmada");
+    assert.equal(ev.episodios[0].clase, "clientes_en_linea");
     assert.equal(ev.episodios[0].evidencia.posterior.nosta, 15);
     assert.equal(ev.episodios[0].evidencia.valores.find((v) => v.campo === "cpu").banda.n, 25);
   });
@@ -694,6 +688,191 @@ describe("motor", { skip: motivoSalto }, () => {
     assert.equal(ctx.alarmas().length, n + 1);
     assert.equal(ctx.alarmas().at(-1).alcance, "ap");
     await ctx.motor.esperarTareas();
+  });
+
+  it("doscientas_reaperturas: documento acotado y el evento sigue funcionando", async () => {
+    const smMacs = Array.from({ length: 43 }, (_, i) => `S${i}`);
+    const anillo = crearAnilloSm(10);
+    const metricas = { dlRSSI: -60, ulRSSI: -61, dlSNR: 30, ulSNR: 31, dlMCS: 7, ulMCS: 7, retransDl: 1, retransUl: 1, txcap: 90, txqul: 90, txPower: 20, dlTPut: 1000, ulTPut: 500 };
+    for (const mac of smMacs) for (let i = 0; i < 10; i++) anillo.agregar({ mac, apMac: "A1", ts: T0 + i, enLinea: true, dnTime: null, motivoCaida: "DEV_PING_TIMEOUT", lstUpd: T0, metricas });
+    const ctx = nuevo({ anillo });
+    const caidas = (ts) => R.guardarTransiciones(smMacs.map((smMac) => ({ ts, smMac, apMac: "A1", de: true, a: false, motivo: "x", dnTime: null })));
+    await caidas(T0 + 6 * S);
+    let t = await caer(ctx, "A1") + S;
+    for (let i = 0; i < 200; i++) {
+      t = await recuperar(ctx, "A1", t) + S;
+      await caidas(t);
+      await ronda(ctx, t, [apM("A1", 5)]);
+      t += S;
+    }
+    await ctx.motor.esperarTareas();
+    const [{ tam }] = await db().collection("eventos").aggregate([{ $project: { tam: { $bsonSize: "$$ROOT" } } }]).toArray();
+    assert.ok(tam < 2 * 1024 * 1024, `documento de ${tam} bytes`);
+    let [ev] = await eventos();
+    assert.equal(ev.repeticiones, 201);
+    assert.equal(ev.estado, "abierto");
+    assert.equal(ev.episodios.length, 201);
+    ev.episodios.forEach((e, i) => {
+      if (i < 3 || i >= 198) assert.equal(e.evidencia.clientes.length, 43, `episodio ${i}`);
+      else assert.deepEqual(Object.keys(e).sort(), ["clase", "finTs", "inicioTs"], `episodio ${i}`);
+    });
+    // Abrir, 200 cierres y el único aviso de reapertura.
+    assert.equal(ctx.alarmas().length, 202);
+    const fin = await recuperar(ctx, "A1", t);
+    [ev] = await eventos();
+    assert.equal(ev.estado, "cerrado");
+    assert.equal(ev.finTs, fin);
+    assert.equal(ev.episodios.at(-1).finTs, fin);
+    assert.equal(ev.episodios.at(-1).evidencia.clientes[0].volvioS, null);
+    await ctx.motor.esperarTareas();
+  });
+
+  it("una banda tardia no le devuelve evidencia a un episodio ya recortado", async () => {
+    let soltar;
+    const compuerta = new Promise((r) => { soltar = r; });
+    const leerMetricasFranja = async (...a) => { await compuerta; return E.leerMetricasFranja(...a); };
+    const ctx = nuevo({ over: { leerMetricasFranja } });
+    let t = await caer(ctx, "A1") + S;
+    for (let i = 0; i < 8; i++) {
+      t = await recuperar(ctx, "A1", t) + S;
+      await ronda(ctx, t, [apM("A1", 5)]);
+      t += S;
+    }
+    soltar();
+    await ctx.motor.esperarTareas();
+    const [ev] = await eventos();
+    assert.equal(ev.episodios.length, 9);
+    ev.episodios.forEach((e, i) => {
+      if (i < 3 || i >= 6) assert.ok(e.evidencia.valores.every((v) => v.banda), `episodio ${i}`);
+      else assert.deepEqual(Object.keys(e).sort(), ["clase", "finTs", "inicioTs"], `episodio ${i}`);
+    });
+  });
+
+  it("ronda_bloqueada: el turno salteado no es ceguera, no corre en paralelo ni guarda estado", async () => {
+    let soltar, entro;
+    const compuerta = new Promise((r) => { soltar = r; });
+    const adentro = new Promise((r) => { entro = r; });
+    let bloquear = false, estados = 0;
+    const crearEvento = async (d) => { if (bloquear) { entro(); await compuerta; } return E.crearEvento(d); };
+    const guardarEstadoMotor = async (d) => { estados++; return E.guardarEstadoMotor(d); };
+    const ctx = nuevo({ over: { crearEvento, guardarEstadoMotor } });
+    const t = await estable(ctx, "A1", T0);
+    const rondasAntes = ctx.rondas().length;
+    const estadosAntes = estados;
+    bloquear = true;
+    const enCurso = ronda(ctx, t, [apM("A1", 5)]);
+    await adentro;
+    await ctx.motor.procesarRonda({ ts: t + S, hueco: true, salteada: true, error: "La ronda anterior sigue en curso", aps: [], sms: [], transiciones: [], huecoMs: S });
+    await ctx.motor.procesarRonda({ ts: t + S, hueco: false, error: null, aps: [apM("A1", 5)], sms: [], transiciones: [], huecoMs: S });
+    assert.equal(ctx.rondas().length, rondasAntes, "nada publicado mientras la ronda sigue");
+    assert.equal(estados, estadosAntes, "nada guardado mientras la ronda sigue");
+    soltar();
+    await enCurso;
+    assert.equal(ctx.rondas().length, rondasAntes + 1);
+    assert.equal(ctx.rondas().at(-1).ceguera, false);
+    assert.equal(ctx.rondas().at(-1).ts, t);
+    assert.equal(estados, estadosAntes + 1);
+    assert.equal((await eventos()).length, 1);
+    // Libre otra vez: un salteado suelto tampoco es ceguera ni publica.
+    await ctx.motor.procesarRonda({ ts: t + 2 * S, hueco: true, salteada: true, error: "x", aps: [], sms: [], transiciones: [], huecoMs: S });
+    assert.equal(ctx.rondas().length, rondasAntes + 1);
+    await ronda(ctx, t + 3 * S, [apM("A1", 5)]);
+    assert.equal(ctx.rondas().at(-1).ts, t + 3 * S, "sigue procesando");
+    await ctx.motor.esperarTareas();
+  });
+
+  it("prolongado: una reapertura no lo marca; cuenta la racha actual y se limpia al volver", async () => {
+    const ctx = nuevo();
+    const t0 = await estable(ctx, "A1", T0);
+    const fuera = [apM("A1", 0, { enLinea: false })];
+    await ronda(ctx, t0, fuera);
+    await ronda(ctx, t0 + S, fuera);
+    let t = t0 + DIA - 20 * MIN;
+    await ronda(ctx, t, fuera);
+    t = await recuperar(ctx, "A1", t + S);
+    assert.equal((await eventos())[0].estado, "cerrado");
+    // Recae pasadas las 24 h del inicio original: la racha actual recién empieza.
+    const re = t0 + DIA + MIN;
+    await ronda(ctx, re, fuera);
+    await ronda(ctx, re + S, fuera);
+    let [ev] = await eventos();
+    assert.equal(ev.estado, "abierto");
+    assert.equal(ev.repeticiones, 2);
+    assert.equal(ev.sinContactoProlongado, false);
+    await ronda(ctx, re + DIA - S, fuera);
+    assert.equal((await eventos())[0].sinContactoProlongado, false);
+    await ronda(ctx, re + DIA, fuera);
+    assert.equal((await eventos())[0].sinContactoProlongado, true);
+    // Vuelve: se limpia aunque el evento siga abierto con pocos clientes.
+    await ronda(ctx, re + DIA + S, [apM("A1", 5)]);
+    [ev] = await eventos();
+    assert.equal(ev.estado, "abierto");
+    assert.equal(ev.sinContactoProlongado, false);
+    await ctx.motor.esperarTareas();
+  });
+
+  it("prolongado: la racha sobrevive a un reinicio", async () => {
+    const ctx = nuevo();
+    const t0 = await estable(ctx, "A1", T0);
+    const fuera = [apM("A1", 0, { enLinea: false })];
+    await ronda(ctx, t0, fuera);
+    await ronda(ctx, t0 + S, fuera);
+    await ctx.motor.esperarTareas();
+    const ctx2 = nuevo();
+    await ctx2.motor.reconstruir();
+    await ronda(ctx2, t0 + DIA, fuera);
+    assert.equal((await eventos())[0].sinContactoProlongado, true);
+  });
+
+  it("arranque: si leer el estado falla reintenta; si sigue fallando rechaza sin escribir", async () => {
+    const ctx0 = nuevo();
+    await estable(ctx0, "A1", T0);
+    const bueno = await db().collection("estado_motor").findOne({});
+    let n = 0, escrituras = 0;
+    const guardarEstadoMotor = async (d) => { escrituras++; return E.guardarEstadoMotor(d); };
+    const ctx1 = nuevo({ over: { guardarEstadoMotor, leerEstadoMotor: async () => { if (++n < 3) throw new Error("mongo"); return E.leerEstadoMotor(); } } });
+    await ctx1.motor.reconstruir();
+    assert.equal(n, 3);
+    await ronda(ctx1, bueno.ts + S, [apM("A1", 20)]);
+    assert.deepEqual(await eventos(), []);
+
+    const antes = await db().collection("estado_motor").findOne({});
+    n = 0; escrituras = 0;
+    const ctx2 = nuevo({ over: { guardarEstadoMotor, leerEstadoMotor: async () => { n++; throw new Error("mongo"); } } });
+    await assert.rejects(ctx2.motor.reconstruir(), /mongo/);
+    assert.ok(n >= 2);
+    assert.equal(escrituras, 0);
+    assert.deepEqual(await db().collection("estado_motor").findOne({}), antes);
+
+    // Un fallo al leer las muestras a reproducir tampoco sigue con estado a medias.
+    const ctx3 = nuevo({ over: { guardarEstadoMotor, leerEstadosDesde: async () => { throw new Error("mongo muestras"); } } });
+    await assert.rejects(ctx3.motor.reconstruir(), /mongo muestras/);
+    assert.equal(escrituras, 0);
+
+    // Documento ausente: arranque sin estado, sin error.
+    await db().collection("estado_motor").deleteMany({});
+    await assert.doesNotReject(nuevo().motor.reconstruir());
+  });
+
+  it("reproducir un cierre ya escrito deja pendiente la confirmacion", async () => {
+    let romper = false;
+    const guardarEstadoMotor = async (d) => { if (romper) throw new Error("caida"); return E.guardarEstadoMotor(d); };
+    const ctx = nuevo({ over: { guardarEstadoMotor } });
+    await R.guardarMetricasNuevas([metrica("A1", T0 - MIN, {}, 43)], new Map());
+    const tsCaida = await caer(ctx, "A1");
+    romper = true;
+    const fin = await recuperar(ctx, "A1", tsCaida + S);
+    await ctx.motor.esperarTareas();
+    assert.equal((await eventos())[0].estado, "cerrado");
+    const ctx2 = nuevo();
+    await ctx2.motor.reconstruir();
+    const lst = fin + 1000;
+    await R.guardarMetricasNuevas([metrica("A1", lst, {}, 15)], new Map());
+    await ronda(ctx2, fin + S, [apM("A1", 20, { lstUpd: lst })]);
+    const [ev] = await eventos();
+    assert.equal(ev.confirmada, true);
+    assert.deepEqual(ev.motivosConfirmacion, ["nosta_bajo"]);
+    await ctx2.motor.esperarTareas();
   });
 
   it("publica_cambios: ronda con delta y alarma con AlarmaResumen", async () => {

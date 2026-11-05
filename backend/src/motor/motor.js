@@ -12,6 +12,7 @@ import { crearCambiosIncidente, incidenteDeEvento } from "./cambiosIncidente.js"
 const ESTADO_CADA_MS = 300000;
 const PROLONGADO_MS = 86400000;
 const ROTULO_DUDA = "Posible falla de cnMaestro o de su enlace";
+const ARRANQUE_INTENTOS = 5;
 
 const resumir = (aps) => ({
   aps: aps.length,
@@ -20,7 +21,7 @@ const resumir = (aps) => ({
   clientes: aps.reduce((s, a) => s + (a.clientesOnline ?? 0), 0),
 });
 
-export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anillo, logger = loggerPorDefecto }) {
+export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anillo, logger = loggerPorDefecto, esperaReintentoMs = 2000 }) {
   const eventos = crearCambiosEvento({ repos, anillo, logger });
   const incidentes = crearCambiosIncidente({ repos, logger });
 
@@ -28,6 +29,8 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
   let agrupador = estadoInicialAgrupador();
   let dudaTs = null; // ts de la última ronda en duda sobre cnMaestro
   let ultimoEstadoTs = null;
+  let rachas = {}; // mac -> ts de la primera muestra de la racha sin contacto actual
+  let enCurso = false; // una sola ronda a la vez: el estado nunca se guarda con detectores a medio avanzar
   const ultimaGrilla = new Map(); // mac -> { valor, estado } publicado
   const prolongados = new Set(); // eventos ya marcados
 
@@ -43,7 +46,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
     if (!hayCambios && ultimoEstadoTs != null && ts - ultimoEstadoTs < ESTADO_CADA_MS) return;
     try {
       await repos.guardarEstadoMotor({
-        ts, detectores, agrupador, confirmaciones: eventos.confirmaciones(), dudaTs,
+        ts, detectores, agrupador, confirmaciones: eventos.confirmaciones(), dudaTs, rachas,
       });
       ultimoEstadoTs = ts;
     } catch (err) {
@@ -118,7 +121,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
         } else if (inc) {
           continue;
         }
-        salida.push(alarmaDeEvento(await repos.leerEvento(ef.id)));
+        salida.push(alarmaDeEvento(await repos.leerResumenEvento(ef.id)));
       } catch (err) {
         logger.error({ err, id: ef.id }, "Motor: no se pudo armar la alarma");
       }
@@ -126,10 +129,27 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
     return salida;
   }
 
-  async function marcarProlongados(ts) {
-    for (const [mac, st] of Object.entries(detectores)) {
-      const ev = st.evento;
-      if (ev?.clase !== "ap_sin_contacto" || ts - ev.inicioTs < PROLONGADO_MS) continue;
+  // La racha sale de las muestras y no del inicio del evento: una reapertura conserva el inicio original.
+  // Sobrevive a los huecos de recolección porque solo la toca una muestra con enLinea conocido.
+  async function revisarProlongados(aps, ts) {
+    for (const ap of aps) {
+      if (ap.enLinea === false && rachas[ap.mac] == null) rachas[ap.mac] = ts;
+      if (ap.enLinea !== true || rachas[ap.mac] == null) continue;
+      try {
+        const ev = detectores[ap.mac]?.evento;
+        if (ev && ts - rachas[ap.mac] >= PROLONGADO_MS) {
+          const id = idEvento(ap.mac, ev.inicioTs);
+          await repos.desmarcarProlongado(id);
+          prolongados.delete(id);
+        }
+        delete rachas[ap.mac];
+      } catch (err) {
+        logger.error({ err, mac: ap.mac }, "Motor: no se pudo limpiar sin contacto prolongado");
+      }
+    }
+    for (const [mac, desde] of Object.entries(rachas)) {
+      const ev = detectores[mac]?.evento;
+      if (ev?.clase !== "ap_sin_contacto" || ts - desde < PROLONGADO_MS) continue;
       const id = idEvento(mac, ev.inicioTs);
       if (prolongados.has(id)) continue;
       try {
@@ -178,7 +198,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
     const alarmasIncidente = await incidentes.aplicar(cambios, ts, previo, nuevo);
     const alarmas = [...alarmasIncidente, ...(await alarmasDeEfectos(efectos, previo, nuevo))];
 
-    await marcarProlongados(ts);
+    await revisarProlongados(aps, ts);
     const confirmo = await eventos.revisarConfirmaciones(aps, ts);
     await guardarEstado(ts, paraAgrupar.length > 0 || cambios.length > 0 || confirmo);
 
@@ -188,17 +208,25 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
   }
 
   async function procesarRonda(ronda) {
+    // Un turno salteado no dice nada de la red: es el propio motor o el colector que tardó.
+    if (ronda?.salteada === true || enCurso) {
+      logger.warn({ ts: ronda?.ts, salteada: ronda?.salteada === true }, "Motor: turno sin procesar, hay una ronda en curso");
+      return;
+    }
+    enCurso = true;
     try {
       await ejecutarRonda(ronda, { replay: false });
     } catch (err) {
       logger.error({ err, ts: ronda?.ts }, "Motor: error en la ronda");
+    } finally {
+      enCurso = false;
     }
   }
 
   // Sin estado guardado: se conservan los abiertos de la base. El detector de ese AP arranca vacío salvo por
   // su evento, así que cierra con el 90 % de la referencia guardada, sin duplicar. Los incidentes siguen.
-  async function arrancarSinEstado() {
-    for (const ev of await repos.leerEventosAbiertos()) {
+  function arrancarSinEstado({ abiertos, incidentesAbiertos }) {
+    for (const ev of abiertos) {
       agrupador.abiertos.push(ev._id);
       if (detectores[ev.mac]) continue; // el más reciente de ese AP
       detectores[ev.mac] = {
@@ -206,7 +234,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
         evento: { clase: ev.clase, inicioTs: inicioSinRefinar(ev._id), referencia: ev.referencia ?? null, recup: 0, enLineaDesde: null },
       };
     }
-    for (const inc of await repos.leerIncidentesAbiertos()) {
+    for (const inc of incidentesAbiertos) {
       const estado = { id: inc._id, clave: inc.clave, eventoIds: inc.eventoIds, ultimoCierreTs: null, aperturaTs: inc.inicioTs, ...(inc.rotulo ? { rotulo: inc.rotulo } : {}) };
       if (inc.alcance === "red") agrupador.red = estado;
       else agrupador.torres[String(inc.clave)] = estado;
@@ -231,22 +259,42 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
     return [...porTs.keys()].sort((a, b) => a - b).map((ts) => ({ ts, hueco: false, error: null, aps: porTs.get(ts) }));
   }
 
-  async function reconstruir() {
-    try {
-      const guardado = await repos.leerEstadoMotor();
-      if (!guardado) {
-        await arrancarSinEstado();
-        return;
-      }
-      detectores = guardado.detectores ?? {};
-      agrupador = guardado.agrupador;
-      dudaTs = guardado.dudaTs ?? null;
-      ultimoEstadoTs = guardado.ts;
-      eventos.cargarConfirmaciones(guardado.confirmaciones);
-      for (const r of await rondasPosteriores(guardado.ts)) await ejecutarRonda(r, { replay: true });
-    } catch (err) {
-      logger.error({ err }, "Motor: error al reconstruir; se sigue con lo que haya");
+  // Todas las lecturas del arranque. Un fallo aquí no es "sin estado": seguir pisaría el estado bueno.
+  async function leerArranque() {
+    const guardado = await repos.leerEstadoMotor();
+    if (!guardado) {
+      return { abiertos: await repos.leerEventosAbiertos(), incidentesAbiertos: await repos.leerIncidentesAbiertos() };
     }
+    return { guardado, rondas: await rondasPosteriores(guardado.ts) };
+  }
+
+  async function leerArranqueConReintentos() {
+    for (let intento = 1; ; intento++) {
+      try {
+        return await leerArranque();
+      } catch (err) {
+        if (intento >= ARRANQUE_INTENTOS) throw err;
+        logger.warn({ err, intento }, "Motor: no se pudo leer el estado al arrancar; se reintenta");
+        await new Promise((r) => setTimeout(r, esperaReintentoMs));
+      }
+    }
+  }
+
+  // Rechaza si no se puede leer: quien llama debe salir con error y dejar que el contenedor reinicie.
+  async function reconstruir() {
+    const lectura = await leerArranqueConReintentos();
+    if (!lectura.guardado) {
+      arrancarSinEstado(lectura);
+      return;
+    }
+    const { guardado } = lectura;
+    detectores = guardado.detectores ?? {};
+    agrupador = guardado.agrupador;
+    dudaTs = guardado.dudaTs ?? null;
+    rachas = guardado.rachas ?? {};
+    ultimoEstadoTs = guardado.ts;
+    eventos.cargarConfirmaciones(guardado.confirmaciones);
+    for (const r of lectura.rondas) await ejecutarRonda(r, { replay: true });
   }
 
   return { reconstruir, procesarRonda, esperarTareas: () => eventos.esperarBandas() };

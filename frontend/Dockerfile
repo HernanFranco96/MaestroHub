@@ -3,8 +3,8 @@
 # ---- Stage 1: dependencias (reutilizada también en desarrollo) ----
 FROM node:20-alpine AS deps
 WORKDIR /app
-COPY package.json package-lock.json* ./
-RUN npm install
+COPY package.json package-lock.json ./
+RUN npm ci
 
 # ---- Stage 2: build de la SPA ----
 FROM deps AS build
@@ -12,15 +12,13 @@ WORKDIR /app
 
 ARG VITE_API_URL=/api
 ARG VITE_SOCKET_URL=
-ARG VITE_API_KEY=
 ENV VITE_API_URL=$VITE_API_URL
 ENV VITE_SOCKET_URL=$VITE_SOCKET_URL
-ENV VITE_API_KEY=$VITE_API_KEY
 
 COPY . .
 RUN npm run build
 
-# ---- Stage 2: servir con Nginx ----
+# ---- Stage 3: servir con Nginx ----
 FROM nginx:1.27-alpine AS runner
 
 RUN rm -f /etc/nginx/conf.d/default.conf

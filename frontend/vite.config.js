@@ -20,7 +20,4 @@ export default defineConfig({
       "@": "/src",
     },
   },
-  optimizeDeps: {
-    include: ["echarts", "react-leaflet", "leaflet"],
-  },
 });

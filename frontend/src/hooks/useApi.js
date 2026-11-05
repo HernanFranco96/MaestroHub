@@ -1,0 +1,61 @@
+import { useCallback, useEffect, useState } from "react";
+
+// error.tipo: "no_encontrado" (HTTP 404), "servidor" (otro HTTP no exitoso) o "red" (sin respuesta).
+export class ErrorApi extends Error {
+  constructor(tipo, mensaje, status = null) {
+    super(mensaje);
+    this.tipo = tipo;
+    this.status = status;
+  }
+}
+
+// GET de JSON con cancelación. Lo usan useApi y useTiempoReal.
+export async function pedirJson(url, signal) {
+  let res;
+  try {
+    res = await fetch(url, { signal, headers: { Accept: "application/json" } });
+  } catch (err) {
+    if (err?.name === "AbortError") throw err;
+    throw new ErrorApi("red", "No se pudo conectar con el servidor");
+  }
+  if (res.status === 404) throw new ErrorApi("no_encontrado", "No se encontró lo pedido", 404);
+  if (!res.ok) throw new ErrorApi("servidor", `El servidor respondió con error ${res.status}`, res.status);
+  try {
+    return await res.json();
+  } catch {
+    throw new ErrorApi("servidor", "El servidor devolvió una respuesta ilegible", res.status);
+  }
+}
+
+// useApi(url) -> { datos, error, cargando, reintentar }. Con url nula no pide nada.
+// Al cambiar la url o al desmontar cancela el pedido en curso; los datos de otra url no se muestran.
+export function useApi(url) {
+  const [estado, setEstado] = useState({ url: null, datos: null, error: null });
+  const [intento, setIntento] = useState(0);
+
+  useEffect(() => {
+    if (!url) return undefined;
+    const control = new AbortController();
+    pedirJson(url, control.signal).then(
+      (datos) => setEstado({ url, datos, error: null }),
+      (error) => {
+        if (error?.name === "AbortError") return;
+        setEstado({ url, datos: null, error });
+      },
+    );
+    return () => control.abort();
+  }, [url, intento]);
+
+  const reintentar = useCallback(() => {
+    setEstado((e) => ({ ...e, error: null, url: null }));
+    setIntento((n) => n + 1);
+  }, []);
+
+  const vigente = estado.url === url;
+  return {
+    datos: vigente ? estado.datos : null,
+    error: vigente ? estado.error : null,
+    cargando: Boolean(url) && !vigente,
+    reintentar,
+  };
+}

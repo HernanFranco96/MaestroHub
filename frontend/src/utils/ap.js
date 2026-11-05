@@ -1,6 +1,7 @@
 // Funciones puras de la pantalla de AP: rangos, series con huecos, marcas de evento, ejes y tablas.
 // Nada aquí dice "causa": los eventos solo coinciden en el tiempo con lo que muestran los gráficos.
 import { CLASES } from "./evento.js";
+import { formatearAntiguedad } from "./formato.js";
 
 const MIN = 60000;
 const HORA = 60 * MIN;
@@ -25,17 +26,28 @@ export function periodoEfectivo(periodoMs, ts, reducido) {
   return Math.max(periodoMs, saltos[Math.floor(saltos.length / 2)]);
 }
 
-// Filas { ts, <serie>... } para recharts. Entre dos puntos separados por más de 3 períodos se inserta una fila
-// con todo en null, para que la línea se corte en lugar de unir los extremos.
+// Filas { ts, <serie>, <serie>__solo } para recharts. Entre dos puntos separados por más de 3 períodos se inserta
+// una fila con todo en null, para que la línea se corte en lugar de unir los extremos. `<serie>__solo` es true
+// para una muestra rodeada de nulos: sin línea que la una, se dibuja como punto.
 export function puntosSerie(ts, series, periodoMs) {
   const nombres = Object.keys(series);
-  const vacio = (t) => ({ ts: t, ...Object.fromEntries(nombres.map((n) => [n, null])) });
+  const vacio = (t) => ({ ts: t, ...Object.fromEntries(nombres.flatMap((n) => [[n, null], [`${n}__solo`, false]])) });
   const filas = [];
   ts.forEach((t, i) => {
     if (i > 0 && t - ts[i - 1] > 3 * periodoMs) filas.push(vacio(ts[i - 1] + periodoMs));
     filas.push({ ts: t, ...Object.fromEntries(nombres.map((n) => [n, Number.isFinite(series[n]?.[i]) ? series[n][i] : null])) });
   });
+  filas.forEach((f, i) => {
+    for (const n of nombres) {
+      f[`${n}__solo`] = f[n] !== null && filas[i - 1]?.[n] == null && filas[i + 1]?.[n] == null;
+    }
+  });
   return filas;
+}
+
+export function textoPeriodo(periodoMs, reducido) {
+  const t = formatearAntiguedad(periodoMs / 1000);
+  return reducido ? `Datos reducidos: un punto cada ${t}.` : `Una muestra cada ${t}.`;
 }
 
 // Marcas numeradas (E1, E2...) por orden de inicio. Solo eventos que tocan el rango; el abierto llega hasta el final.
@@ -73,15 +85,14 @@ export function identidadVista(i) {
     ["Torre", valor(x.torre)], ["Red", valor(x.red)], ["MAC", valor(x.mac)]];
 }
 
-// Estado según la última muestra de clientes. Si es vieja (más de 90 s) o no tiene dato, no se presenta.
-export function estadoActual(clientes, ahora) {
-  const n = clientes?.ts?.length ?? 0;
-  if (n === 0) return { texto: SIN_DATOS, edadS: null };
-  const edadMs = ahora - clientes.ts[n - 1];
+// Estado según la última muestra real (`ultimo` de la respuesta, sin reducir). Si es vieja (más de 90 s) o no
+// tiene dato, no se presenta.
+export function estadoActual(ultimo, ahora) {
+  if (!ultimo || !Number.isFinite(ultimo.ts)) return { texto: SIN_DATOS, edadS: null };
+  const edadMs = ahora - ultimo.ts;
   const edadS = Math.max(0, Math.floor(edadMs / 1000));
-  const enLinea = clientes.enLinea?.[n - 1];
-  if (edadMs > MAX_EDAD_ESTADO_MS || typeof enLinea !== "boolean") return { texto: SIN_DATOS, edadS };
-  return { texto: enLinea ? "En línea" : "Sin contacto", edadS };
+  if (edadMs > MAX_EDAD_ESTADO_MS || typeof ultimo.enLinea !== "boolean") return { texto: SIN_DATOS, edadS };
+  return { texto: ultimo.enLinea ? "En línea" : "Sin contacto", edadS };
 }
 
 export function filasTabla(filas, max = MAX_FILAS_TABLA) {

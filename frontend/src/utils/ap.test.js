@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   PERIODO_CLIENTES_MS, PERIODO_METRICAS_MS, RANGOS, eventosAMarcas, etiquetaEje, filasTabla, identidadVista,
-  normalizarRango, periodoEfectivo, puntosSerie, queryRango, estadoActual,
+  normalizarRango, periodoEfectivo, puntosSerie, queryRango, estadoActual, textoPeriodo,
 } from "./ap.js";
+import { reducirSeries } from "../../../backend/src/rutas/comun.js";
 
 const T0 = 1_700_000_000_000;
 const HORA = 3600000;
@@ -70,15 +71,50 @@ test("identidad: sin datos para lo que falta", () => {
   assert.deepEqual(f.map((x) => x[1]), ["AP1", "sin datos", "ePMP", "sin datos", "Y", "sin datos", "AA"]);
 });
 
-test("estado actual: muestra de más de 90 s no se presenta", () => {
-  const c = (ts, enLinea) => ({ ts, enLinea });
-  assert.equal(estadoActual(c([T0 - 10000], [true]), T0).texto, "En línea");
-  assert.equal(estadoActual(c([T0 - 10000], [false]), T0).texto, "Sin contacto");
-  assert.equal(estadoActual(c([T0 - 91000], [true]), T0).texto, "sin datos");
-  assert.equal(estadoActual(c([T0 - 90000], [true]), T0).texto, "En línea");
-  assert.equal(estadoActual(c([T0 - 1000], [null]), T0).texto, "sin datos");
-  assert.equal(estadoActual({ ts: [], enLinea: [] }, T0).texto, "sin datos");
-  assert.equal(estadoActual(c([T0 - 10000], [true]), T0).edadS, 10);
+test("estado actual: sale del ultimo real, no de la cubeta reducida", () => {
+  const u = (ts, enLinea) => ({ ts, enLinea, clientes: 20 });
+  assert.equal(estadoActual(u(T0 - 10000, true), T0).texto, "En línea");
+  assert.equal(estadoActual(u(T0 - 10000, false), T0).texto, "Sin contacto");
+  assert.equal(estadoActual(u(T0 - 91000, true), T0).texto, "sin datos");
+  assert.equal(estadoActual(u(T0 - 90000, true), T0).texto, "En línea");
+  assert.equal(estadoActual(u(T0 - 1000, null), T0).texto, "sin datos");
+  assert.equal(estadoActual(null, T0).texto, "sin datos");
+  assert.equal(estadoActual(u(T0 - 10000, true), T0).edadS, 10);
+  // Con datos reducidos la última cubeta empieza hace horas: el estado no debe depender de ella.
+  const respuesta = {
+    clientes: { ts: [T0 - 7 * HORA, T0 - 3600000 * 3, T0 - 2 * HORA], enLinea: [true, true, false] },
+    ultimo: u(T0 - 20000, true), reducido: true,
+  };
+  assert.equal(estadoActual(respuesta.ultimo, T0).texto, "En línea");
+});
+
+test("huecos con la forma real de reducirSeries", () => {
+  // 3 horas de muestras cada 30 s con un corte de 40 min en el medio, reducidas a 100 puntos.
+  const ts = [];
+  for (let t = T0; t < T0 + 3 * HORA; t += 30000) if (t < T0 + 70 * 60000 || t >= T0 + 110 * 60000) ts.push(t);
+  const r = reducirSeries(ts, { valores: ts.map(() => 10) }, { valores: "min" }, 100);
+  assert.equal(r.reducido, true);
+  const p = periodoEfectivo(PERIODO_CLIENTES_MS, r.ts, r.reducido);
+  assert.ok(p > PERIODO_CLIENTES_MS);
+  const filas = puntosSerie(r.ts, r.series, p);
+  const cortes = filas.filter((f) => f.valores === null);
+  assert.equal(cortes.length, 1, "el corte de 40 min se ve y el resto no se corta");
+  assert.ok(cortes[0].ts > T0 + 70 * 60000 && cortes[0].ts < T0 + 110 * 60000);
+});
+
+test("muestra aislada entre nulos se marca para dibujarla como punto", () => {
+  const f = puntosSerie([T0, T0 + 30000, T0 + 60000, T0 + 90000, T0 + 120000], { v: [null, 5, null, 6, 7] }, 30000);
+  assert.deepEqual(f.map((x) => x.v__solo), [false, true, false, false, false]);
+  const g = puntosSerie([T0, T0 + 30000], { v: [4, null] }, 30000);
+  assert.deepEqual(g.map((x) => x.v__solo), [true, false]);
+  const h = puntosSerie([T0, T0 + 600000, T0 + 630000], { v: [4, 5, 6] }, 30000);
+  assert.deepEqual(h.map((x) => x.v__solo), [true, false, false, false].slice(0, h.length));
+});
+
+test("texto de período: efectivo cuando hay datos reducidos", () => {
+  assert.equal(textoPeriodo(30000, false), "Una muestra cada 30 s.");
+  assert.equal(textoPeriodo(300000, false), "Una muestra cada 5 min.");
+  assert.equal(textoPeriodo(900000, true), "Datos reducidos: un punto cada 15 min.");
 });
 
 test("tabla: últimas 200 filas e indica si recortó", () => {

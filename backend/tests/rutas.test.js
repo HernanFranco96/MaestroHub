@@ -235,6 +235,25 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
     assert.equal(b.clientes.ts.length, 2 * 120 + 1);
   });
 
+  it("ap_ultimo_real_con_datos_reducidos", async () => {
+    await db().collection("aps").insertOne(identidad(M(1), "A"));
+    const desde = NOW - 2 * DIA + 2 * S; // 5759 muestras: la última cubeta de 6 empieza antes de NOW
+    await sembrarEstado(M(1), desde, NOW, (ts) => ({ clientes: 20 + (ts % 3), enLinea: ts !== NOW - 5 * H }));
+    const b = await (await get(`/ap/${q(M(1))}?desde=${desde}&hasta=${NOW}`)).json();
+    assert.equal(b.reducido, true);
+    assert.deepEqual(b.ultimo, { ts: NOW, enLinea: true, clientes: 20 + (NOW % 3) });
+    assert.notEqual(b.clientes.ts.at(-1), NOW, "la última cubeta reducida no es la muestra real");
+  });
+
+  it("ap_ultimo_hueco_y_sin_datos", async () => {
+    await db().collection("aps").insertOne(identidad(M(1), "A"));
+    await sembrarEstado(M(1), NOW - H, NOW, (ts) => (ts === NOW ? { hueco: true, clientes: 99, enLinea: true } : {}));
+    const b = await (await get(`/ap/${q(M(1))}`)).json();
+    assert.deepEqual(b.ultimo, { ts: NOW, enLinea: null, clientes: null }, "un hueco no presenta lo guardado");
+    await db().collection("aps").insertOne(identidad(M(2), "B"));
+    assert.equal((await (await get(`/ap/${q(M(2))}`)).json()).ultimo, null);
+  });
+
   it("aps_lista", async () => {
     await db().collection("aps").insertMany([identidad(M(2), "B"), identidad(M(1), "A")]);
     const b = await (await get("/aps")).json();

@@ -66,12 +66,16 @@ export function crearRutaAps({ repos, ahora = () => Date.now(), logger = loggerP
 
     // Clientes: se conserva el mínimo de cada cubeta. Las demás series, el promedio.
     const c = serieClientes(estados, desde, hasta);
+    // Última muestra real, antes de reducir: la cubeta reducida no sirve para saber el estado actual.
+    const n = c.ts.length;
+    const ultimo = n ? { ts: c.ts[n - 1], enLinea: c.series.enLinea[n - 1], clientes: c.series.valores[n - 1] } : null;
     const cr = reducirSeries(c.ts, c.series, { valores: "min", enLinea: "min" }, MAX_PUNTOS);
     const m = serieMetricas(metricas);
     const mr = reducirSeries(m.ts, m.series, {}, MAX_PUNTOS);
 
     res.json({
       identidad: publica(identidad),
+      ultimo,
       clientes: { ts: cr.ts, ...cr.series },
       metricas: { ts: mr.ts, series: mr.series },
       eventos: eventos.map(conId),

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { RefreshCw } from "lucide-react";
+import { Loader2, RefreshCw } from "lucide-react";
 import CargaApi from "../componentes/CargaApi.jsx";
 import GraficoSerie from "../componentes/GraficoSerie.jsx";
 import ListaEventosAp from "../componentes/ListaEventosAp.jsx";
@@ -8,7 +8,7 @@ import SelectorRango from "../componentes/SelectorRango.jsx";
 import { useApi } from "../hooks/useApi.js";
 import {
   PERIODO_CLIENTES_MS, PERIODO_METRICAS_MS, eventosAMarcas, estadoActual, identidadVista, normalizarRango, periodoEfectivo,
-  puntosSerie, queryRango,
+  puntosSerie, queryRango, textoPeriodo,
 } from "../utils/ap.js";
 import { formatearAntiguedad } from "../utils/formato.js";
 
@@ -17,8 +17,8 @@ const CLIENTES = [{ clave: "valores", nombre: "Clientes en línea" }, { clave: "
 const METRICAS = [
   { id: "cpu", titulo: "CPU", unidad: "%", series: [{ clave: "cpu", nombre: "CPU" }] },
   { id: "tput", titulo: "Throughput", unidad: "kbps", series: [{ clave: "dlTPut", nombre: "Bajada" }, { clave: "ulTPut", nombre: "Subida" }] },
-  { id: "util", titulo: "Utilización de trama de bajada", unidad: "%", series: [{ clave: "frameDl", nombre: "Utilización" }] },
-  { id: "retrans", titulo: "Retransmisión de bajada", unidad: "%", series: [{ clave: "retransDl", nombre: "Retransmisión" }] },
+  { id: "util", titulo: "Utilización de trama de bajada", unidad: "%", decimales: true, series: [{ clave: "frameDl", nombre: "Utilización" }] },
+  { id: "retrans", titulo: "Retransmisión de bajada", unidad: "%", decimales: true, series: [{ clave: "retransDl", nombre: "Retransmisión" }] },
 ];
 
 function ErrorPedido({ api, rango, alCambiar }) {
@@ -31,15 +31,16 @@ function ErrorPedido({ api, rango, alCambiar }) {
       </section>
     );
   }
+  const selector = <div className="mt-3"><SelectorRango valor={rango} alCambiar={alCambiar} /></div>;
   if (api.error?.status === 400) {
     return (
       <div role="alert" className="rounded border border-critico bg-tarjeta p-4">
         <p className="font-medium text-critico-texto">El servidor no aceptó el rango o la dirección pedida.</p>
-        <div className="mt-3"><SelectorRango valor={rango} alCambiar={alCambiar} /></div>
+        {selector}
       </div>
     );
   }
-  return <CargaApi {...api} queEs="AP" />;
+  return <><CargaApi {...api} queEs="AP" />{api.error && selector}</>;
 }
 
 // Historia de un AP: clientes con eventos marcados y gráficos de métricas sincronizados.
@@ -49,19 +50,21 @@ export default function Ap() {
   const rango = normalizarRango(params.get("rango"));
   const [ancla, setAncla] = useState(() => Date.now());
   const [reloj, setReloj] = useState(() => Date.now());
-  // El rango pedido se ancla al momento de elegirlo o de actualizar; si no, la URL cambiaría en cada render.
-  const url = `/api/ap/${encodeURIComponent(mac)}${queryRango(rango, ancla)}`;
-  const api = useApi(url);
+  // Al cambiar de rango useApi no devuelve datos: se conservan los últimos de este AP mientras carga.
+  const [previos, setPrevios] = useState(null);
+  const api = useApi(`/api/ap/${encodeURIComponent(mac)}${queryRango(rango, ancla)}`);
+  if (api.datos && previos?.datos !== api.datos) setPrevios({ mac, datos: api.datos });
+  const d = api.datos ?? (!api.error && previos?.mac === mac ? previos.datos : null);
   useEffect(() => {
     const t = setInterval(() => setReloj(Date.now()), 15000);
     return () => clearInterval(t);
   }, []);
+  // El rango pedido se ancla al momento de elegirlo o de actualizar; si no, la URL cambiaría en cada render.
   const cambiar = (r) => {
     setAncla(Date.now());
     setParams({ rango: r }, { replace: true });
   };
 
-  const d = api.datos;
   const vistas = useMemo(() => {
     if (!d) return null;
     const pc = periodoEfectivo(PERIODO_CLIENTES_MS, d.clientes.ts, d.reducido);
@@ -71,15 +74,17 @@ export default function Ap() {
       clientes: puntosSerie(d.clientes.ts, { valores: d.clientes.valores, offline: d.clientes.offline }, pc),
       metricas: Object.fromEntries(METRICAS.map((m) => [m.id, puntosSerie(d.metricas.ts, serie(m), pm)])),
       marcas: eventosAMarcas(d.eventos, d.rango),
+      textoClientes: textoPeriodo(pc, d.reducido),
+      textoMetricas: textoPeriodo(pm, d.reducido),
     };
   }, [d]);
 
-  if (api.error || !d) return <ErrorPedido api={api} rango={rango} alCambiar={cambiar} />;
-  const estado = estadoActual(d.clientes, reloj);
+  if (!d) return <ErrorPedido api={api} rango={rango} alCambiar={cambiar} />;
+  const estado = estadoActual(d.ultimo, reloj);
   const ayudaReducido = d.reducido ? ` Datos reducidos a ${Math.max(d.clientes.ts.length, d.metricas.ts.length)} puntos.` : "";
 
   return (
-    <div>
+    <div aria-busy={api.cargando}>
       <h1 className="text-xl font-semibold">{d.identidad.nombre ?? d.identidad.mac}</h1>
       <p className="mt-1 text-sm text-secundario">
         Estado actual: <b className="text-texto">{estado.texto}</b>
@@ -95,14 +100,15 @@ export default function Ap() {
         <button type="button" onClick={() => setAncla(Date.now())} className="inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-tarjeta sm:min-h-9">
           <RefreshCw aria-hidden="true" size={16} />Actualizar
         </button>
+        {api.cargando && <p role="status" className="flex items-center gap-2 text-sm text-secundario"><Loader2 aria-hidden="true" size={16} className="animate-spin" />Cargando el rango nuevo; se ven los datos anteriores</p>}
       </div>
       <p className="mt-2 text-sm text-secundario">CPU y throughput se actualizan cada 5 minutos. Los cortes en la línea son tramos sin datos.{ayudaReducido}</p>
 
       <GraficoSerie id="clientes" titulo="Clientes" unidad="clientes" series={CLIENTES} filas={vistas.clientes} rango={d.rango} marcas={vistas.marcas} syncId={SYNC}
-        ayuda="Una muestra cada 30 s. Las marcas ▲ E1, E2... son los eventos del AP; coinciden en el tiempo con lo que se ve, no lo explican." />
+        ayuda={`${vistas.textoClientes} Las marcas ▲ E1, E2... son los eventos del AP; coinciden en el tiempo con lo que se ve, no lo explican.`} />
       {METRICAS.map((m) => (
-        <GraficoSerie key={m.id} id={m.id} titulo={m.titulo} unidad={m.unidad} series={m.series} filas={vistas.metricas[m.id]} rango={d.rango} marcas={vistas.marcas} syncId={SYNC}
-          ayuda="Una muestra cada 5 minutos." />
+        <GraficoSerie key={m.id} id={m.id} titulo={m.titulo} unidad={m.unidad} decimales={m.decimales} series={m.series} filas={vistas.metricas[m.id]}
+          rango={d.rango} marcas={vistas.marcas} syncId={SYNC} ayuda={vistas.textoMetricas} />
       ))}
       <ListaEventosAp marcas={vistas.marcas} />
     </div>

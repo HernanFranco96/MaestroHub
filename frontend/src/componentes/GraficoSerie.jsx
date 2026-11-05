@@ -2,14 +2,14 @@ import { CartesianGrid, Legend, Line, LineChart, ReferenceArea, ReferenceLine, R
 import { etiquetaEje, filasTabla } from "../utils/ap.js";
 import { fechaLocal, textoValor } from "../utils/evento.js";
 
-// Colores de línea desde los tokens de tema.css. La segunda serie va con trazo discontinuo: no se distingue solo por color.
-const COLORES = ["var(--color-normal)", "var(--color-atencion)"];
+// Colores de línea desde los tokens de tema.css, neutros: el verde y el ámbar quedan para estado y eventos. La segunda serie va con trazo discontinuo: no se distingue solo por color.
+const COLORES = ["var(--color-texto)", "var(--color-secundario)"];
 const TRAZOS = [undefined, "6 3"];
 const TEXTO = "var(--color-secundario)";
 
 // Gráfico de líneas con eje de tiempo real. `filas` ya trae los huecos (valores null); connectNulls queda en false
 // para que se vean. Todos los gráficos de la pantalla comparten syncId, así el cursor se mueve junto.
-export default function GraficoSerie({ id, titulo, unidad, series, filas, rango, marcas, ayuda, syncId }) {
+export default function GraficoSerie({ id, titulo, unidad, series, filas, rango, marcas, ayuda, syncId, decimales = false }) {
   const rangoMs = rango.hasta - rango.desde;
   const hayDatos = filas.some((f) => series.some((s) => f[s.clave] !== null));
   const tabla = filasTabla(filas);
@@ -20,11 +20,11 @@ export default function GraficoSerie({ id, titulo, unidad, series, filas, rango,
       {hayDatos ? (
         <div role="img" aria-label={`Gráfico de ${titulo}. Los mismos datos están en la tabla de abajo.`} className="mt-2 h-56 rounded border border-borde bg-tarjeta p-2">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={filas} syncId={syncId} margin={{ top: 16, right: 16, bottom: 0, left: 0 }}>
+            <LineChart data={filas} syncId={syncId} syncMethod="value" margin={{ top: 16, right: 16, bottom: 0, left: 0 }}>
               <CartesianGrid stroke="var(--color-borde)" strokeOpacity={0.4} />
               <XAxis dataKey="ts" type="number" scale="time" domain={[rango.desde, rango.hasta]} allowDataOverflow tickCount={6}
                 tickFormatter={(t) => etiquetaEje(t, rangoMs)} stroke={TEXTO} tick={{ fill: TEXTO, fontSize: 12 }} />
-              <YAxis width={56} stroke={TEXTO} tick={{ fill: TEXTO, fontSize: 12 }} domain={[0, "auto"]} allowDecimals={false}
+              <YAxis width={56} stroke={TEXTO} tick={{ fill: TEXTO, fontSize: 12 }} domain={[0, "auto"]} allowDecimals={decimales}
                 label={{ value: unidad, angle: -90, position: "insideLeft", fill: TEXTO, fontSize: 12 }} />
               <Tooltip labelFormatter={fechaLocal} formatter={(v) => (v === null || v === undefined ? "sin dato" : textoValor(v))}
                 contentStyle={{ background: "var(--color-fondo)", border: "1px solid var(--color-borde)" }} />
@@ -36,7 +36,9 @@ export default function GraficoSerie({ id, titulo, unidad, series, filas, rango,
               ))}
               {series.map((s, i) => (
                 <Line key={s.clave} dataKey={s.clave} name={s.nombre} type="linear" stroke={COLORES[i]} strokeDasharray={TRAZOS[i]}
-                  strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} />
+                  strokeWidth={2} dot={(p) => (p.payload[`${s.clave}__solo`]
+                    ? <circle key={p.index} cx={p.cx} cy={p.cy} r={3} fill={COLORES[i]} />
+                    : <g key={p.index} />)} connectNulls={false} isAnimationActive={false} />
               ))}
             </LineChart>
           </ResponsiveContainer>

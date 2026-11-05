@@ -1,0 +1,159 @@
+// Funciones puras de la pantalla de evento e incidente: texto de "qué se puede afirmar", filas de la tabla de
+// evidencia, antigüedad, líneas de tiempo y acciones. Nada aquí dice "causa": solo lo que coincide.
+import { formatearAntiguedad } from "./formato.js";
+
+export const CLASES = { clientes_en_linea: "Caída de clientes", gradual: "Caída gradual", ap_sin_contacto: "AP sin contacto" };
+
+const MOTIVOS = {
+  nosta_bajo: "bajaron los clientes registrados",
+  dropcount: "aumentaron las desconexiones (dropCount)",
+  reinicio: "el AP se reinició",
+};
+
+// Un dato anterior al inicio por más de esto ya no describe el momento del evento.
+export const VIEJO_S = 600;
+
+export function textoAfirmar(clase, confirmada = false, motivos = []) {
+  if (clase === "clientes_en_linea") return "Los clientes cayeron con el AP en línea. Pérdida confirmada por cnMaestro.";
+  if (clase === "gradual") return "Degradación sin corte brusco.";
+  if (clase === "ap_sin_contacto") {
+    if (!confirmada) return "Pérdida aparente: puede ser el AP, el nodo o el camino hasta cnMaestro.";
+    const razones = (motivos ?? []).map((m) => MOTIVOS[m] ?? m).join(", ");
+    return `AP sin contacto, pérdida confirmada al volver: ${razones}`;
+  }
+  return "Clase de evento desconocida.";
+}
+
+// Valores que conservan el nombre de la API; el resto lleva etiqueta en castellano y el original en el title.
+const ORIGINALES = new Set(["txcap", "txqul", "dropCount"]);
+const ETIQUETAS = {
+  cpu: "Uso de CPU", dlTPut: "Caudal de bajada", ulTPut: "Caudal de subida", frameDl: "Utilización de bajada",
+  retransDl: "Retransmisión de bajada", gpsSats: "Satélites GPS", nosta: "Clientes registrados", clientesOnline: "Clientes en línea",
+  rfFreq: "Frecuencia", chWidth: "Ancho de canal", txPower: "Potencia de transmisión", dfsSts: "Estado DFS",
+  gpsSync: "Sincronismo GPS", rebCnt: "Reinicios (rebCnt)", firmware: "Firmware",
+};
+
+export function nombreCampo(campo) {
+  if (ORIGINALES.has(campo) || !ETIQUETAS[campo]) return { nombre: campo, titulo: null };
+  return { nombre: ETIQUETAS[campo], titulo: campo };
+}
+
+const esNum = (v) => typeof v === "number" && Number.isFinite(v);
+const redondear = (n) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100));
+export const textoValor = (v) => (v === null || v === undefined ? "sin dato" : typeof v === "number" ? redondear(v) : String(v));
+
+export function textoBanda(banda) {
+  if (!banda || ![banda.mediana, banda.q1, banda.q3].every(esNum)) return "sin referencia";
+  return `${redondear(banda.mediana)} (${redondear(banda.q1)} a ${redondear(banda.q3)})`;
+}
+
+const ESTADOS = { normal: "Normal", fuera: "Fuera de lo normal", sin_referencia: "Sin referencia" };
+
+// Valor de un campo en la primera métrica posterior a la recuperación.
+export function valorPosterior(posterior, campo) {
+  if (!posterior) return null;
+  if (campo === "nosta" || campo === "clientesOnline") return posterior[campo] ?? null;
+  return posterior.metricas?.[campo] ?? null;
+}
+
+// Antigüedad respecto del inicio, y si el dato ya es demasiado viejo para describirlo.
+export function antiguedadDato(s) {
+  if (!esNum(s)) return { texto: "sin dato", viejo: false };
+  const t = formatearAntiguedad(s);
+  return { texto: s > VIEJO_S ? `${t} antes del inicio: dato viejo` : `${t} antes del inicio`, viejo: s > VIEJO_S };
+}
+
+// Una fila por valor. antes = la muestra distinta anterior a la última; inicio = la última antes del inicio.
+export function filasEvidencia(evidencia) {
+  return (evidencia?.valores ?? []).map((v) => {
+    const serie = (v.serie ?? []).map((p) => p.valor).filter((x) => x !== null && x !== undefined);
+    const edad = antiguedadDato(v.antiguedadS);
+    return {
+      campo: v.campo, ...nombreCampo(v.campo),
+      antes: serie.length >= 2 ? textoValor(serie[serie.length - 2]) : "sin dato",
+      inicio: textoValor(v.ultimo),
+      despues: evidencia.posterior ? textoValor(valorPosterior(evidencia.posterior, v.campo)) : "pendiente",
+      normal: textoBanda(v.banda),
+      antiguedad: edad.texto,
+      viejo: edad.viejo,
+      estado: v.estado ?? "sin_referencia",
+      estadoTexto: ESTADOS[v.estado] ?? ESTADOS.sin_referencia,
+    };
+  });
+}
+
+export const filasCambios = (evidencia) =>
+  (evidencia?.cambiosDiscretos ?? []).map((c) => ({ ...nombreCampo(c.campo), antes: textoValor(c.antes), despues: textoValor(c.despues), ts: c.ts }));
+
+// El episodio con evidencia es el último que la conserva; los del medio no.
+export function episodioConEvidencia(episodios) {
+  for (let i = (episodios?.length ?? 0) - 1; i >= 0; i--) if (episodios[i]?.evidencia) return episodios[i];
+  return null;
+}
+
+export const LIMITE_SM = 20;
+export function filasSm(evidencia) {
+  const filas = (evidencia?.clientes ?? []).map((c) => ({
+    mac: c.mac, motivo: c.motivoCaida ?? "sin dato",
+    volvio: esNum(c.volvioS) ? formatearAntiguedad(c.volvioS) : "no volvió",
+  }));
+  return { filas, colapsada: filas.length > LIMITE_SM, parcial: evidencia?.parcial === true };
+}
+
+export function fechaLocal(ts) {
+  if (!esNum(ts)) return "sin dato";
+  const d = new Date(ts);
+  const p = (n) => String(n).padStart(2, "0");
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+export const duracion = (inicioTs, finTs) => (esNum(finTs) ? formatearAntiguedad((finTs - inicioTs) / 1000) : "en curso");
+
+// Episodios de un evento para la línea de tiempo. Solo el último conserva el detalle.
+export function itemsEpisodios(episodios) {
+  const lista = episodios ?? [];
+  return lista.map((e, i) => ({
+    clave: `${e.inicioTs}`, inicioTs: e.inicioTs, finTs: e.finTs ?? null, titulo: CLASES[e.clase] ?? "Evento",
+    nota: e.evidencia ? null : i < lista.length - 1 ? "detalle no conservado" : null,
+  }));
+}
+
+// Eventos de un incidente en orden de inicio (la API los devuelve del más nuevo al más viejo).
+export const eventosPorInicio = (eventos) => [...(eventos ?? [])].sort((a, b) => a.inicioTs - b.inicioTs);
+
+export function itemsIncidente(eventos) {
+  return eventosPorInicio(eventos).map((e) => ({
+    clave: e.id, inicioTs: e.inicioTs, finTs: e.finTs ?? null,
+    titulo: `${e.nombreAp ?? e.mac} · ${CLASES[e.clase] ?? "Evento"}`, to: `/eventos/${encodeURIComponent(e.id)}`, nota: null,
+  }));
+}
+
+// La ruta del CSV no filtra por mac: se pide la torre en el rango del evento o incidente.
+export function urlCsv({ torre, inicioTs, finTs }, ahora = Date.now()) {
+  const q = new URLSearchParams();
+  if (torre) q.set("torre", torre);
+  if (esNum(inicioTs)) q.set("desde", String(inicioTs));
+  q.set("hasta", String(esNum(finTs) ? finTs : ahora));
+  return `/api/eventos.csv?${q}`;
+}
+
+const ERRORES = {
+  evento_cerrado: "El evento ya estaba cerrado.", incidente_cerrado: "El incidente ya estaba cerrado.",
+  evento_no_encontrado: "El evento ya no existe.", incidente_no_encontrado: "El incidente ya no existe.",
+};
+
+// POST de una acción. Nunca lanza: { ok, mensaje }.
+export async function accionar(url, pedir = (...a) => fetch(...a)) {
+  let res;
+  try {
+    res = await pedir(url, { method: "POST", headers: { Accept: "application/json" } });
+  } catch {
+    return { ok: false, mensaje: "No se pudo conectar con el servidor" };
+  }
+  if (res.ok) return { ok: true, mensaje: null };
+  let codigo = null;
+  try { codigo = (await res.json())?.error ?? null; } catch { /* sin cuerpo legible */ }
+  return { ok: false, mensaje: ERRORES[codigo] ?? `El servidor respondió con error ${res.status}` };
+}
+
+export const puedeActuar = (estado) => estado === "abierto" || estado === "reconocido";

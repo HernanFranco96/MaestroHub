@@ -1,0 +1,314 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { estadoInicial, evaluar } from "../src/comparador/detector.js";
+import { mediana, banda } from "../src/comparador/estadistica.js";
+import { umbrales as U } from "../src/config/umbrales.js";
+
+const PASO = 30000;
+const T0 = 1_700_000_000_000;
+
+// Simulador: lleva estado y reloj; `dar` acepta numeros (clientes en linea), false (sin contacto), null (clientes null) o "hueco".
+function sim() {
+  const s = { estado: estadoInicial(), ts: T0, cambios: [] };
+  s.dar = (...vals) => {
+    for (const v of vals) {
+      const m = { ts: s.ts, clientes: 0, offline: 0, nosta: 0, enLinea: true, lstUpd: s.ts, hueco: false };
+      if (v === false) m.enLinea = false;
+      else if (v === null) m.clientes = null;
+      else if (v === "hueco") m.hueco = true;
+      else m.clientes = v;
+      const r = evaluar(s.estado, m, U);
+      s.estado = r.estado;
+      s.cambios.push(...r.cambios);
+      s.ts += PASO;
+    }
+    return s;
+  };
+  s.salta = (ms) => { s.ts += ms; return s; };
+  s.rep = (v, n) => s.dar(...Array(n).fill(v));
+  s.ultimo = () => s.cambios[s.cambios.length - 1];
+  return s;
+}
+const base = (n = 10, v = 40) => sim().rep(v, n);
+
+describe("estadistica", () => {
+  it("mediana y banda", () => {
+    assert.equal(mediana([3, 1, 2]), 2);
+    assert.equal(mediana([1, 2, 3, 4]), 2.5);
+    assert.equal(mediana([]), null);
+    assert.deepEqual(banda([1, 2, 3, 4, 5]), { mediana: 3, q1: 2, q3: 4, n: 5 });
+    assert.equal(banda([]).n, 0);
+  });
+});
+
+describe("detector por AP", () => {
+  it("caida_brusca_abre", () => {
+    const s = base().dar(28);
+    assert.equal(s.cambios.length, 1);
+    assert.deepEqual(s.cambios[0], { tipo: "abre", clase: "clientes_en_linea", inicioTs: T0 + 10 * PASO, referencia: 40 });
+  });
+
+  it("no_abre_bajo_pct", () => {
+    assert.equal(base().dar(30).cambios.length, 0);
+  });
+
+  it("no_abre_bajo_minimo", () => {
+    assert.equal(base(10, 10).dar(6).cambios.length, 0);
+  });
+
+  it("perdida_total", () => {
+    const s = base(5, 5).dar(0);
+    assert.equal(s.cambios.length, 1);
+    assert.equal(s.cambios[0].clase, "clientes_en_linea");
+    assert.equal(s.cambios[0].referencia, 5);
+  });
+
+  it("ap_sin_contacto", () => {
+    const s = base();
+    s.estado = evaluar(s.estado, { ts: s.ts, clientes: 2, enLinea: false, hueco: false }, U).estado;
+    s.ts += PASO;
+    const r = evaluar(s.estado, { ts: s.ts, clientes: 2, enLinea: false, hueco: false }, U);
+    assert.equal(r.cambios.length, 1);
+    assert.equal(r.cambios[0].tipo, "abre");
+    assert.equal(r.cambios[0].clase, "ap_sin_contacto");
+    assert.equal(r.cambios[0].inicioTs, T0 + 10 * PASO); // primera falsa
+    assert.equal(r.cambios[0].referencia, 40);
+  });
+
+  it("una_sola_falsa_no_abre", () => {
+    assert.equal(base().dar(false).cambios.length, 0);
+    assert.equal(base().dar(false, 40, false).cambios.length, 0); // la racha se reinicia con una muestra en linea
+  });
+
+  it("ap_sin_contacto_sin_historia: offline desde las dos primeras muestras abre con referencia null", () => {
+    const s = sim().dar(false, false);
+    assert.deepEqual(s.cambios, [{ tipo: "abre", clase: "ap_sin_contacto", inicioTs: T0, referencia: null }]);
+  });
+
+  it("reclasifica", () => {
+    const s = base().dar(16, false);
+    assert.equal(s.cambios.length, 1); // 16 abrio; una falsa no reclasifica
+    const inicio = s.cambios[0].inicioTs;
+    s.dar(false);
+    assert.equal(s.cambios.length, 2);
+    assert.deepEqual(s.cambios[1], { tipo: "reclasifica", clase: "ap_sin_contacto", inicioTs: inicio, referencia: 40 });
+  });
+
+  it("reclasifica_serie_R4: 40 -> 16 (en linea) -> 0 (false) -> 0 (false)", () => {
+    const s = base().dar(16);
+    assert.equal(s.cambios.length, 1);
+    s.dar(false);
+    assert.equal(s.cambios.length, 1);
+    s.dar(false);
+    assert.equal(s.ultimo().tipo, "reclasifica");
+    assert.equal(s.ultimo().inicioTs, s.cambios[0].inicioTs);
+  });
+
+  it("gradual", () => {
+    const s = sim();
+    for (let i = 0; i < 20; i++) s.dar(40 - i); // 40..21, saltos de 1
+    assert.equal(s.cambios.length, 1);
+    assert.equal(s.cambios[0].tipo, "abre");
+    assert.equal(s.cambios[0].clase, "gradual");
+    assert.equal(s.cambios[0].referencia, 38); // mediana de 40,39,38,37,36
+  });
+
+  it("no_gradual_si_rebota", () => {
+    const s = sim();
+    for (let i = 0; i < 12; i++) s.dar(40 - i);
+    for (let i = 0; i < 8; i++) s.dar(30 + i);
+    assert.equal(s.cambios.length, 0);
+  });
+
+  it("no_gradual_con_salto_brusco: el salto brusco abre un evento brusco, no gradual", () => {
+    const s = base(5).dar(27);
+    assert.equal(s.cambios[0].clase, "clientes_en_linea");
+  });
+
+  it("sin_referencia", () => {
+    assert.equal(base(4).dar(0).cambios.length, 0);
+  });
+
+  it("referencia_con_5", () => {
+    const s = base(5).dar(0);
+    assert.equal(s.cambios.length, 1);
+    assert.equal(s.cambios[0].tipo, "abre");
+  });
+
+  it("offline_no_alimenta", () => {
+    // 4 validas con falsas intercaladas: nunca llega a 5 validas, asi que una caida no abre.
+    const s = sim().dar(40, 40, false, 40, 40, false, 0);
+    assert.equal(s.cambios.length, 0);
+    assert.equal(s.estado.ventana.length, 5); // 4 validas mas el 0 final
+  });
+
+  it("cierra_con_4", () => {
+    const s = base().dar(20);
+    s.dar(36, 36, 36);
+    assert.equal(s.cambios.length, 1);
+    s.dar(36);
+    assert.equal(s.cambios.length, 2);
+    assert.equal(s.ultimo().tipo, "cierra");
+    assert.equal(s.ultimo().cierre, "recuperado");
+    assert.equal(s.ultimo().referencia, 40);
+  });
+
+  it("cierra_exige_seguidas: una muestra baja reinicia la cuenta", () => {
+    const s = base().dar(20, 36, 36, 36, 30, 36, 36, 36);
+    assert.equal(s.cambios.length, 1);
+    s.dar(36);
+    assert.equal(s.ultimo().tipo, "cierra");
+  });
+
+  it("referencia_fija", () => {
+    const s = base().dar(20);
+    for (let i = 0; i < 30; i++) s.dar(18 + (i % 3));
+    assert.equal(s.estado.evento.referencia, 40);
+    assert.equal(s.cambios.length, 1);
+  });
+
+  it("sin_recuperacion", () => {
+    const s = base().dar(28);
+    const n = U.sinRecuperacionMs / PASO;
+    s.rep(28, n - 1);
+    assert.equal(s.cambios.length, 1);
+    s.dar(28);
+    assert.equal(s.ultimo().tipo, "cierra");
+    assert.equal(s.ultimo().cierre, "sin_recuperacion");
+    // recalcula: sin reapertura y la nueva referencia sale de las muestras posteriores
+    s.rep(28, 10).dar(18);
+    assert.equal(s.ultimo().tipo, "abre"); // no "reabre": sin_recuperacion no reabre
+    assert.equal(s.ultimo().referencia, 28);
+  });
+
+  it("ap_no_vuelve", () => {
+    const s = base().dar(false, false);
+    s.rep(false, (3 * 3600000) / PASO);
+    assert.equal(s.cambios.length, 1);
+    assert.ok(s.estado.evento);
+  });
+
+  it("sin_contacto_solo_tiene_sin_recuperacion_tras_volver_en_linea", () => {
+    const s = base().dar(false, false);
+    s.rep(false, 300);
+    assert.equal(s.cambios.length, 1);
+    s.rep(10, U.sinRecuperacionMs / PASO);
+    assert.equal(s.cambios.length, 1);
+    s.dar(10);
+    assert.equal(s.ultimo().cierre, "sin_recuperacion");
+  });
+
+  it("ap_sin_contacto_vuelve: cierra tras 4 muestras al 90 % de la referencia", () => {
+    const s = base().dar(false, false, 38, 38, 38);
+    assert.equal(s.cambios.length, 1);
+    s.dar(38);
+    assert.equal(s.ultimo().tipo, "cierra");
+    assert.equal(s.ultimo().cierre, "recuperado");
+  });
+
+  it("referencia_null_vuelve: cierra con 4 en linea sin importar los clientes", () => {
+    const s = sim().dar(false, false, 0, 0, 0);
+    assert.equal(s.cambios.length, 1);
+    s.dar(0);
+    assert.equal(s.ultimo().tipo, "cierra");
+    assert.equal(s.ultimo().cierre, "recuperado");
+    assert.equal(s.ultimo().referencia, null);
+  });
+
+  it("recaida_reabre", () => {
+    const s = base().dar(20, 38, 38, 38, 38);
+    assert.equal(s.ultimo().tipo, "cierra");
+    const inicio = s.cambios[0].inicioTs;
+    const fin = s.ultimo().finTs;
+    s.salta(20 * 60000 - PASO);
+    s.dar(20);
+    assert.ok(s.ts - PASO - fin <= U.recaidaMs);
+    assert.deepEqual(s.ultimo(), { tipo: "reabre", clase: "clientes_en_linea", inicioTs: inicio, referencia: 40 });
+    // y un cierre posterior emite cierra de nuevo
+    s.dar(38, 38, 38, 38);
+    assert.equal(s.ultimo().tipo, "cierra");
+    assert.equal(s.ultimo().referencia, 40);
+  });
+
+  it("recaida_tarde", () => {
+    const s = base().dar(20, 38, 38, 38, 38);
+    // 40 min despues de cerrar, con muestras normales entre medio
+    s.rep(38, 80);
+    s.dar(20);
+    assert.equal(s.ultimo().tipo, "abre");
+    assert.equal(s.ultimo().referencia, 38);
+  });
+
+  it("recaida_tarde_sin_muestras_intermedias: pasado recaidaMs ya no reabre", () => {
+    const s = base().dar(20, 38, 38, 38, 38);
+    s.rep(38, 5).salta(40 * 60000);
+    s.dar(38, 38, 38, 38, 38, 20);
+    assert.equal(s.ultimo().tipo, "abre");
+  });
+
+  it("recaida_sin_contacto_reabre", () => {
+    const s = base().dar(20, 38, 38, 38, 38);
+    s.dar(false, false);
+    assert.equal(s.ultimo().tipo, "reabre");
+    assert.equal(s.ultimo().clase, "ap_sin_contacto");
+    assert.equal(s.ultimo().referencia, 40);
+  });
+
+  it("hueco_no_es_caida", () => {
+    const s = base().dar("hueco", "hueco", "hueco");
+    assert.equal(s.cambios.length, 0);
+    assert.equal(s.estado.ventana.length, 10);
+    // un hueco ni cuenta ni reinicia la racha de falsas
+    assert.equal(base().dar(false, "hueco").cambios.length, 0);
+    assert.equal(base().dar(false, "hueco", false).cambios[0].inicioTs, T0 + 10 * PASO);
+  });
+
+  it("hueco_largo_reinicia", () => {
+    const s = base().salta(U.huecoReiniciaMs + PASO);
+    s.dar(10); // con la ventana vieja seria caida; tras el hueco no
+    assert.equal(s.cambios.length, 0);
+    assert.equal(s.estado.ventana.length, 1);
+    s.rep(10, 10);
+    assert.equal(s.cambios.length, 0);
+  });
+
+  it("hueco_largo_con_evento_abierto: sigue abierto con referencia fija", () => {
+    const s = base().dar(20).salta(U.huecoReiniciaMs + PASO);
+    s.dar(20, 20, 20, 20, 20);
+    assert.equal(s.cambios.length, 1);
+    assert.equal(s.estado.evento.referencia, 40);
+  });
+
+  it("null_no_es_caida", () => {
+    const s = base().dar(null, null, null);
+    assert.equal(s.cambios.length, 0);
+    assert.equal(s.estado.ventana.length, 10);
+  });
+
+  it("null_no_reinicia_racha_de_falsas", () => {
+    const s = base().dar(false, null, false);
+    assert.equal(s.cambios.length, 1);
+    assert.equal(s.cambios[0].clase, "ap_sin_contacto");
+    const m = { ts: s.ts, clientes: 5, enLinea: null, hueco: false };
+    assert.deepEqual(evaluar(s.estado, m, U).cambios, []);
+  });
+
+  it("evaluar_no_muta_la_entrada", () => {
+    const s = base().dar(20);
+    const antes = JSON.stringify(s.estado);
+    const r = evaluar(s.estado, { ts: s.ts, clientes: 38, enLinea: true, hueco: false }, U);
+    assert.equal(JSON.stringify(s.estado), antes);
+    assert.notEqual(r.estado, s.estado);
+    const congelado = JSON.parse(antes);
+    (function congelar(o) { Object.freeze(o); for (const v of Object.values(o)) if (v && typeof v === "object") congelar(v); })(congelado);
+    assert.doesNotThrow(() => evaluar(congelado, { ts: s.ts, clientes: 38, enLinea: true, hueco: false }, U));
+  });
+
+  it("estado_serializable_y_reanudable", () => {
+    const s = base().dar(20, 38);
+    const restaurado = JSON.parse(JSON.stringify(s.estado));
+    assert.deepEqual(restaurado, s.estado);
+    const m = { ts: s.ts, clientes: 38, enLinea: true, hueco: false };
+    assert.deepEqual(evaluar(restaurado, m, U), evaluar(s.estado, m, U));
+  });
+});

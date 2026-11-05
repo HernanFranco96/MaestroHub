@@ -1,0 +1,20 @@
+// Umbrales iniciales del comparador (valores de Claude, a ajustar tras dos semanas de datos reales).
+export const umbrales = Object.freeze({
+  caidaPct: 30,
+  caidaMin: 5,
+  ventana: 10,
+  minMuestras: 5,
+  ventanaGradual: 20,
+  recuperaPct: 90,
+  recuperaMuestras: 4,
+  sinRecuperacionMs: 7200000,
+  recaidaMs: 1800000,
+  muestrasSinContacto: 2,
+  incidenteTorreAps: 3,
+  incidenteVentanaMs: 60000,
+  incidenteCierreMs: 900000,
+  redPct: 25,
+  dudaCnMaestroPct: 50,
+  cegueraCaidaPct: 50,
+  huecoReiniciaMs: 600000,
+});

@@ -47,7 +47,8 @@ export function useApi(url) {
   }, [url, intento]);
 
   const reintentar = useCallback(() => {
-    setEstado((e) => ({ ...e, error: null, url: null }));
+    // Conserva los datos previos mientras recarga: la pantalla no se borra tras una acción.
+    setEstado((e) => ({ ...e, error: null }));
     setIntento((n) => n + 1);
   }, []);
 

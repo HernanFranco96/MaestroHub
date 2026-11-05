@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { armarEvidencia, calcularBandas, valoresConBandas } from "../../../backend/src/comparador/evidencia.js";
 import {
+  resumenClientes, textoRepeticiones,
   accionar, antiguedadDato, episodioConEvidencia, eventosPorInicio, fechaLocal, filasEvidencia, filasSm, itemsEpisodios,
   nombreCampo, textoAfirmar, textoBanda, urlCsv,
 } from "./evento.js";
@@ -77,8 +79,8 @@ test("fecha local, orden y CSV", () => {
   assert.match(fechaLocal(Date.now()), /^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}:\d{2}$/);
   assert.equal(fechaLocal(null), "sin dato");
   assert.deepEqual(eventosPorInicio([{ inicioTs: 5 }, { inicioTs: 1 }]).map((e) => e.inicioTs), [1, 5]);
-  assert.equal(urlCsv({ torre: "Yrigoyen 1", inicioTs: 10, finTs: 20 }), "/api/eventos.csv?torre=Yrigoyen+1&desde=10&hasta=20");
-  assert.equal(urlCsv({ inicioTs: 10, finTs: null }, 99), "/api/eventos.csv?desde=10&hasta=99");
+  assert.equal(urlCsv({ mac: "AA:00:00:00:00:01" }), "/api/eventos.csv?mac=AA%3A00%3A00%3A00%3A00%3A01");
+  assert.equal(urlCsv({ incidenteId: "torre|T 1|5" }), "/api/eventos.csv?incidenteId=torre%7CT+1%7C5");
 });
 
 test("accionar nunca lanza y traduce el error", async () => {
@@ -88,4 +90,56 @@ test("accionar nunca lanza y traduce el error", async () => {
   assert.equal(r.mensaje, "El evento ya estaba cerrado.");
   const r2 = await accionar("/x", async () => ({ ok: false, status: 500, json: async () => { throw new Error(); } }));
   assert.match(r2.mensaje, /500/);
+});
+
+// La forma de la evidencia sale del armarEvidencia real del backend, para que no se desvíe.
+function evidenciaReal(extra = {}) {
+  const T = 1_000_000_000;
+  const doc = (ts, cpu) => ({ lstUpd: T - ts, nosta: 5, clientesOnline: 5, metricas: cpu === null ? {} : { cpu } });
+  const previas = [doc(600000, 8), doc(300000, 10), doc(200000, 12), doc(60000, null)];
+  const ev = armarEvidencia({ inicioTs: T, metricasPrevias: previas, bandas: {}, identidad: {}, smAfectados: [], ...extra });
+  valoresConBandas(ev, calcularBandas(previas)).forEach((r, i) => Object.assign(ev.valores[i], r));
+  return ev;
+}
+
+test("antes e inicio salen de la misma serie sin nulos", () => {
+  const cpu = filasEvidencia(evidenciaReal()).find((f) => f.campo === "cpu");
+  assert.equal(cpu.inicio, "12");
+  assert.equal(cpu.antes, "10");
+  assert.equal(cpu.antiguedad, "3 min 20 s antes del inicio");
+});
+
+test("dato con más de 600 s es dato viejo, no normal", () => {
+  const ev = evidenciaReal();
+  const cpu = ev.valores.find((v) => v.campo === "cpu");
+  cpu.estado = "normal";
+  cpu.serie = cpu.serie.map((p) => ({ ...p, ts: p.ts - 1_000_000 }));
+  cpu.antiguedadS += 1000;
+  const f = filasEvidencia(ev).find((x) => x.campo === "cpu");
+  assert.equal(f.estado, "viejo");
+  assert.equal(f.estadoTexto, "Dato viejo");
+});
+
+test("confirmada sin motivos no deja dos puntos", () => {
+  assert.equal(textoAfirmar("ap_sin_contacto", true, []), "AP sin contacto, pérdida confirmada al volver.");
+});
+
+test("clientes: parcial o sin evidencia dice sin dato (parcial), no 0", () => {
+  assert.equal(resumenClientes(evidenciaReal()), "sin dato (parcial)");
+  assert.equal(resumenClientes(null), "sin dato (parcial)");
+  assert.equal(resumenClientes(evidenciaReal({ smAfectados: [{ mac: "m1", ultimas: [] }] })), "1");
+});
+
+test("repeticiones en 30 días", () => {
+  assert.equal(textoRepeticiones(3), "3");
+  assert.equal(textoRepeticiones(1000), "1000 o más");
+  assert.equal(textoRepeticiones(null), "sin dato");
+  assert.equal(textoRepeticiones(0), "0");
+});
+
+test("un 409 pide recargar la pantalla", async () => {
+  const r = await accionar("/x", async () => ({ ok: false, status: 409, json: async () => ({ error: "evento_cerrado" }) }));
+  assert.equal(r.recargar, true);
+  const r2 = await accionar("/x", async () => ({ ok: false, status: 500, json: async () => ({}) }));
+  assert.equal(r2.recargar, false);
 });

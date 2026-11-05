@@ -29,6 +29,7 @@ const esquema = new mongoose.Schema(
 esquema.index({ estado: 1, inicioTs: -1 });
 esquema.index({ mac: 1, inicioTs: -1 });
 esquema.index({ torre: 1, inicioTs: -1 });
+esquema.index({ incidenteId: 1, inicioTs: -1 }, { sparse: true }); // CSV de un incidente
 esquema.index({ inicioTs: -1 });
 esquema.index({ estado: 1, finTs: -1 }); // cerrados en la última hora, para la grilla de /api/ahora
 esquema.index({ fecha: 1 }, { expireAfterSeconds: 365 * 86400 });

@@ -2,7 +2,7 @@
 // Sin login aquí: la Tarea 19 protege lo que no es GET en Nginx.
 import { Router } from "express";
 import {
-  CLASES, ESTADOS, ID_EVENTO_RE, ID_INCIDENTE_RE, ErrorHttp, conId, crearManejar, entero, enLista, leerQuery, malPedido, texto, validarParam,
+  CLASES, ESTADOS, ID_EVENTO_RE, ID_INCIDENTE_RE, MAC_RE, ErrorHttp, conId, crearManejar, entero, enLista, leerQuery, malPedido, texto, validarParam,
 } from "./comun.js";
 import { filtroEventos, MAX_CSV } from "../repos/lecturas.js";
 import loggerPorDefecto from "../config/logger.js";
@@ -10,7 +10,8 @@ import loggerPorDefecto from "../config/logger.js";
 const LIMITE_MAXIMO = 200;
 const LIMITE_POR_DEFECTO = 50;
 const PAGINA_MAXIMA = 1000;
-const FILTROS = ["desde", "hasta", "torre", "clase", "estado"];
+const FILTROS = ["desde", "hasta", "torre", "clase", "estado", "mac", "incidenteId"];
+const TREINTA_DIAS_MS = 30 * 86400000;
 
 const COLUMNAS = [
   ["id", (e) => e._id], ["mac", (e) => e.mac], ["nombreAp", (e) => e.nombreAp], ["torre", (e) => e.torre],
@@ -46,6 +47,8 @@ function leerFiltros(q) {
   if (q.torre !== undefined) f.torre = texto(q.torre);
   if (q.clase !== undefined) f.clase = enLista(q.clase, CLASES);
   if (q.estado !== undefined) f.estado = enLista(q.estado, ESTADOS);
+  if (q.mac !== undefined) f.mac = validarParam(q.mac, MAC_RE, "parametro_invalido");
+  if (q.incidenteId !== undefined) f.incidenteId = validarParam(q.incidenteId, ID_INCIDENTE_RE, "parametro_invalido");
   return f;
 }
 
@@ -78,8 +81,23 @@ export function crearRutaEventos({ repos, motor, ahora = () => Date.now(), alCam
     const id = validarParam(req.params.id, ID_EVENTO_RE);
     const evento = await repos.leerEvento(id);
     if (!evento) throw new ErrorHttp(404, "evento_no_encontrado");
-    res.json(conId(evento));
+    res.json({ ...conId(evento), repeticionesPrevias: await repeticionesDeEvento(evento) });
   }));
+
+  // ¿Se repite? Eventos del AP y de su torre en 30 días. Si el conteo falla, el resto de la respuesta sigue.
+  async function repeticionesDeEvento(evento) {
+    try {
+      const desde = ahora() - TREINTA_DIAS_MS;
+      const [ap30d, torre30d] = await Promise.all([
+        repos.contarEventos(filtroEventos({ mac: evento.mac, desde })),
+        evento.torre ? repos.contarEventos(filtroEventos({ torre: evento.torre, desde })) : null,
+      ]);
+      return { ap30d, torre30d };
+    } catch (err) {
+      logger.warn({ err, ruta: "eventos/:id" }, "Eventos: no se pudo contar las repeticiones");
+      return null;
+    }
+  }
 
   router.get("/incidentes/:id", manejar(async (req, res) => {
     leerQuery(req, []);
@@ -88,7 +106,15 @@ export function crearRutaEventos({ repos, motor, ahora = () => Date.now(), alCam
     if (!incidente) throw new ErrorHttp(404, "incidente_no_encontrado");
     const eventos = await repos.leerEventosPorIds(incidente.eventoIds ?? []);
     eventos.sort((a, b) => b.inicioTs - a.inicioTs);
-    res.json({ ...conId(incidente), eventos: eventos.map(conId) });
+    let repeticionesPrevias = null;
+    if (incidente.alcance === "torre" && incidente.clave) {
+      try {
+        repeticionesPrevias = { torre30d: await repos.contarIncidentesTorre(incidente.clave, ahora() - TREINTA_DIAS_MS) };
+      } catch (err) {
+        logger.warn({ err, ruta: "incidentes/:id" }, "Incidentes: no se pudo contar las repeticiones");
+      }
+    }
+    res.json({ ...conId(incidente), eventos: eventos.map(conId), repeticionesPrevias });
   }));
 
   router.post("/eventos/:id/reconocer", manejar(async (req, res) => {

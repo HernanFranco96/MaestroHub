@@ -1,10 +1,11 @@
-import { AlertTriangle, CheckCircle2, HelpCircle } from "lucide-react";
-import { fechaLocal, filasCambios, filasEvidencia, filasSm } from "../utils/evento.js";
+import { AlertTriangle, CheckCircle2, Clock, HelpCircle } from "lucide-react";
+import { fechaLocal, filasCambios, filasEvidencia, filasSm, resumenClientes } from "../utils/evento.js";
 
 const ICONO_ESTADO = {
   normal: { Icono: CheckCircle2, color: "text-normal" },
   fuera: { Icono: AlertTriangle, color: "text-atencion" },
   sin_referencia: { Icono: HelpCircle, color: "text-sin-datos" },
+  viejo: { Icono: Clock, color: "text-atencion" },
 };
 
 const COLUMNAS = ["Valor", "Antes", "Inicio", "Después", "Normal", "Antigüedad", "Estado"];
@@ -25,7 +26,8 @@ function ListaSm({ evidencia }) {
   );
   return (
     <section aria-labelledby="titulo-sm" className="mt-6">
-      <h2 id="titulo-sm" className="text-lg font-semibold">Clientes afectados ({filas.length})</h2>
+      <h2 id="titulo-sm" className="text-lg font-semibold">Clientes afectados</h2>
+      <p className="mt-1 text-sm">Cantidad: <span className="numero">{resumenClientes(evidencia)}</span></p>
       {parcial && <p className="mt-1 text-sm text-atencion">detalle de clientes parcial</p>}
       {filas.length > 0 && (
         <div className="mt-2 overflow-x-auto rounded border border-borde bg-tarjeta">

@@ -16,7 +16,7 @@ const MAX_METRICAS = 20000;
 const inicioHora = (ts) => Math.floor(ts / HORA_MS) * HORA_MS;
 
 // Todos los valores ya vienen validados como string o número por la ruta: nunca se pasa un objeto.
-export function filtroEventos({ desde, hasta, torre, clase, estado }) {
+export function filtroEventos({ desde, hasta, torre, clase, estado, mac, incidenteId }) {
   const filtro = {};
   if (desde != null || hasta != null) {
     filtro.inicioTs = {};
@@ -26,7 +26,19 @@ export function filtroEventos({ desde, hasta, torre, clase, estado }) {
   if (torre != null) filtro.torre = torre;
   if (clase != null) filtro.clase = clase;
   if (estado != null) filtro.estado = estado;
+  if (mac != null) filtro.mac = mac;
+  if (incidenteId != null) filtro.incidenteId = incidenteId;
   return filtro;
+}
+
+// Conteos acotados: nunca recorren más de MAX_CONTEO documentos, por índice (mac/torre + inicioTs).
+export const MAX_CONTEO = 1000;
+export async function contarEventos(filtro) {
+  return Evento.collection.countDocuments(filtro, { limit: MAX_CONTEO, maxTimeMS: MAX_TIME_MS });
+}
+
+export async function contarIncidentesTorre(clave, desde) {
+  return Incidente.collection.countDocuments({ alcance: "torre", clave, inicioTs: { $gte: desde } }, { limit: MAX_CONTEO, maxTimeMS: MAX_TIME_MS });
 }
 
 // Pide uno más que `limit` para saber si hay otra página.

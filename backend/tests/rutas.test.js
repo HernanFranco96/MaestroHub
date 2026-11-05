@@ -269,6 +269,66 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
     assert.deepEqual(await ids(`desde=${NOW - 150000}&hasta=${NOW}`), [M(3), M(2)]);
   });
 
+  it("eventos_filtro_mac_e_incidenteId", async () => {
+    const inc = "torre|T1|1";
+    await db().collection("eventos").insertMany([
+      evento(M(1), NOW - 3 * MIN, { incidenteId: inc }), evento(M(2), NOW - 2 * MIN, { incidenteId: inc }), evento(M(1), NOW - MIN),
+    ]);
+    const ids = async (qs) => (await (await get(`/eventos?${qs}`)).json()).eventos.map((e) => e.mac);
+    assert.deepEqual(await ids(`mac=${q(M(1))}`), [M(1), M(1)]);
+    assert.deepEqual(await ids(`incidenteId=${q(inc)}`), [M(2), M(1)]);
+    assert.deepEqual(await ids(`mac=${q(M(1))}&incidenteId=${q(inc)}`), [M(1)]);
+    const csv = await (await get(`/eventos.csv?mac=${q(M(2))}`)).text();
+    assert.equal(csv.trim().split("\r\n").length, 2, "encabezado y una fila");
+    const csv2 = await (await get(`/eventos.csv?incidenteId=${q(inc)}`)).text();
+    assert.equal(csv2.trim().split("\r\n").length, 3);
+    for (const qs of ["mac=zz", `mac=${q(M(1))}&mac=${q(M(2))}`, "mac[x]=1", "incidenteId=malo", "incidenteId[a]=1", `incidenteId=${q("torre|x|1")}&incidenteId=${q(inc)}`]) {
+      assert.equal((await get(`/eventos?${qs}`)).status, 400, qs);
+      assert.equal((await get(`/eventos.csv?${qs}`)).status, 400, qs);
+    }
+  });
+
+  it("evento_repeticiones_previas", async () => {
+    const e = evento(M(1), NOW - H);
+    await db().collection("eventos").insertMany([
+      e, evento(M(1), NOW - 2 * DIA), evento(M(1), NOW - 31 * DIA), evento(M(2), NOW - 3 * DIA),
+      evento(M(3), NOW - DIA, { torre: "T2" }), evento(M(4), NOW - DIA, { torre: undefined }),
+    ]);
+    const b = await (await get(`/eventos/${q(e._id)}`)).json();
+    assert.deepEqual(b.repeticionesPrevias, { ap30d: 2, torre30d: 3 });
+    assert.equal(b.episodios.length, 1, "el resto de la respuesta sigue igual");
+    const sinTorre = evento(M(5), NOW - H, { torre: undefined });
+    await db().collection("eventos").insertOne(sinTorre);
+    const c = await (await get(`/eventos/${q(sinTorre._id)}`)).json();
+    assert.deepEqual(c.repeticionesPrevias, { ap30d: 1, torre30d: null });
+  });
+
+  it("evento_repeticiones_previas_null_si_falla_el_conteo", async () => {
+    const e = evento(M(1), NOW - H);
+    await db().collection("eventos").insertOne(e);
+    const a = await levantar({ contarEventos: async () => { throw new Error("falla"); } });
+    try {
+      const r = await fetch(`${a.base}/eventos/${q(e._id)}`);
+      assert.equal(r.status, 200);
+      const b = await r.json();
+      assert.equal(b.repeticionesPrevias, null);
+      assert.equal(b.mac, M(1));
+    } finally {
+      await new Promise((r) => a.s.close(r));
+    }
+  });
+
+  it("incidente_repeticiones_previas", async () => {
+    const inc = (clave, ts, alcance = "torre") => ({ _id: `${alcance}|${clave}|${ts}`, alcance, clave, estado: "cerrado", inicioTs: ts, eventoIds: [], repeticiones: 1, fecha: new Date(ts) });
+    const actual = inc("T 1", NOW - H);
+    await db().collection("incidentes").insertMany([actual, inc("T 1", NOW - 2 * DIA), inc("T 1", NOW - 40 * DIA), inc("T 2", NOW - DIA), inc("T 1", NOW - 3 * DIA, "red")]);
+    const b = await (await get(`/incidentes/${q(actual._id)}`)).json();
+    assert.deepEqual(b.repeticionesPrevias, { torre30d: 2 });
+    const red = inc("toda", NOW - H, "red");
+    await db().collection("incidentes").insertOne(red);
+    assert.equal((await (await get(`/incidentes/${q(red._id)}`)).json()).repeticionesPrevias, null);
+  });
+
   it("eventos_query_con_objeto_400", async () => {
     for (const qs of ["torre[x]=1", "torre=a&torre=b", "estado[$ne]=x", "estado=raro", "clase=otra", "desde=abc", "limit=1&limit=2", "page[a]=1", "zzz=1", `torre=${"x".repeat(200)}`]) {
       const r = await get(`/eventos?${qs}`);

@@ -1,24 +1,22 @@
 import { Link, useParams } from "react-router-dom";
 import { HelpCircle } from "lucide-react";
 import AccionesEvento from "../componentes/AccionesEvento.jsx";
+import BloqueRepite from "../componentes/BloqueRepite.jsx";
 import CargaApi from "../componentes/CargaApi.jsx";
 import EstadoBadge from "../componentes/EstadoBadge.jsx";
 import LineaTiempo from "../componentes/LineaTiempo.jsx";
 import { useApi } from "../hooks/useApi.js";
-import { CLASES, eventosPorInicio, fechaLocal, itemsIncidente, urlCsv } from "../utils/evento.js";
+import { CLASES, eventosPorInicio, fechaLocal, itemsIncidente, textoRepeticiones, urlCsv } from "../utils/evento.js";
 
 // Pantalla de un incidente: alcance, cuántos eventos reúne y a qué AP afectó, en orden de inicio.
 export default function Incidente() {
   const { id } = useParams();
   const api = useApi(`/api/incidentes/${encodeURIComponent(id)}`);
-  const carga = CargaApi({ ...api, queEs: "Incidente" });
-  if (carga) return carga;
+  if (api.error || !api.datos) return <CargaApi {...api} queEs="Incidente" />;
 
   const i = api.datos;
   const eventos = eventosPorInicio(i.eventos);
   const alcance = i.alcance === "red" ? "red" : "torre";
-  // Un incidente de red abarca varias torres: sin torre, el CSV cubre todo el rango.
-  const csv = urlCsv({ torre: alcance === "torre" ? i.clave : null, inicioTs: i.inicioTs, finTs: i.finTs });
   return (
     <div>
       <h1 className="text-xl font-semibold">Incidente de {alcance}: {i.clave}</h1>
@@ -33,7 +31,10 @@ export default function Incidente() {
           <HelpCircle aria-hidden="true" size={18} />{i.rotulo}
         </p>
       )}
-      <AccionesEvento base={`/api/incidentes/${encodeURIComponent(i.id)}`} estado={i.estado} puedeCerrar={false} csv={csv} alHecho={api.reintentar} />
+      <AccionesEvento base={`/api/incidentes/${encodeURIComponent(i.id)}`} estado={i.estado} puedeCerrar={false} csv={urlCsv({ incidenteId: i.id })} alHecho={api.reintentar} />
+      {alcance === "torre" && (
+        <BloqueRepite filas={[{ etiqueta: `Incidentes de la torre ${i.clave} en 30 días (incluye este)`, valor: textoRepeticiones(i.repeticionesPrevias?.torre30d), enlace: "Ver en Reportes", to: `/reportes?torre=${encodeURIComponent(i.clave)}` }]} />
+      )}
       <section aria-labelledby="titulo-eventos" className="mt-6">
         <h2 id="titulo-eventos" className="mb-2 text-lg font-semibold">Eventos del incidente</h2>
         <ul className="rounded border border-borde bg-tarjeta">

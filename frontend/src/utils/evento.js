@@ -19,7 +19,7 @@ export function textoAfirmar(clase, confirmada = false, motivos = []) {
   if (clase === "ap_sin_contacto") {
     if (!confirmada) return "Pérdida aparente: puede ser el AP, el nodo o el camino hasta cnMaestro.";
     const razones = (motivos ?? []).map((m) => MOTIVOS[m] ?? m).join(", ");
-    return `AP sin contacto, pérdida confirmada al volver: ${razones}`;
+    return razones ? `AP sin contacto, pérdida confirmada al volver: ${razones}` : "AP sin contacto, pérdida confirmada al volver.";
   }
   return "Clase de evento desconocida.";
 }
@@ -47,7 +47,7 @@ export function textoBanda(banda) {
   return `${redondear(banda.mediana)} (${redondear(banda.q1)} a ${redondear(banda.q3)})`;
 }
 
-const ESTADOS = { normal: "Normal", fuera: "Fuera de lo normal", sin_referencia: "Sin referencia" };
+const ESTADOS = { normal: "Normal", fuera: "Fuera de lo normal", sin_referencia: "Sin referencia", viejo: "Dato viejo" };
 
 // Valor de un campo en la primera métrica posterior a la recuperación.
 export function valorPosterior(posterior, campo) {
@@ -63,21 +63,25 @@ export function antiguedadDato(s) {
   return { texto: s > VIEJO_S ? `${t} antes del inicio: dato viejo` : `${t} antes del inicio`, viejo: s > VIEJO_S };
 }
 
-// Una fila por valor. antes = la muestra distinta anterior a la última; inicio = la última antes del inicio.
+// Una fila por valor. inicio = la última muestra no nula antes del inicio; antes = la no nula anterior a esa.
+// La antigüedad es la de la muestra de inicio (la de la última muestra, más la distancia hasta ella si hay nulos).
 export function filasEvidencia(evidencia) {
   return (evidencia?.valores ?? []).map((v) => {
-    const serie = (v.serie ?? []).map((p) => p.valor).filter((x) => x !== null && x !== undefined);
-    const edad = antiguedadDato(v.antiguedadS);
+    const puntos = (v.serie ?? []).filter((p) => p && p.valor !== null && p.valor !== undefined);
+    const p = puntos.at(-1);
+    const ultimaTs = v.serie?.at(-1)?.ts;
+    const conTs = p && esNum(p.ts) && esNum(ultimaTs) && esNum(v.antiguedadS);
+    const edad = antiguedadDato(conTs ? v.antiguedadS + (ultimaTs - p.ts) / 1000 : v.antiguedadS);
     return {
       campo: v.campo, ...nombreCampo(v.campo),
-      antes: serie.length >= 2 ? textoValor(serie[serie.length - 2]) : "sin dato",
-      inicio: textoValor(v.ultimo),
+      antes: puntos.length >= 2 ? textoValor(puntos.at(-2).valor) : "sin dato",
+      inicio: textoValor(p ? p.valor : v.ultimo),
       despues: evidencia.posterior ? textoValor(valorPosterior(evidencia.posterior, v.campo)) : "pendiente",
       normal: textoBanda(v.banda),
       antiguedad: edad.texto,
       viejo: edad.viejo,
-      estado: v.estado ?? "sin_referencia",
-      estadoTexto: ESTADOS[v.estado] ?? ESTADOS.sin_referencia,
+      estado: edad.viejo ? "viejo" : (v.estado ?? "sin_referencia"),
+      estadoTexto: edad.viejo ? ESTADOS.viejo : (ESTADOS[v.estado] ?? ESTADOS.sin_referencia),
     };
   });
 }
@@ -98,6 +102,18 @@ export function filasSm(evidencia) {
     volvio: esNum(c.volvioS) ? formatearAntiguedad(c.volvioS) : "no volvió",
   }));
   return { filas, colapsada: filas.length > LIMITE_SM, parcial: evidencia?.parcial === true };
+}
+
+// Con detalle de clientes parcial (o sin evidencia) no se sabe cuántos fueron: nunca se muestra 0.
+export function resumenClientes(evidencia) {
+  const n = evidencia?.clientes?.length ?? 0;
+  return !evidencia || evidencia.parcial === true || n === 0 ? "sin dato (parcial)" : String(n);
+}
+
+export const MAX_CONTEO = 1000; // igual que el tope del conteo en el backend
+export function textoRepeticiones(n) {
+  if (!esNum(n)) return "sin dato";
+  return n >= MAX_CONTEO ? `${MAX_CONTEO} o más` : String(n);
 }
 
 export function fechaLocal(ts) {
@@ -128,12 +144,11 @@ export function itemsIncidente(eventos) {
   }));
 }
 
-// La ruta del CSV no filtra por mac: se pide la torre en el rango del evento o incidente.
-export function urlCsv({ torre, inicioTs, finTs }, ahora = Date.now()) {
+// CSV resumen: los eventos de un AP (mac) o de un incidente (incidenteId), sin rango.
+export function urlCsv({ mac, incidenteId }) {
   const q = new URLSearchParams();
-  if (torre) q.set("torre", torre);
-  if (esNum(inicioTs)) q.set("desde", String(inicioTs));
-  q.set("hasta", String(esNum(finTs) ? finTs : ahora));
+  if (mac) q.set("mac", mac);
+  if (incidenteId) q.set("incidenteId", incidenteId);
   return `/api/eventos.csv?${q}`;
 }
 
@@ -142,18 +157,18 @@ const ERRORES = {
   evento_no_encontrado: "El evento ya no existe.", incidente_no_encontrado: "El incidente ya no existe.",
 };
 
-// POST de una acción. Nunca lanza: { ok, mensaje }.
+// POST de una acción. Nunca lanza: { ok, mensaje, recargar }. Un 409 pide recargar: el estado ya cambió.
 export async function accionar(url, pedir = (...a) => fetch(...a)) {
   let res;
   try {
     res = await pedir(url, { method: "POST", headers: { Accept: "application/json" } });
   } catch {
-    return { ok: false, mensaje: "No se pudo conectar con el servidor" };
+    return { ok: false, mensaje: "No se pudo conectar con el servidor", recargar: false };
   }
   if (res.ok) return { ok: true, mensaje: null };
   let codigo = null;
   try { codigo = (await res.json())?.error ?? null; } catch { /* sin cuerpo legible */ }
-  return { ok: false, mensaje: ERRORES[codigo] ?? `El servidor respondió con error ${res.status}` };
+  return { ok: false, mensaje: ERRORES[codigo] ?? `El servidor respondió con error ${res.status}`, recargar: res.status === 409 };
 }
 
 export const puedeActuar = (estado) => estado === "abierto" || estado === "reconocido";

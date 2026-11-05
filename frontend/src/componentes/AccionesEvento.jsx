@@ -11,7 +11,10 @@ export default function AccionesEvento({ base, estado, puedeCerrar, csv, alHecho
   const [confirmando, setConfirmando] = useState(false);
   const [error, setError] = useState(null);
   const vivo = useRef(true);
-  useEffect(() => () => { vivo.current = false; }, []);
+  useEffect(() => {
+    vivo.current = true; // StrictMode monta, desmonta y vuelve a montar
+    return () => { vivo.current = false; };
+  }, []);
 
   async function ejecutar(nombre) {
     setTrabajando(nombre);
@@ -19,7 +22,9 @@ export default function AccionesEvento({ base, estado, puedeCerrar, csv, alHecho
     const r = await accionar(`${base}/${nombre}`);
     if (!vivo.current) return;
     setTrabajando(null);
-    if (r.ok) { setConfirmando(false); alHecho(); } else setError(r.mensaje);
+    if (r.ok) { setConfirmando(false); alHecho(); return; }
+    setError(r.mensaje);
+    if (r.recargar) { setConfirmando(false); alHecho(); }
   }
 
   const ocupado = trabajando !== null;
@@ -37,7 +42,7 @@ export default function AccionesEvento({ base, estado, puedeCerrar, csv, alHecho
             <XCircle aria-hidden="true" size={16} />Cerrar
           </button>
         )}
-        <a href={csv} download className={BOTON}><Download aria-hidden="true" size={16} />Descargar CSV</a>
+        <a href={csv} download className={BOTON}><Download aria-hidden="true" size={16} />Descargar CSV (resumen)</a>
         <button type="button" className={BOTON} disabled={ocupado} onClick={alHecho}><RefreshCw aria-hidden="true" size={16} />Actualizar</button>
         {error && <span role="alert" className="text-sm text-critico-texto">{error}</span>}
       </div>

@@ -1,4 +1,5 @@
 // Evidencia de un evento: que era distinto en el AP al iniciar, y confirmacion al volver. Funciones puras.
+import { banda as calcularBanda } from "./estadistica.js";
 
 const CAMPOS_NUMERICOS = ["cpu", "dlTPut", "ulTPut", "frameDl", "retransDl", "dropCount", "gpsSats"];
 const CAMPOS_SUPERIORES = ["nosta", "clientesOnline"];
@@ -31,7 +32,8 @@ function distintasAscendente(metricas) {
 }
 
 function estadoDe(ultimo, banda) {
-  if (ultimo === null || !banda || !Number.isFinite(banda.mediana) || !(banda.n >= MIN_REFERENCIA)) return "sin_referencia";
+  if (ultimo === null || !banda || !(banda.n >= MIN_REFERENCIA)) return "sin_referencia";
+  if (![banda.mediana, banda.q1, banda.q3].every(Number.isFinite)) return "sin_referencia";
   const iqr = banda.q3 - banda.q1;
   return ultimo < banda.mediana - FACTOR_IQR * iqr || ultimo > banda.mediana + FACTOR_IQR * iqr ? "fuera" : "normal";
 }
@@ -70,9 +72,16 @@ export function armarEvidencia({ inicioTs, metricasPrevias, bandas, identidad, s
   });
 
   const cambiosDiscretos = CAMPOS_DISCRETOS.flatMap((campo) => cambiosDe(muestras, campo, identidad, inicioTs));
-  const ultimosDiscretos = Object.fromEntries(CAMPOS_DISCRETOS.map((c) => [c, ultima ? leer(ultima, c) : null]));
+  const ultimoNoNulo = (campo) => {
+    for (let i = muestras.length - 1; i >= 0; i--) {
+      const v = leer(muestras[i], campo);
+      if (v !== null && v !== undefined) return v;
+    }
+    return null;
+  };
+  const ultimosDiscretos = Object.fromEntries(CAMPOS_DISCRETOS.map((c) => [c, ultimoNoNulo(c)]));
 
-  const sm = Array.isArray(smAfectados) ? smAfectados : [];
+  const sm = Array.isArray(smAfectados) ? smAfectados.filter((s) => s !== null && typeof s === "object") : [];
   const clientes = sm.map((s) => ({
     mac: s.mac,
     ultimas: (s.ultimas ?? []).slice(-MUESTRAS_SERIE),
@@ -81,6 +90,20 @@ export function armarEvidencia({ inicioTs, metricasPrevias, bandas, identidad, s
   }));
 
   return { valores, cambiosDiscretos, clientes, parcial: clientes.length === 0, ultimosDiscretos };
+}
+
+// Banda por campo a partir de documentos de metricas.
+export function calcularBandas(metricas) {
+  const campos = [...CAMPOS_NUMERICOS, ...CAMPOS_SUPERIORES];
+  return Object.fromEntries(campos.map((campo) => [campo, calcularBanda((metricas ?? []).map((d) => leer(d, campo)))]));
+}
+
+// Banda y estado de cada valor de la evidencia, en el orden de `evidencia.valores`.
+export function valoresConBandas(evidencia, bandas) {
+  return evidencia.valores.map((v) => {
+    const banda = bandas?.[v.campo] ?? null;
+    return { banda: banda ? { ...banda } : null, estado: estadoDe(v.ultimo, banda) };
+  });
 }
 
 // Compara la primera metrica posterior a la recuperacion con los ultimos valores previos.

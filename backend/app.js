@@ -6,7 +6,11 @@ import { conectarDB } from "./src/config/db.js";
 import logger from "./src/config/logger.js";
 import { crearCliente } from "./src/colector/clienteCnMaestro.js";
 import { crearColector } from "./src/colector/colector.js";
+import { crearAnilloSm } from "./src/colector/anilloSm.js";
+import { crearMotor } from "./src/motor/motor.js";
+import { umbrales } from "./src/config/umbrales.js";
 import * as repos from "./src/repos/muestras.js";
+import * as reposEventos from "./src/repos/eventos.js";
 import { crearRutaSalud } from "./src/rutas/salud.js";
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -33,8 +37,17 @@ try {
 
 await conectarDB();
 await repos.asegurarIndices();
+await reposEventos.asegurarIndicesEventos();
 
-const colector = crearColector({ cliente, repos, grabarEn: process.env.GRABAR_RONDAS || undefined });
+const anillo = crearAnilloSm(10);
+// La Tarea 12 pone aquí los sockets.
+const publicar = (evento, datos) => logger.debug({ evento, datos }, "Motor: publicar");
+const motor = crearMotor({ repos: { ...repos, ...reposEventos }, umbrales, publicar, anillo });
+await motor.reconstruir();
+
+const colector = crearColector({
+  cliente, repos, anillo, alRonda: motor.procesarRonda, grabarEn: process.env.GRABAR_RONDAS || undefined,
+});
 
 const app = express();
 app.disable("x-powered-by");

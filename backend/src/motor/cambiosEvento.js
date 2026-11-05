@@ -1,0 +1,164 @@
+// Aplica a la base los cambios del detector para un AP: abre, reabre, reclasifica y cierra.
+// También calcula las bandas (fuera de la ronda) y la confirmación con la primera métrica posterior.
+import { armarEvidencia, calcularBandas, confirmarAlVolver, valoresConBandas } from "../comparador/evidencia.js";
+
+const VENTANA_INICIO_MS = 300000;
+const CONFIRMA_MS = 900000;
+const METRICAS_PREVIAS = 40;
+
+export const idEvento = (mac, inicioTs) => `${mac}|${inicioTs}`;
+export const inicioSinRefinar = (id) => Number(id.slice(id.lastIndexOf("|") + 1));
+
+// sys.dnTime: se aceptan ms o s epoch; cualquier otra cosa no sirve para refinar.
+function dnTimeMs(v) {
+  if (!Number.isFinite(v)) return null;
+  if (v >= 1e12) return v;
+  return v >= 1e9 ? v * 1000 : null;
+}
+
+function refinarInicio(inicioTs, transiciones) {
+  let inicio = inicioTs;
+  for (const t of transiciones) {
+    if (t.a !== false) continue;
+    const dn = dnTimeMs(t.dnTime);
+    if (dn !== null && dn >= inicioTs - VENTANA_INICIO_MS && dn < inicio) inicio = dn;
+  }
+  return inicio;
+}
+
+export function crearCambiosEvento({ repos, anillo, logger }) {
+  let colaBandas = Promise.resolve(); // de a una, para no cargar la VM si cae toda una red
+  const pendientes = new Map(); // id de evento -> { id, mac, finTs }: esperan la primera métrica posterior
+
+  function lanzarBandas(id, mac, inicioEpisodio, evidencia) {
+    colaBandas = colaBandas.then(async () => {
+      try {
+        const bandas = calcularBandas(await repos.leerMetricasFranja(mac, inicioEpisodio));
+        await repos.guardarBandas(id, inicioEpisodio, valoresConBandas(evidencia, bandas));
+      } catch (err) {
+        logger.warn({ err, id }, "Motor: no se pudieron calcular las bandas; queda sin_referencia");
+      }
+    });
+  }
+
+  async function evidenciaDe(mac, inicioTs, transiciones, identidad) {
+    const metricas = await repos.leerUltimasMetricas(mac, METRICAS_PREVIAS);
+    const primeraCaida = new Map();
+    for (const t of transiciones) if (t.a === false && !primeraCaida.has(t.smMac)) primeraCaida.set(t.smMac, t);
+    const smAfectados = [...primeraCaida.values()].map((t) => ({
+      mac: t.smMac,
+      ultimas: anillo.ultimas(t.smMac).reverse(),
+      dnTime: t.dnTime ?? null,
+      motivoCaida: t.motivo ?? null,
+    }));
+    return armarEvidencia({
+      inicioTs, metricasPrevias: metricas.filter((m) => m.lstUpd < inicioTs), bandas: {}, identidad, smAfectados,
+    });
+  }
+
+  async function abrir(ap, cambio, ts) {
+    const id = idEvento(ap.mac, cambio.inicioTs);
+    if (await repos.leerEvento(id)) return { tipo: "abre", id, efectivo: false };
+    const [transiciones, identidad] = await Promise.all([
+      repos.leerTransicionesAp(ap.mac, cambio.inicioTs - VENTANA_INICIO_MS, ts),
+      repos.leerIdentidad(ap.mac),
+    ]);
+    const inicioTs = refinarInicio(cambio.inicioTs, transiciones);
+    const evidencia = await evidenciaDe(ap.mac, inicioTs, transiciones, identidad);
+    const creado = await repos.crearEvento({
+      _id: id, mac: ap.mac, torre: ap.torre ?? identidad?.torre ?? null,
+      ...(identidad?.nombre ? { nombreAp: identidad.nombre } : {}),
+      clase: cambio.clase, estado: "abierto", inicioTs, referencia: cambio.referencia ?? null,
+      repeticiones: 1, sinContactoProlongado: false, fecha: new Date(inicioTs),
+      episodios: [{ inicioTs, finTs: null, clase: cambio.clase, evidencia }],
+    });
+    if (creado) lanzarBandas(id, ap.mac, inicioTs, evidencia);
+    return { tipo: "abre", id, efectivo: creado };
+  }
+
+  async function reabrir(ap, cambio, ts) {
+    const id = idEvento(ap.mac, cambio.inicioTs);
+    const doc = await repos.leerEvento(id);
+    if (!doc) return abrir(ap, cambio, ts); // el evento se perdió: se crea, con ese mismo id
+    if (doc.episodios.some((e) => e.inicioTs === ts)) return { tipo: "reabre", id, efectivo: false };
+    const [transiciones, identidad] = await Promise.all([
+      repos.leerTransicionesAp(ap.mac, ts - VENTANA_INICIO_MS, ts),
+      repos.leerIdentidad(ap.mac),
+    ]);
+    const evidencia = await evidenciaDe(ap.mac, ts, transiciones, identidad);
+    const efectivo = await repos.reabrirEvento(id, {
+      clase: cambio.clase, referencia: cambio.referencia ?? null,
+      episodio: { inicioTs: ts, finTs: null, clase: cambio.clase, evidencia },
+    });
+    if (efectivo) lanzarBandas(id, ap.mac, ts, evidencia);
+    return { tipo: "reabre", id, efectivo, estadoPrevio: doc.estado, avisoReabre: doc.avisoReabre === true, incidenteId: doc.incidenteId };
+  }
+
+  async function cerrar(ap, cambio) {
+    const id = idEvento(ap.mac, cambio.inicioTs);
+    const doc = await repos.leerEvento(id);
+    const episodio = doc?.episodios.at(-1);
+    if (!episodio || episodio.finTs != null) return { tipo: "cierra", id, efectivo: false };
+    const clientes = episodio.evidencia?.clientes ?? [];
+    const vueltas = await repos.leerVueltasSm(clientes.map((c) => c.mac), episodio.inicioTs, cambio.finTs);
+    const primera = new Map();
+    for (const v of vueltas) if (!primera.has(v.smMac)) primera.set(v.smMac, v.ts);
+    const efectivo = await repos.cerrarEvento(id, {
+      cierre: cambio.cierre, finTs: cambio.finTs,
+      clientes: clientes.map((c) => ({
+        ...c,
+        volvioS: primera.has(c.mac) ? Math.round((primera.get(c.mac) - episodio.inicioTs) / 1000) : null,
+      })),
+    });
+    if (efectivo && doc.confirmada !== true) pendientes.set(id, { id, mac: ap.mac, finTs: cambio.finTs });
+    return { tipo: "cierra", id, efectivo };
+  }
+
+  async function aplicar(ap, cambio, ts) {
+    if (cambio.tipo === "abre") return abrir(ap, cambio, ts);
+    if (cambio.tipo === "reabre") return reabrir(ap, cambio, ts);
+    if (cambio.tipo === "cierra") return cerrar(ap, cambio);
+    await repos.reclasificarEvento(idEvento(ap.mac, cambio.inicioTs), cambio.clase, ts);
+    return { tipo: "reclasifica", id: idEvento(ap.mac, cambio.inicioTs), efectivo: true };
+  }
+
+  // Solo se consulta la base si la ronda trae un lstUpd posterior al cierre. Devuelve si algo cambió.
+  async function revisarConfirmaciones(aps, ts) {
+    let cambio = false;
+    const porMac = new Map(aps.map((a) => [a.mac, a]));
+    for (const p of [...pendientes.values()]) {
+      if (ts - p.finTs > CONFIRMA_MS) {
+        pendientes.delete(p.id);
+        cambio = true;
+        continue;
+      }
+      const lstUpd = porMac.get(p.mac)?.lstUpd;
+      if (!Number.isFinite(lstUpd) || lstUpd <= p.finTs) continue;
+      try {
+        const [metrica] = await repos.leerUltimasMetricas(p.mac, 1);
+        if (!metrica || metrica.lstUpd <= p.finTs) continue;
+        const doc = await repos.leerEvento(p.id);
+        const episodio = doc?.episodios.find((e) => e.finTs === p.finTs);
+        const { confirmada, motivos } = confirmarAlVolver(episodio?.evidencia, metrica);
+        await repos.guardarConfirmacion(p.id, p.finTs, {
+          confirmada, motivos,
+          posterior: { lstUpd: metrica.lstUpd, nosta: metrica.nosta ?? null, clientesOnline: metrica.clientesOnline ?? null, metricas: metrica.metricas ?? {} },
+          claseEpisodio: confirmada && episodio ? `${episodio.clase}_confirmada` : null,
+        });
+        pendientes.delete(p.id);
+        cambio = true;
+      } catch (err) {
+        logger.error({ err, id: p.id }, "Motor: no se pudo confirmar el evento");
+      }
+    }
+    return cambio;
+  }
+
+  return {
+    aplicar,
+    revisarConfirmaciones,
+    confirmaciones: () => [...pendientes.values()],
+    cargarConfirmaciones(lista) { for (const p of lista ?? []) pendientes.set(p.id, p); },
+    esperarBandas: () => colaBandas,
+  };
+}

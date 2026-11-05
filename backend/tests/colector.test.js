@@ -104,6 +104,21 @@ const montar = (opciones = {}) => {
 const primerSlot = () => (Math.floor(T0 / SLOT) + 1) * SLOT;
 
 describe("colector", () => {
+  it("anillo inyectado: el colector agrega ahí las muestras de SM", async () => {
+    const anillo = crearAnilloSm(10);
+    const reloj = crearReloj(T0);
+    const repos = crearRepos();
+    const cliente = crearCliente(reloj, {
+      ronda: async () => ({ equipos: [crudoAp("A1"), crudoSm("S1", "A1")] }),
+      ident: async () => ({ equipos: [] }),
+    });
+    const colector = crearColector({ cliente, repos, reloj, logger: mudo, anillo });
+    colector.iniciar();
+    await reloj.avanzar(primerSlot() - T0);
+    await colector.detener();
+    assert.equal(anillo.ultimas("S1").length, 1);
+  });
+
   it("alinea las rondas a múltiplos de 30 s y usa ese ts", async () => {
     const { reloj, colector, llamadas } = montar();
     colector.iniciar();

@@ -1,0 +1,35 @@
+import mongoose from "mongoose";
+
+// Evento de pérdida de clientes de un AP. _id = "<mac>|<inicioTs del detector, sin refinar>", estable e idempotente.
+// `inicioTs` es el refinado con dnTime, el que ve la interfaz. cierre: recuperado | sin_recuperacion | operador | excluido.
+// TTL de 1 año sobre `fecha`.
+const esquema = new mongoose.Schema(
+  {
+    _id: String,
+    mac: String,
+    torre: String,
+    nombreAp: String,
+    clase: String,
+    estado: { type: String, enum: ["abierto", "reconocido", "cerrado"] },
+    cierre: { type: String, enum: ["recuperado", "sin_recuperacion", "operador", "excluido"] },
+    inicioTs: Number,
+    finTs: Number,
+    referencia: Number,
+    confirmada: Boolean,
+    motivosConfirmacion: [String],
+    repeticiones: Number,
+    avisoReabre: Boolean, // ya se dio el único aviso de reapertura
+    episodios: [mongoose.Schema.Types.Mixed], // { inicioTs, finTs, clase, evidencia }
+    incidenteId: String,
+    sinContactoProlongado: Boolean,
+    fecha: Date,
+  },
+  { collection: "eventos", versionKey: false },
+);
+esquema.index({ estado: 1, inicioTs: -1 });
+esquema.index({ mac: 1, inicioTs: -1 });
+esquema.index({ torre: 1, inicioTs: -1 });
+esquema.index({ inicioTs: -1 });
+esquema.index({ fecha: 1 }, { expireAfterSeconds: 365 * 86400 });
+
+export default mongoose.models.Evento || mongoose.model("Evento", esquema);

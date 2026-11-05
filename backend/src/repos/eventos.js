@@ -1,0 +1,242 @@
+// Persistencia de eventos, incidentes y estado del motor. Driver nativo, como repos/muestras.js.
+// Toda escritura de un cambio del detector es idempotente: repetirla al reproducir muestras no hace nada.
+import Ap from "../modelos/ap.js";
+import EstadoAp from "../modelos/estadoAp.js";
+import MetricaAp from "../modelos/metricaAp.js";
+import TransicionSm from "../modelos/transicionSm.js";
+import Evento from "../modelos/evento.js";
+import Incidente from "../modelos/incidente.js";
+import EstadoMotor from "../modelos/estadoMotor.js";
+import { guardarEstados } from "./muestras.js";
+
+const MAX_TIME_MS = 10000;
+const MAX_TIME_FRANJA_MS = 5000;
+const HORA_MS = 3600000;
+const DIA_MS = 86400000;
+const ID_ESTADO = "motor";
+const ABIERTOS = ["abierto", "reconocido"];
+
+export async function asegurarIndicesEventos() {
+  for (const M of [Evento, Incidente]) await M.createIndexes();
+}
+
+// --- Lecturas de apoyo ---
+
+export async function leerIdentidad(mac) {
+  return Ap.collection.findOne({ _id: mac }, { maxTimeMS: MAX_TIME_MS });
+}
+
+export async function leerIdentidades() {
+  return Ap.collection.find({}, { limit: 5000, maxTimeMS: MAX_TIME_MS }).toArray();
+}
+
+export async function leerTransicionesAp(apMac, desde, hasta) {
+  return TransicionSm.collection
+    .find({ apMac, ts: { $gte: desde, $lte: hasta } }, { sort: { apMac: 1, ts: 1 }, limit: 5000, maxTimeMS: MAX_TIME_MS })
+    .toArray();
+}
+
+// Vueltas a línea de una lista de SM en (desde, hasta], por smMac y ts ascendente.
+export async function leerVueltasSm(smMacs, desde, hasta) {
+  if (!smMacs?.length) return [];
+  return TransicionSm.collection
+    .find(
+      { smMac: { $in: smMacs }, ts: { $gt: desde, $lte: hasta }, a: true },
+      { projection: { _id: 0, smMac: 1, ts: 1 }, sort: { smMac: 1, ts: 1 }, limit: 5000, maxTimeMS: MAX_TIME_MS },
+    )
+    .toArray();
+}
+
+// Métricas del AP en los 7 días anteriores, misma franja horaria ±1 hora.
+export async function leerMetricasFranja(mac, inicioTs) {
+  const rangos = [];
+  for (let d = 1; d <= 7; d++) {
+    const centro = inicioTs - d * DIA_MS;
+    rangos.push({ lstUpd: { $gte: centro - HORA_MS, $lte: centro + HORA_MS } });
+  }
+  return MetricaAp.collection
+    .find({ mac, $or: rangos }, { projection: { _id: 0, agregadosSm: 0 }, limit: 2000, maxTimeMS: MAX_TIME_FRANJA_MS })
+    .toArray();
+}
+
+// Una muestra hueco por AP en esta ronda; la que el colector ya guardó queda marcada como hueco.
+export async function marcarHuecos(ts, macs) {
+  if (!macs?.length) return;
+  await guardarEstados(ts, macs.map((mac) => ({ mac, hueco: true })));
+  const hora = new Date(Math.floor(ts / HORA_MS) * HORA_MS).toISOString();
+  await EstadoAp.collection.bulkWrite(
+    macs.map((mac) => ({
+      updateOne: { filter: { _id: `${mac}|${hora}`, "m.ts": ts }, update: { $set: { "m.$.hueco": true } } },
+    })),
+    { ordered: false },
+  );
+}
+
+// --- Eventos ---
+
+export async function leerEvento(id) {
+  return Evento.collection.findOne({ _id: id }, { maxTimeMS: MAX_TIME_MS });
+}
+
+export async function leerEventosAbiertos() {
+  return Evento.collection
+    .find({ estado: { $in: ABIERTOS } }, { projection: { "episodios.evidencia": 0 }, sort: { inicioTs: -1 }, limit: 2000, maxTimeMS: MAX_TIME_MS })
+    .toArray();
+}
+
+export async function leerIniciosEventos(ids) {
+  if (!ids?.length) return [];
+  return Evento.collection
+    .find({ _id: { $in: ids } }, { projection: { inicioTs: 1 }, limit: ids.length, maxTimeMS: MAX_TIME_MS })
+    .toArray();
+}
+
+// true si lo creó; false si ya existía.
+export async function crearEvento({ _id, ...doc }) {
+  const r = await Evento.collection.updateOne({ _id }, { $setOnInsert: doc }, { upsert: true });
+  return r.upsertedCount === 1;
+}
+
+// Agrega el episodio salvo que ya exista uno con ese inicio (ronda). true si lo agregó.
+export async function reabrirEvento(id, { clase, referencia, episodio }) {
+  const r = await Evento.collection.updateOne(
+    { _id: id, "episodios.inicioTs": { $ne: episodio.inicioTs } },
+    {
+      $set: { estado: "abierto", clase, referencia },
+      $unset: { cierre: "", finTs: "" },
+      $inc: { repeticiones: 1 },
+      $push: { episodios: episodio },
+    },
+  );
+  return r.modifiedCount === 1;
+}
+
+// Sin efecto en un evento cerrado o con un episodio posterior a `ts`.
+export async function reclasificarEvento(id, clase, ts) {
+  await Evento.collection.updateOne(
+    { _id: id, estado: { $ne: "cerrado" }, "episodios.inicioTs": { $not: { $gt: ts } } },
+    { $set: { clase, "episodios.$[ep].clase": clase } },
+    { arrayFilters: [{ "ep.finTs": null }] },
+  );
+}
+
+// Cierra el episodio abierto. Sin efecto si ya está cerrado, si este cierre ya se aplicó o si hay un
+// episodio posterior. true si cerró.
+export async function cerrarEvento(id, { cierre, finTs, clientes }) {
+  const r = await Evento.collection.updateOne(
+    { _id: id, estado: { $ne: "cerrado" }, episodios: { $not: { $elemMatch: { $or: [{ finTs }, { inicioTs: { $gt: finTs } }] } } } },
+    { $set: { estado: "cerrado", cierre, finTs, "episodios.$[ep].finTs": finTs, "episodios.$[ep].evidencia.clientes": clientes } },
+    { arrayFilters: [{ "ep.finTs": null }] },
+  );
+  return r.modifiedCount === 1;
+}
+
+// `resultados` sigue el orden de evidencia.valores. Solo toca esas rutas: no pisa una confirmación.
+export async function guardarBandas(id, inicioEpisodio, resultados) {
+  const set = {};
+  resultados.forEach(({ banda, estado }, i) => {
+    set[`episodios.$[ep].evidencia.valores.${i}.banda`] = banda;
+    set[`episodios.$[ep].evidencia.valores.${i}.estado`] = estado;
+  });
+  await Evento.collection.updateOne({ _id: id }, { $set: set }, { arrayFilters: [{ "ep.inicioTs": inicioEpisodio }] });
+}
+
+export async function guardarConfirmacion(id, finTs, { confirmada, motivos, posterior, claseEpisodio }) {
+  const set = { confirmada, motivosConfirmacion: motivos, "episodios.$[ep].evidencia.posterior": posterior };
+  if (claseEpisodio) set["episodios.$[ep].clase"] = claseEpisodio;
+  await Evento.collection.updateOne({ _id: id }, { $set: set }, { arrayFilters: [{ "ep.finTs": finTs }] });
+}
+
+export async function marcarProlongado(id) {
+  await Evento.collection.updateOne({ _id: id, estado: { $ne: "cerrado" } }, { $set: { sinContactoProlongado: true } });
+}
+
+export async function marcarAvisoReabre(id) {
+  await Evento.collection.updateOne({ _id: id }, { $set: { avisoReabre: true } });
+}
+
+export async function asignarIncidente(ids, incidenteId) {
+  if (!ids?.length) return;
+  await Evento.collection.updateMany({ _id: { $in: ids } }, { $set: { incidenteId } });
+}
+
+export async function quitarIncidente(id) {
+  await Evento.collection.updateOne({ _id: id }, { $unset: { incidenteId: "" } });
+}
+
+// Reconocer rearma el único aviso de reapertura. El resto del flujo del operador es de la Tarea 11.
+export async function reconocerEvento(id) {
+  await Evento.collection.updateOne({ _id: id }, { $set: { estado: "reconocido" }, $unset: { avisoReabre: "" } });
+}
+
+// --- Incidentes ---
+
+export async function leerIncidente(id) {
+  return Incidente.collection.findOne({ _id: id }, { maxTimeMS: MAX_TIME_MS });
+}
+
+export async function leerIncidentesAbiertos() {
+  return Incidente.collection
+    .find({ estado: { $in: ABIERTOS } }, { sort: { inicioTs: -1 }, limit: 500, maxTimeMS: MAX_TIME_MS })
+    .toArray();
+}
+
+export async function crearIncidente({ _id, ...doc }) {
+  const r = await Incidente.collection.updateOne({ _id }, { $setOnInsert: doc }, { upsert: true });
+  return r.upsertedCount === 1;
+}
+
+export async function sumarAIncidente(id, eventoIds) {
+  await Incidente.collection.updateOne({ _id: id }, { $addToSet: { eventoIds: { $each: eventoIds } } });
+}
+
+export async function cerrarIncidente(id, { cierre, finTs }) {
+  const r = await Incidente.collection.updateOne({ _id: id, estado: { $ne: "cerrado" } }, { $set: { estado: "cerrado", cierre, finTs } });
+  return r.modifiedCount === 1;
+}
+
+// Una recaída de un evento del incidente. Devuelve el estado anterior del incidente.
+export async function repetirEnIncidente(id) {
+  const previo = await Incidente.collection.findOneAndUpdate(
+    { _id: id },
+    { $inc: { repeticiones: 1 }, $set: { estado: "abierto" } },
+    { returnDocument: "before", projection: { estado: 1 }, maxTimeMS: MAX_TIME_MS },
+  );
+  return previo?.estado ?? null;
+}
+
+export async function reconocerIncidente(id) {
+  await Incidente.collection.updateOne({ _id: id, estado: { $ne: "cerrado" } }, { $set: { estado: "reconocido" } });
+}
+
+// --- Estado del motor (un documento) ---
+
+export async function leerEstadoMotor() {
+  return EstadoMotor.collection.findOne({ _id: ID_ESTADO }, { maxTimeMS: MAX_TIME_MS });
+}
+
+export async function guardarEstadoMotor(estado) {
+  await EstadoMotor.collection.replaceOne({ _id: ID_ESTADO }, { _id: ID_ESTADO, ...estado }, { upsert: true });
+}
+
+// --- AlarmaResumen: se expone por incidente si existe, si no por evento ---
+
+export function alarmaDeEvento(e) {
+  return {
+    id: e._id, alcance: "ap", clave: e.mac, estado: e.estado, inicioTs: e.inicioTs,
+    ...(e.finTs != null ? { finTs: e.finTs } : {}),
+    cantidadAps: 1, clase: e.clase, repeticiones: e.repeticiones,
+    ...(e.nombreAp ? { nombreAp: e.nombreAp } : {}),
+  };
+}
+
+export function alarmaDeIncidente(i) {
+  const macs = new Set((i.eventoIds ?? []).map((id) => id.slice(0, id.lastIndexOf("|"))));
+  return {
+    id: i._id, alcance: i.alcance, clave: i.clave,
+    ...(i.rotulo ? { rotulo: i.rotulo } : {}),
+    estado: i.estado, inicioTs: i.inicioTs,
+    ...(i.finTs != null ? { finTs: i.finTs } : {}),
+    cantidadAps: macs.size, repeticiones: i.repeticiones,
+  };
+}

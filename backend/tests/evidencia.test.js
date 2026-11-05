@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { armarEvidencia, confirmarAlVolver, banderas } from "../src/comparador/evidencia.js";
+import { armarEvidencia, confirmarAlVolver, banderas, calcularBandas, valoresConBandas } from "../src/comparador/evidencia.js";
 
 const T0 = 1_700_000_000_000;
 const INICIO = T0 + 600_000;
@@ -111,6 +111,57 @@ describe("armarEvidencia", () => {
     const ev2 = armarEvidencia({ inicioTs: INICIO, metricasPrevias: prev, bandas: { cpu: bandaOk(1, 1, 1) } });
     assert.equal(JSON.stringify(prev), copia);
     assert.deepEqual(JSON.parse(JSON.stringify(ev2)), ev2);
+  });
+});
+
+describe("armarEvidencia: datos raros", () => {
+  it("estadoDe: q1 o q3 no finitos dan sin_referencia", () => {
+    const prev = [doc(INICIO - 30_000, { cpu: 99 })];
+    for (const b of [bandaOk(10, NaN, 12), bandaOk(10, 8, NaN), bandaOk(10, null, 12), bandaOk(10, 8, undefined), bandaOk(10, Infinity, 12)]) {
+      const ev = armarEvidencia({ inicioTs: INICIO, metricasPrevias: prev, bandas: { cpu: b } });
+      assert.equal(valor(ev, "cpu").estado, "sin_referencia");
+    }
+  });
+
+  it("smAfectados: entradas que no son objeto se saltan", () => {
+    const sm = [null, 3, "x", undefined, { mac: "S1", ultimas: [], dnTime: 5, motivoCaida: "m" }];
+    const ev = armarEvidencia({ inicioTs: INICIO, metricasPrevias: [doc(T0)], bandas: {}, smAfectados: sm });
+    assert.deepEqual(ev.clientes.map((c) => c.mac), ["S1"]);
+    assert.equal(ev.parcial, false);
+    const soloRaros = armarEvidencia({ inicioTs: INICIO, metricasPrevias: [doc(T0)], bandas: {}, smAfectados: [null] });
+    assert.deepEqual(soloRaros.clientes, []);
+    assert.equal(soloRaros.parcial, true);
+  });
+
+  it("ultimosDiscretos usa el ultimo valor no nulo", () => {
+    const prev = [doc(T0, { rebCnt: 4, rfFreq: 5500 }), doc(T0 + 30_000, { rebCnt: null, rfFreq: null }), doc(T0 + 60_000, { rebCnt: undefined, rfFreq: 5600 })];
+    const ev = armarEvidencia({ inicioTs: INICIO, metricasPrevias: prev, bandas: {} });
+    assert.equal(ev.ultimosDiscretos.rebCnt, 4);
+    assert.equal(ev.ultimosDiscretos.rfFreq, 5600);
+    const sin = armarEvidencia({ inicioTs: INICIO, metricasPrevias: [doc(T0, { rebCnt: null })], bandas: {} });
+    assert.equal(sin.ultimosDiscretos.rebCnt, null);
+  });
+});
+
+describe("bandas de la evidencia", () => {
+  it("calcularBandas: una banda por campo, ignora nulos", () => {
+    const b = calcularBandas([doc(T0, { cpu: 10 }), doc(T0 + 1, { cpu: 20 }), doc(T0 + 2, { cpu: null })]);
+    assert.equal(b.cpu.n, 2);
+    assert.equal(b.cpu.mediana, 15);
+    assert.equal(b.nosta.n, 3);
+    assert.equal(b.frameDl.n, 0);
+  });
+
+  it("valoresConBandas: conserva el orden de valores y da banda y estado", () => {
+    const ev = armarEvidencia({ inicioTs: INICIO, metricasPrevias: [doc(T0, { cpu: 99 })], bandas: {} });
+    const r = valoresConBandas(ev, { cpu: bandaOk(10, 8, 12) });
+    assert.equal(r.length, ev.valores.length);
+    const i = ev.valores.findIndex((v) => v.campo === "cpu");
+    assert.equal(r[i].estado, "fuera");
+    assert.equal(r[i].banda.mediana, 10);
+    const j = ev.valores.findIndex((v) => v.campo === "dlTPut");
+    assert.equal(r[j].banda, null);
+    assert.equal(r[j].estado, "sin_referencia");
   });
 });
 

@@ -24,8 +24,7 @@ const relojReal = { ahora: () => Date.now(), setTimeout: (f, ms) => setTimeout(f
 const tipoDe = (e) => (e instanceof ErrorCnMaestro || typeof e?.tipo === "string" ? e.tipo : "interno");
 const textoDe = (e) => `${tipoDe(e)}: ${e?.message ?? String(e)}`;
 
-export function crearColector({ cliente, repos, reloj = relojReal, alRonda, grabarEn, logger = loggerPorDefecto }) {
-  const anillo = crearAnilloSm(10);
+export function crearColector({ cliente, repos, reloj = relojReal, alRonda, grabarEn, logger = loggerPorDefecto, anillo = crearAnilloSm(10) }) {
   const ultimoEnLinea = new Map(); // smMac -> último enLinea no nulo
   const apsPedidos = new Set(); // MACs de AP para las que ya se intentó pedir identidad
 

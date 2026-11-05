@@ -35,8 +35,9 @@ export function evaluar(estadoPrevio, muestra, umbrales = umbralesIniciales) {
   const e = JSON.parse(JSON.stringify(estadoPrevio)); // copia: la entrada no se muta
   const cambios = [];
 
-  // Sin dato confiable: se ignora por completo.
-  if (muestra.hueco === true || muestra.enLinea == null || muestra.clientes == null) {
+  // Sin dato confiable: se ignora por completo. La regla de AP sin contacto depende solo de enLinea,
+  // asi que `clientes: null` solo se descarta en el camino en linea.
+  if (muestra.hueco === true || muestra.enLinea == null || (muestra.enLinea === true && muestra.clientes == null)) {
     return { estado: e, cambios };
   }
   const { ts, clientes: c } = muestra;
@@ -62,12 +63,13 @@ export function evaluar(estadoPrevio, muestra, umbrales = umbralesIniciales) {
     e.gradual = [];
   };
 
-  // Abre un evento; si cierra "recuperado" hace menos de recaidaMs, lo reabre con la referencia original.
+  // Abre un evento; si cierra "recuperado" hace menos de recaidaMs, lo reabre con el inicio original
+  // y la `referencia` que decidio quien llama.
   const abrir = (clase, inicioTs, referencia, enLineaDesde) => {
     const k = e.cerrado;
     if (k && inicioTs - k.finTs <= u.recaidaMs) {
-      cambios.push({ tipo: "reabre", clase, inicioTs: k.inicioTs, referencia: k.referencia });
-      e.evento = { clase, inicioTs: k.inicioTs, referencia: k.referencia, recup: 0, enLineaDesde };
+      cambios.push({ tipo: "reabre", clase, inicioTs: k.inicioTs, referencia });
+      e.evento = { clase, inicioTs: k.inicioTs, referencia, recup: 0, enLineaDesde };
     } else {
       cambios.push({ tipo: "abre", clase, inicioTs, referencia });
       e.evento = { clase, inicioTs, referencia, recup: 0, enLineaDesde };
@@ -86,8 +88,8 @@ export function evaluar(estadoPrevio, muestra, umbrales = umbralesIniciales) {
         cambios.push({ tipo: "reclasifica", clase: "ap_sin_contacto", inicioTs: e.evento.inicioTs, referencia: e.evento.referencia });
       }
     } else if (e.falsas >= u.muestrasSinContacto) {
-      const ref = e.ventana.length >= u.minMuestras ? mediana(e.ventana.map((m) => m.c)) : null;
-      abrir("ap_sin_contacto", e.primeraFalsaTs, ref, null);
+      const med = e.ventana.length >= u.minMuestras ? mediana(e.ventana.map((m) => m.c)) : null;
+      abrir("ap_sin_contacto", e.primeraFalsaTs, e.cerrado?.referencia ?? med, null);
     }
     return { estado: e, cambios };
   }
@@ -107,11 +109,13 @@ export function evaluar(estadoPrevio, muestra, umbrales = umbralesIniciales) {
   }
 
   // Sin evento: se compara con la referencia previa y después se alimentan las ventanas.
-  const ref = e.cerrado
-    ? e.cerrado.referencia
-    : e.ventana.length >= u.minMuestras ? mediana(e.ventana.map((m) => m.c)) : null;
+  // Dentro de recaidaMs tras un cierre "recuperado" se mide contra la referencia original Y contra la
+  // mediana de la ventana; si se cumple la original (no null) esa es la referencia, si no, la mediana.
+  const orig = e.cerrado?.referencia ?? null;
+  const med = e.ventana.length >= u.minMuestras ? mediana(e.ventana.map((m) => m.c)) : null;
+  const ref = orig != null && esCaida(orig, c, u) ? orig : med != null && esCaida(med, c, u) ? med : null;
 
-  if (ref != null && esCaida(ref, c, u)) {
+  if (ref != null) {
     abrir("clientes_en_linea", ts, ref, ts);
     return { estado: e, cambios };
   }
@@ -123,7 +127,7 @@ export function evaluar(estadoPrevio, muestra, umbrales = umbralesIniciales) {
   if (e.gradual.length > u.ventanaGradual) e.gradual.shift();
 
   const refGradual = esGradual(e.gradual, u);
-  if (refGradual != null) abrir("gradual", e.gradual[0].ts, refGradual, ts);
+  if (refGradual != null) abrir("gradual", e.gradual[0].ts, e.cerrado?.referencia ?? refGradual, ts);
 
   return { estado: e, cambios };
 }

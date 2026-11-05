@@ -15,6 +15,7 @@ function sim() {
       const m = { ts: s.ts, clientes: 0, offline: 0, nosta: 0, enLinea: true, lstUpd: s.ts, hueco: false };
       if (v === false) m.enLinea = false;
       else if (v === null) m.clientes = null;
+      else if (v === "falsaNull") { m.enLinea = false; m.clientes = null; }
       else if (v === "hueco") m.hueco = true;
       else m.clientes = v;
       const r = evaluar(s.estado, m, U);
@@ -302,6 +303,45 @@ describe("detector por AP", () => {
     const congelado = JSON.parse(antes);
     (function congelar(o) { Object.freeze(o); for (const v of Object.values(o)) if (v && typeof v === "object") congelar(v); })(congelado);
     assert.doesNotThrow(() => evaluar(congelado, { ts: s.ts, clientes: 38, enLinea: true, hueco: false }, U));
+  });
+
+  it("false_con_clientes_null_abre", () => {
+    const s = base().dar("falsaNull");
+    assert.equal(s.cambios.length, 0);
+    s.dar("falsaNull");
+    assert.deepEqual(s.cambios, [{ tipo: "abre", clase: "ap_sin_contacto", inicioTs: T0 + 10 * PASO, referencia: 40 }]);
+  });
+
+  it("corte_con_clientes_null_no_cierra_recuperado", () => {
+    const s = base().dar(20, 38, 38, 38);
+    s.dar("falsaNull", "falsaNull", "falsaNull", 38);
+    assert.equal(s.cambios.some((c) => c.tipo === "cierra"), false);
+    assert.equal(s.estado.evento.recup, 1);
+  });
+
+  it("recaida_con_ventana_llena_tras_sin_contacto_sin_referencia", () => {
+    // (a) ap_sin_contacto con referencia null cierra; luego una caida total contra la mediana de la ventana reabre
+    const s = sim().dar(false, false).rep(40, 14);
+    assert.equal(s.ultimo().tipo, "cierra");
+    s.dar(0);
+    assert.deepEqual(s.ultimo(), { tipo: "reabre", clase: "clientes_en_linea", inicioTs: T0, referencia: 40 });
+  });
+
+  it("recaida_contra_mediana_si_la_original_era_baja", () => {
+    // (b) la referencia original (10) no detecta 40 -> 12, la mediana de la ventana (40) si
+    const s = base(10, 10).dar(0).rep(40, 14);
+    assert.equal(s.ultimo().tipo, "cierra");
+    assert.equal(s.ultimo().referencia, 10);
+    s.dar(12);
+    assert.equal(s.ultimo().tipo, "reabre");
+    assert.equal(s.ultimo().referencia, 40);
+  });
+
+  it("no_gradual_con_salto_brusco_dentro_de_la_ventana", () => {
+    // Ventana de 20: medianas 30 -> 20 (cumple caida), pero hay un salto 30 -> 20 de golpe, y ninguna muestra es brusca contra su mediana.
+    const s = sim().rep(30, 5).dar(26, 24, 22, 22, 22).rep(30, 3).rep(20, 7);
+    assert.equal(s.estado.gradual.length, 20);
+    assert.equal(s.cambios.length, 0);
   });
 
   it("estado_serializable_y_reanudable", () => {

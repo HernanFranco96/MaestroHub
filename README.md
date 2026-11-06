@@ -103,9 +103,9 @@ Requisitos: Docker y Docker Compose en la VM. El stack son tres contenedores: `m
 
    `certs/` está fuera de git. Si el servidor renueva su certificado hay que repetir este paso y reiniciar el backend.
 
-2. **Variables de entorno.** `cp .env.example .env` y completar los valores. Nombres: `MONGO_ROOT_USER`, `MONGO_ROOT_PASSWORD`, `MONGO_DATABASE`, `MONGO_APP_USER`, `MONGO_APP_PASSWORD`, `CNMAESTRO_HOST`, `CNMAESTRO_USER`, `CNMAESTRO_PASS`, `CNMAESTRO_CERT_PATH`, `BACKEND_PORT`, `FRONTEND_PORT`, `GRABAR_RONDAS`. Si existe, conviene una cuenta de solo lectura de cnMaestro. Si `MONGO_APP_PASSWORD` tiene caracteres especiales, va codificada como URL. El usuario `MONGO_APP_USER` (permiso `readWrite` solo sobre su base) lo crea `backend/mongo-init/01-usuario.js` **únicamente al crear el volumen vacío**: cambiar esas variables después no cambia el usuario ya creado.
+2. **Variables de entorno.** `cp .env.example .env` y completar los valores. Nombres: `MONGO_ROOT_USER`, `MONGO_ROOT_PASSWORD`, `MONGO_DATABASE`, `MONGO_APP_USER`, `MONGO_APP_PASSWORD`, `CNMAESTRO_HOST`, `CNMAESTRO_USER`, `CNMAESTRO_PASS`, `CNMAESTRO_CERT_PATH`, `BACKEND_PORT`, `FRONTEND_PORT`, `GRABAR_RONDAS`. Si existe, conviene una cuenta de solo lectura de cnMaestro. `MONGO_APP_USER` y `MONGO_APP_PASSWORD` deben ser solo letras y números (por ejemplo `openssl rand -hex 24`): el valor va literal a `createUser` y decodificado como URL en `MONGO_URI`, y con otros caracteres las dos lecturas no coinciden; `01-usuario.js` falla con un mensaje claro si no se cumple. El usuario `MONGO_APP_USER` (permiso `readWrite` solo sobre su base) lo crea `backend/mongo-init/01-usuario.js` **únicamente al crear el volumen vacío**: cambiar esas variables después no cambia el usuario ya creado.
 
-3. **Usuarios que pueden escribir.** Modificar ajustes y reconocer o cerrar alarmas exige login. Nginx lee `./secretos/.htpasswd` (carpeta ignorada por git, montada como solo lectura):
+3. **Usuarios que pueden escribir.** Modificar ajustes y reconocer o cerrar alarmas exige login. Nginx lee `./secretos/.htpasswd`. Se monta el directorio `./secretos` (ignorado por git) como solo lectura en `/etc/nginx/secretos`, y no el archivo suelto: un archivo montado individualmente sigue apuntando al inode viejo cuando se lo reemplaza con `mv` o con un editor, y quitar a una persona no tendría efecto.
 
    ```bash
    mkdir -p secretos
@@ -113,7 +113,7 @@ Requisitos: Docker y Docker Compose en la VM. El stack son tres contenedores: `m
    chmod 644 secretos/.htpasswd
    ```
 
-   `frontend/.htpasswd.example` explica el formato. El nombre de usuario queda en el historial de ajustes. **Si el archivo no existe**, `docker compose up` falla con un error de montaje, a propósito, para no arrancar sin login. Si existe pero está vacío o Nginx no puede leerlo, la web se ve igual y las escrituras responden 401 o 403. Para agregar o quitar personas basta editar el archivo: Nginx lo relee en cada pedido y no hace falta reiniciar.
+   `frontend/.htpasswd.example` explica el formato. El nombre de usuario queda en el historial de ajustes. **Si la carpeta `secretos/` no existe**, `docker compose up` falla con un error de montaje, a propósito, para no arrancar sin login. Si el archivo falta, está vacío o Nginx no puede leerlo, la web se ve igual y las escrituras responden 401 o 403. Para agregar o quitar personas se edita el archivo (para quitar, mejor escribir uno nuevo y reemplazarlo con `mv`): Nginx lo relee solo, sin reiniciar. Probado: tras reemplazar el archivo con `mv`, el usuario quitado recibe 401 en el siguiente pedido.
 
 4. **Levantar el stack:**
 
@@ -123,7 +123,7 @@ Requisitos: Docker y Docker Compose en la VM. El stack son tres contenedores: `m
    docker compose logs -f backend
    ```
 
-   La web queda en `http://<ip-de-la-vm>:${FRONTEND_PORT}` (se usa el 8081). Mongo no publica ningún puerto y el backend solo publica `127.0.0.1:${BACKEND_PORT}`.
+   La web queda en `http://<ip-de-la-vm>:${FRONTEND_PORT}` (por defecto 8081, publicado en `0.0.0.0` para que IPv4 e IPv6 dependan de la regla de `DOCKER-USER` y no de ufw). Mongo no publica ningún puerto y el backend solo publica `127.0.0.1:${BACKEND_PORT}`.
 
 5. **Limitar quién llega al puerto de la web.** Docker publica el puerto sin pasar por el firewall del sistema, por eso se limita en la cadena `DOCKER-USER`. El script lo hace y no se ejecuta solo: necesita el rango de la red de gestión.
 
@@ -134,7 +134,9 @@ Requisitos: Docker y Docker Compose en la VM. El stack son tres contenedores: `m
    sudo scripts/acceso-docker-user.sh --quitar                  # deshacer
    ```
 
-   Es idempotente, valida el rango antes de tocar nada y acepta `--puerto N` si no se usa el 8081 (el predeterminado). Después de aplicarlo hay que comprobar desde un equipo dentro del rango y desde uno fuera.
+   Es idempotente, valida el rango antes de tocar nada y acepta `--puerto N` si no se usa el 8081 (el predeterminado). Las reglas solo alcanzan conexiones nuevas que llegaron por el puerto publicado (`--ctstate DNAT`). Después de aplicarlo hay que comprobar desde un equipo dentro del rango y desde uno fuera: **probar con `curl` desde la propia VM no prueba el firewall**, porque ese tráfico no pasa por `DOCKER-USER`.
+
+   Si se instaló el servicio con `--persistir`, `--quitar` solo deshace las reglas actuales y **vuelven en el próximo arranque**. Para desinstalarlo: `sudo systemctl disable --now maestrohub-acceso-8081.service && sudo rm /etc/systemd/system/maestrohub-acceso-8081.service && sudo systemctl daemon-reload && sudo scripts/acceso-docker-user.sh --quitar`. Repetir `--persistir` con otro rango reemplaza al anterior.
 
 6. **Comprobar:**
 
@@ -144,10 +146,27 @@ Requisitos: Docker y Docker Compose en la VM. El stack son tres contenedores: `m
    curl -s -o /dev/null -w '%{http_code}\n' http://<ip>:8081/api/ahora                    # 200 sin usuario
    ```
 
+### Migrar la VM actual
+
+El `.env` que hoy tiene la VM es de la etapa anterior y **no sirve tal cual** para este compose: `BACKEND_PORT` puede tener el formato `127.0.0.1:3000` (el compose ya antepone `127.0.0.1:`, así que debe ser solo `3000`, y de lo contrario `docker compose config` falla) y faltan `MONGO_APP_USER`, `MONGO_APP_PASSWORD` y `CNMAESTRO_HOST`. **No copiar `.env.example` encima**: se perderían `MONGO_ROOT_*` y `CNMAESTRO_*` reales. Pasos, con el stack viejo todavía corriendo:
+
+```bash
+cp -p .env .env.respaldo                      # copia de seguridad; contiene claves, no subir a git
+${EDITOR:-nano} .env                          # 1) BACKEND_PORT=3000 (solo el número)
+                                              # 2) FRONTEND_PORT=8081
+                                              # 3) agregar CNMAESTRO_HOST=181.225.12.100 y CNMAESTRO_CERT_PATH=certs/cnmaestro.pem
+echo "MONGO_APP_USER=app$(openssl rand -hex 4)" >> .env      # solo letras y números
+echo "MONGO_APP_PASSWORD=$(openssl rand -hex 24)" >> .env
+cut -d= -f1 .env                              # solo nombres: deben estar todos los de .env.example
+docker compose config -q && echo "compose OK" # comprobación previa; cualquier error aparece aquí, antes de tocar nada
+```
+
+Después seguir los pasos 1, 3, 4 y 5 del Despliegue (certificado, `secretos/`, levantar, regla de acceso). El stack nuevo usa el volumen nuevo `mongo_epmp` (vacío, por eso se crea el usuario de la aplicación) y no migra datos: el volumen viejo `maestrohub_mongo_data` no se toca ni se monta.
+
 ### Seguridad en pocas líneas
 
-- Escrituras (cualquier método que no sea `GET` o `HEAD` bajo `/api/`: `PUT`, `POST`, etc.): login básico en Nginx. Nginx fija `X-Remote-User` con el usuario autenticado y pisa lo que mande el cliente; sin login el pedido no llega al backend. `Authorization` no se reenvía.
-- El backend confía en `X-Remote-User`, por lo que solo debe ser alcanzable por Nginx y por `127.0.0.1` de la VM. Quien tenga shell en la VM podría llamarlo directo en `127.0.0.1:${BACKEND_PORT}`.
+- Escrituras (cualquier método que no sea `GET` o `HEAD` bajo `/api/`: `PUT`, `POST`, etc.): login básico en Nginx. Nginx fija `X-Remote-User` con el usuario autenticado y pisa lo que mande el cliente (en `GET` y `HEAD` va vacío aunque el cliente mande `Authorization`); sin login el pedido de escritura no llega al backend. `Authorization` no se reenvía.
+- El backend confía en `X-Remote-User`, por lo que solo debe ser alcanzable por Nginx y por `127.0.0.1` de la VM. Límites conocidos: una shell del usuario `ngn` en la VM puede leer `.env` (con las claves), llamar al backend directo en `127.0.0.1:${BACKEND_PORT}` y falsificar el autor del historial de ajustes; y los `POST` (reconocer, cerrar) no registran quién actuó, solo el `PUT` de ajustes guarda el usuario.
 - `/socket.io/` no pide login: solo publica datos de lectura.
 - Contenedores con `no-new-privileges` y `cap_drop: ALL` (Mongo conserva solo las capacidades que necesita su entrypoint). Nginx sin root (`nginx-unprivileged`, escucha en 8080 dentro del contenedor) y backend y frontend con el sistema de archivos de solo lectura. No hay `cors()` abierto: el navegador usa un solo origen.
 - Imágenes con versión fija: `node:22.23.4-alpine`, `nginxinc/nginx-unprivileged:1.30.6-alpine` y `mongo:4.4`. Dependencias npm con versión exacta y `npm ci` en las imágenes. Al reconstruir conviene correr `npm audit --omit=dev` en `backend` y en `frontend`.

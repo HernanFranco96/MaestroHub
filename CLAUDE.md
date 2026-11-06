@@ -54,7 +54,7 @@ Los umbrales iniciales están en `config/umbrales.js`; los efectivos se editan d
 
 ### Seguridad
 
-- Nginx (`frontend/nginx.conf`) pide login básico (`/etc/nginx/.htpasswd`, montado desde `secretos/.htpasswd`) para todo método que no sea `GET` o `HEAD` bajo `/api/`, y fija `X-Remote-User` desde el usuario autenticado, pisando lo que mande el cliente. `PUT /api/config` lo exige también en el backend (`exigirUsuario`); los `POST` de `rutas/eventos.js` se apoyan en Nginx. `/socket.io/` no pide login.
+- Nginx (`frontend/nginx.conf`) pide login básico (archivo `secretos/.htpasswd`, montado como directorio en `/etc/nginx/secretos`) para todo método que no sea `GET` o `HEAD` bajo `/api/`, y fija `X-Remote-User` desde el usuario autenticado, pisando lo que mande el cliente. `PUT /api/config` lo exige también en el backend (`exigirUsuario`); los `POST` de `rutas/eventos.js` se apoyan en Nginx. `/socket.io/` no pide login.
 - Contenedores con `no-new-privileges` y `cap_drop: ALL`; Nginx es `nginx-unprivileged` (escucha en 8080 dentro del contenedor); backend y frontend con el sistema de archivos de solo lectura (escribible: `/tmp` y, en el backend, `/rondas`).
 - Versiones fijas de imágenes (`node:22.23.4-alpine`, `nginxinc/nginx-unprivileged:1.30.6-alpine`, `mongo:4.4`) y de dependencias npm. No hay clave de API compartida: el control es el login de Nginx.
 

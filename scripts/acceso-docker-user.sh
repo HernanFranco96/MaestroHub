@@ -22,9 +22,11 @@
 #
 # Lo que hace cada regla (el DNAT ya ocurrió cuando el paquete llega a DOCKER-USER, por eso se compara el puerto
 # original del cliente con conntrack y no el puerto interno del contenedor):
-#   1. ACCEPT  desde 127.0.0.0/8 (el propio host)
-#   2. ACCEPT  desde el rango permitido
-#   3. REJECT  el resto
+#   1. ACCEPT  desde el rango permitido
+#   2. REJECT  el resto
+# Solo alcanzan conexiones nuevas que llegaron por DNAT al puerto publicado (--ctstate DNAT), no las salientes de
+# otros contenedores que casualmente usen ese puerto de destino. Probar con curl desde la propia VM NO prueba esto:
+# el tráfico local no pasa por DOCKER-USER. Hay que probar desde un equipo dentro del rango y desde uno fuera.
 set -euo pipefail
 
 PUERTO=8081
@@ -49,7 +51,7 @@ cidr_valido() {
   done
 }
 
-puerto_valido() { [[ $1 =~ ^[0-9]{1,5}$ ]] && (( $1 >= 1 && $1 <= 65535 )); }
+puerto_valido() { [[ $1 =~ ^[1-9][0-9]{0,4}$ ]] && (( $1 <= 65535 )); }
 
 MODO=aplicar
 RANGO=
@@ -92,7 +94,7 @@ iptables -n -L "$CADENA" >/dev/null 2>&1 || { error "no existe la cadena $CADENA
 # Especificación común de cada regla; $1 = origen, $2 = acción. Una palabra por línea para armar el arreglo de iptables.
 regla() {
   printf '%s
-' -s "$1" -p tcp -m conntrack --ctorigdport "$PUERTO" --ctdir ORIGINAL -m comment --comment "$MARCA" -j "$2"
+' -s "$1" -p tcp -m conntrack --ctstate DNAT --ctorigdstport "$PUERTO" --ctdir ORIGINAL -m comment --comment "$MARCA" -j "$2"
 }
 
 # Reglas de esta marca tal como las imprime iptables -S (la marca no lleva espacios, así que sale sin comillas).
@@ -126,7 +128,8 @@ case $MODO in
   quitar)
     quitar_reglas
     echo "El puerto $PUERTO vuelve a quedar abierto para todos los orígenes que Docker publique."
-    echo "Si instaló el servicio de systemd: systemctl disable --now maestrohub-acceso-$PUERTO.service"
+    echo "Si instaló el servicio de systemd, las reglas vuelven en el próximo arranque o reinicio del servicio."
+    echo "Para desinstalarlo: systemctl disable --now maestrohub-acceso-$PUERTO.service && rm /etc/systemd/system/maestrohub-acceso-$PUERTO.service && systemctl daemon-reload"
     ;;
   aplicar)
     # Se reemplaza todo lo anterior con la marca: así el resultado no depende de cuántas veces se corrió ni del rango previo.
@@ -134,9 +137,8 @@ case $MODO in
     # Se inserta en orden inverso: cada -I 1 deja la regla arriba de las anteriores, y el ACCEPT queda antes del REJECT.
     insertar 0.0.0.0/0 REJECT
     insertar "$RANGO" ACCEPT
-    insertar 127.0.0.0/8 ACCEPT
     echo "Reglas aplicadas en $CADENA para el puerto $PUERTO:"
-    echo "  - acepta desde 127.0.0.0/8 y desde $RANGO"
+    echo "  - acepta desde $RANGO"
     echo "  - rechaza el resto"
     reglas_propias
     echo
@@ -163,9 +165,13 @@ ExecStop=$SCRIPT --quitar --puerto $PUERTO
 WantedBy=multi-user.target
 UNIT
     systemctl daemon-reload
-    systemctl enable --now "maestrohub-acceso-$PUERTO.service"
+    # enable + restart (y no enable --now): si el servicio ya estaba activo, --now no hace nada y el rango nuevo
+    # de la unidad rescrita no se aplicaría. El restart corre ExecStop (--quitar) y luego ExecStart (aplica).
+    systemctl enable "maestrohub-acceso-$PUERTO.service"
+    systemctl restart "maestrohub-acceso-$PUERTO.service"
     echo "Servicio instalado y activo: $UNIDAD"
-    echo "Se vuelve a aplicar en cada arranque, después de Docker."
+    echo "Se vuelve a aplicar en cada arranque, después de Docker. Reglas resultantes:"
+    reglas_propias
     echo "Para quitarlo: systemctl disable --now maestrohub-acceso-$PUERTO.service && rm $UNIDAD"
     ;;
 esac

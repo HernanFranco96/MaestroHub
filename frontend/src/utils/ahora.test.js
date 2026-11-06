@@ -160,3 +160,11 @@ test("filtrarYOrdenar: una fila cuyo ultimo estado es evento o sin contacto cuen
   assert.equal(filaVista(conUltimo("s", "sin_contacto"), [T0], true).gravedad, 3);
   assert.equal(filaVista(conUltimo("e", "evento"), [T0], true).gravedad, 2);
 });
+test("filaVista: un AP excluido se marca y cambia la fila estabilizada", () => {
+  const pasos = [T0, T0 + 30000];
+  const normal = filaVista({ ...fila("m", 0), valores: [5, 5], estados: ["normal", "normal"] }, pasos, true);
+  const excl = filaVista({ ...fila("m", 0), excluido: true, valores: [5, 5], estados: ["normal", "normal"] }, pasos, true);
+  assert.equal(normal.excluido, undefined);
+  assert.equal(excl.excluido, true);
+  assert.equal(estabilizarFilas(new Map([["m", normal]]), [excl])[0], excl, "no reutiliza la fila sin marca");
+});

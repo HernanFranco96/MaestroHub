@@ -44,7 +44,8 @@ const porMac = (lista) => {
 };
 
 // Arma la grilla, el resumen y las alarmas a partir de lo que leyó la ronda. Sin base ni reloj.
-export function armarAhora({ identidades, estados, abiertos, cerrados, incidentes, fin }) {
+export function armarAhora({ identidades, estados, abiertos, cerrados, incidentes, fin, excluidos = [] }) {
+  const excluidosSet = new Set(excluidos);
   const inicio = fin - (PASOS - 1) * PASO_MS;
   const pasos = Array.from({ length: PASOS }, (_, i) => inicio + i * PASO_MS);
 
@@ -75,9 +76,12 @@ export function armarAhora({ identidades, estados, abiertos, cerrados, incidente
       return m && m.hueco !== true && typeof m.clientes === "number" ? m.clientes : null;
     });
     const estados_ = pasos.map((ts, i) => estadoDelPaso(serie[i], ts, intervalos.get(a._id)));
+    // Un AP excluido sigue visible con sus muestras, pero no cuenta como problema.
+    const excluido = excluidosSet.has(a._id);
     return {
       mac: a._id, nombre: a.nombre ?? null, torre: a.torre ?? null, red: a.red ?? null,
-      valores, estados: estados_, gravedad: gravedadDe(activosPorAp.get(a._id) ?? [], cerradosPorAp.get(a._id) ?? []),
+      valores, estados: estados_, gravedad: excluido ? 0 : gravedadDe(activosPorAp.get(a._id) ?? [], cerradosPorAp.get(a._id) ?? []),
+      ...(excluido ? { excluido: true } : {}),
     };
   });
   filas.sort((x, y) => y.gravedad - x.gravedad || (x.nombre ?? x.mac).localeCompare(y.nombre ?? y.mac, "es"));
@@ -113,7 +117,7 @@ export function armarAhora({ identidades, estados, abiertos, cerrados, incidente
   return { apsConocidos: identidades.length, cuerpo: { resumen, alarmas, sinContactoProlongado, grilla: { pasos, filas } } };
 }
 
-export function crearRutaAhora({ repos, colector, ahora = () => Date.now(), logger = loggerPorDefecto }) {
+export function crearRutaAhora({ repos, colector, leerConfig, ahora = () => Date.now(), logger = loggerPorDefecto }) {
   const router = Router();
   const manejar = crearManejar(logger);
   let cache = null; // { clave, promesa, creadaMs }
@@ -121,11 +125,12 @@ export function crearRutaAhora({ repos, colector, ahora = () => Date.now(), logg
   async function calcular(ultimaRondaTs) {
     const fin = Math.floor((ultimaRondaTs ?? ahora()) / PASO_MS) * PASO_MS;
     const desde = fin - (PASOS - 1) * PASO_MS;
-    const [identidades, estados, abiertos, incidentes, cerrados] = await Promise.all([
+    const [identidades, estados, abiertos, incidentes, cerrados, config] = await Promise.all([
       repos.leerIdentidades(), repos.leerEstadosGrilla(desde), repos.leerEventosAbiertos(),
       repos.leerIncidentesAbiertos(), repos.leerCerradosDesde(fin - HORA_MS),
+      leerConfig ? leerConfig().catch(() => null) : null, // sin config se muestra todo como siempre
     ]);
-    return armarAhora({ identidades, estados, abiertos, cerrados, incidentes, fin });
+    return armarAhora({ identidades, estados, abiertos, cerrados, incidentes, fin, excluidos: config?.excluidos ?? [] });
   }
 
   function datos() {

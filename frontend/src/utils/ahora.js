@@ -61,12 +61,12 @@ export function filaVista(fila, pasos, vigente) {
   // Un hueco dentro del tramo no esconde los valores que sí hay: sin_datos solo si no hay ninguno.
   const celdas = [...tramos].map(([ts, t]) => celda(ts, t.valor, t.estado === "sin_datos" && t.valor !== null ? "normal" : t.estado));
   const ultimo = largo ? celda(pasos[largo - 1], valorEn(largo - 1), estadoEn(largo - 1)) : celda(0, null, "sin_datos");
-  return { mac: fila.mac, nombre: fila.nombre ?? null, torre: fila.torre ?? null, red: fila.red ?? null, gravedad: gravedadEfectiva(fila), celdas, ultimo };
+  return { mac: fila.mac, nombre: fila.nombre ?? null, torre: fila.torre ?? null, red: fila.red ?? null, gravedad: gravedadEfectiva(fila), celdas, ultimo, ...(fila.excluido === true ? { excluido: true } : {}) };
 }
 
 const mismaCelda = (a, b) => a.ts === b.ts && a.texto === b.texto && a.simbolo === b.simbolo;
 function mismaFila(a, b) {
-  if (a.mac !== b.mac || a.nombre !== b.nombre || a.torre !== b.torre || a.red !== b.red || a.gravedad !== b.gravedad) return false;
+  if (a.mac !== b.mac || a.nombre !== b.nombre || a.torre !== b.torre || a.red !== b.red || a.gravedad !== b.gravedad || a.excluido !== b.excluido) return false;
   if (a.celdas.length !== b.celdas.length || !mismaCelda(a.ultimo, b.ultimo)) return false;
   return a.celdas.every((c, i) => mismaCelda(c, b.celdas[i]));
 }

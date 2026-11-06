@@ -27,7 +27,7 @@ const FilaAp = memo(function FilaAp({ fila }) {
           {fila.nombre ?? fila.mac}
         </Link>
         <span className="block truncate text-sm text-secundario">
-          {GRAVEDAD[fila.gravedad] ?? ""}{fila.torre ? ` · ${fila.torre}` : ""}
+          {fila.excluido ? "Excluido (no se evalúa)" : GRAVEDAD[fila.gravedad] ?? ""}{fila.torre ? ` · ${fila.torre}` : ""}
         </span>
       </th>
       {fila.celdas.map((c) => <Celda key={c.ts} c={c} />)}

@@ -1,9 +1,113 @@
-// Marcador de posición: la pantalla real llega en una tarea posterior y reemplaza este archivo.
-export default function Ajustes() {
+import { useState } from "react";
+import { CheckCircle2, Loader2 } from "lucide-react";
+import CargaApi from "../componentes/CargaApi.jsx";
+import CampoAjuste, { MensajeError } from "../componentes/CampoAjuste.jsx";
+import HistorialAjustes from "../componentes/HistorialAjustes.jsx";
+import { CajaExcluidos, TablaModelos } from "../componentes/ListasAjustes.jsx";
+import { useApi } from "../hooks/useApi.js";
+import { aFormulario, erroresDeServidor, GRUPOS, validarFormulario } from "../utils/ajustes.js";
+
+// PUT de los ajustes. Devuelve { config } si se guardó o { mensaje, errores? } si no.
+async function guardarAjustes(cuerpo, form) {
+  let res;
+  try {
+    res = await fetch("/api/config", { method: "PUT", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(cuerpo) });
+  } catch {
+    return { mensaje: "No se pudo conectar con el servidor. No se guardó nada." };
+  }
+  if (res.status === 401) {
+    return { mensaje: "Hace falta iniciar sesión con un usuario autorizado para cambiar ajustes. No se guardó nada." };
+  }
+  const json = await res.json().catch(() => null);
+  if (res.status === 400 && Array.isArray(json?.errores)) {
+    return { mensaje: "El servidor rechazó algunos valores. Corrígelos y vuelve a guardar.", errores: erroresDeServidor(json.errores, form) };
+  }
+  if (!res.ok) return { mensaje: `No se pudo guardar (error ${res.status}). Sigue vigente la configuración anterior.` };
+  return json?.umbrales ? { config: json } : { mensaje: "El servidor devolvió una respuesta ilegible." };
+}
+
+function Formulario({ config, alGuardar }) {
+  const [form, setForm] = useState(() => aFormulario(config));
+  const [errores, setErrores] = useState({});
+  const [estado, setEstado] = useState({ fase: "quieto" }); // quieto | guardando | ok | error
+
+  const enviar = async (e) => {
+    e.preventDefault();
+    const { errores: locales, cuerpo } = validarFormulario(form);
+    setErrores(locales);
+    if (!cuerpo) {
+      setEstado({ fase: "error", mensaje: "Hay valores que corregir. Revisa los campos marcados." });
+      return;
+    }
+    setEstado({ fase: "guardando" });
+    const r = await guardarAjustes(cuerpo, form);
+    if (!r.config) {
+      setErrores(r.errores ?? {});
+      setEstado({ fase: "error", mensaje: r.mensaje });
+      return;
+    }
+    setForm(aFormulario(r.config));
+    setErrores({});
+    setEstado({ fase: "ok" });
+    alGuardar(r.config);
+  };
+
+  const cambiarCampo = (clave, valor) => setForm((f) => ({ ...f, campos: { ...f.campos, [clave]: valor } }));
+
   return (
-    <section>
+    <form onSubmit={enviar} noValidate aria-busy={estado.fase === "guardando"}>
+      {GRUPOS.map((g) => (
+        <fieldset key={g.titulo} className="mt-6">
+          <legend className="text-lg font-semibold">{g.titulo}</legend>
+          <div className="divide-y divide-borde rounded border border-borde bg-tarjeta px-3">
+            {g.campos.map((c) => (
+              <CampoAjuste key={c.clave} campo={c} valor={form.campos[c.clave]} error={errores[`umbrales.${c.clave}`]} onCambio={cambiarCampo} />
+            ))}
+          </div>
+        </fieldset>
+      ))}
+      <TablaModelos modelos={form.modelos} errores={errores} onCambio={(modelos) => setForm((f) => ({ ...f, modelos }))} />
+      <CajaExcluidos texto={form.excluidos} error={errores.excluidos} onCambio={(excluidos) => setForm((f) => ({ ...f, excluidos }))} />
+      <MensajeError id="error-general" texto={errores.general} />
+
+      <div className="sticky bottom-0 mt-8 flex flex-wrap items-center gap-3 border-t border-borde bg-fondo py-3">
+        <button type="submit" disabled={estado.fase === "guardando"}
+          className="inline-flex min-h-11 items-center gap-2 rounded border border-borde bg-texto px-4 text-sm font-semibold text-fondo disabled:opacity-60 sm:min-h-9">
+          {estado.fase === "guardando" && <Loader2 aria-hidden="true" size={16} className="animate-spin" />}
+          {estado.fase === "guardando" ? "Guardando" : "Guardar cambios"}
+        </button>
+        <div role="status" aria-live="polite" className="text-sm">
+          {estado.fase === "ok" && (
+            <p className="flex items-center gap-1.5"><CheckCircle2 aria-hidden="true" size={16} />Guardado. Se aplica desde la próxima ronda, sin reiniciar.</p>
+          )}
+          {estado.fase === "error" && <p role="alert" className="text-critico-texto">{estado.mensaje}</p>}
+        </div>
+      </div>
+    </form>
+  );
+}
+
+// Ajustes: umbrales del comparador, umbrales por modelo y equipos excluidos, con historial de cambios.
+export default function Ajustes() {
+  const api = useApi("/api/config");
+  const [guardada, setGuardada] = useState(null);
+  const config = guardada ?? api.datos;
+
+  return (
+    <div>
       <h1 className="text-xl font-semibold">Ajustes</h1>
-      <p className="mt-2 text-secundario">Esta pantalla se completa en la Tarea 18.</p>
-    </section>
+      <p className="mt-2 rounded border border-borde bg-tarjeta p-3 text-sm">
+        Estos valores deciden cuándo se avisa. Los cambios se aplican en la ronda siguiente, sin reiniciar, y quedan registrados con quién los hizo.
+        Para guardar hace falta un usuario autorizado.
+      </p>
+      {config ? (
+        <>
+          <Formulario config={config} alGuardar={setGuardada} />
+          <HistorialAjustes historial={config.historial ?? []} />
+        </>
+      ) : (
+        <div className="mt-4"><CargaApi datos={api.datos} error={api.error} cargando={api.cargando} reintentar={api.reintentar} queEs="Los ajustes" /></div>
+      )}
+    </div>
   );
 }

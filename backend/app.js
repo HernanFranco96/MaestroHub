@@ -10,6 +10,9 @@ import { crearColector } from "./src/colector/colector.js";
 import { crearAnilloSm } from "./src/colector/anilloSm.js";
 import { crearMotor } from "./src/motor/motor.js";
 import { umbrales } from "./src/config/umbrales.js";
+import { crearServicioConfig } from "./src/config/servicioConfig.js";
+import * as reposConfig from "./src/repos/config.js";
+import { crearRutaConfig } from "./src/rutas/config.js";
 import * as repos from "./src/repos/muestras.js";
 import * as reposEventos from "./src/repos/eventos.js";
 import * as reposLecturas from "./src/repos/lecturas.js";
@@ -45,13 +48,15 @@ try {
 await conectarDB();
 await repos.asegurarIndices();
 await reposEventos.asegurarIndicesEventos();
+await reposConfig.asegurarIndicesConfig();
 
 const anillo = crearAnilloSm(10);
 const app = express();
 const server = http.createServer(app);
 const sockets = crearSockets(server);
 const publicar = (evento, datos) => sockets.publicar(evento, datos);
-const motor = crearMotor({ repos: { ...repos, ...reposEventos }, umbrales, publicar, anillo });
+const servicioConfig = crearServicioConfig({ repos: reposConfig });
+const motor = crearMotor({ repos: { ...repos, ...reposEventos }, umbrales, leerConfig: servicioConfig.obtener, publicar, anillo });
 try {
   await motor.reconstruir();
 } catch (err) {
@@ -68,11 +73,12 @@ app.disable("x-powered-by");
 app.get("/api", (_req, res) => res.json({ status: "ok" })); // healthcheck de Docker
 app.use("/api", crearRutaSalud({ colector, repos }));
 const reposRutas = { ...repos, ...reposEventos, ...reposLecturas };
-const rutaAhora = crearRutaAhora({ repos: reposRutas, colector });
+const rutaAhora = crearRutaAhora({ repos: reposRutas, colector, leerConfig: servicioConfig.obtener });
 app.use("/api", rutaAhora);
 app.use("/api", crearRutaEventos({ repos: reposRutas, motor, alCambiar: rutaAhora.invalidar }));
 app.use("/api", crearRutaAps({ repos: reposRutas }));
 app.use("/api", crearRutaReportes({ repos: reposRutas }));
+app.use("/api", crearRutaConfig({ repos: reposConfig, servicio: servicioConfig, alCambiar: rutaAhora.invalidar }));
 
 server.listen(PORT, HOST, () => {
   logger.info(`API escuchando en ${HOST}:${PORT}`);

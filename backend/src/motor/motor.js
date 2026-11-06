@@ -28,7 +28,11 @@ const tipoDeError = (error) => {
   return m ? { tipo: m[1] } : null;
 };
 
-export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anillo, logger = loggerPorDefecto, esperaReintentoMs = 2000 }) {
+export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, publicar, anillo, logger = loggerPorDefecto, esperaReintentoMs = 2000 }) {
+  // Configuración vigente: umbrales, umbrales por modelo y excluidos. Se relee al comienzo de cada ronda;
+  // si la lectura falla o devuelve algo inservible se sigue con la última buena.
+  let cfg = { umbrales, porModelo: {}, excluidos: [] };
+  let excluidos = new Set();
   const eventos = crearCambiosEvento({ repos, anillo, logger });
   const incidentes = crearCambiosIncidente({ repos, logger });
 
@@ -42,6 +46,25 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
   const prolongados = new Set(); // eventos ya marcados
   const alarmasApVivas = new Set(); // ids de eventos con alarma de AP publicada y sin retirar (solo en memoria)
   const aOlvidar = new Map(); // mac -> id del evento que el operador cerró; se aplica al comienzo de la ronda siguiente
+
+  async function cargarConfig() {
+    if (!leerConfig) return;
+    try {
+      const c = await leerConfig();
+      if (c?.umbrales && typeof c.umbrales === "object" && Array.isArray(c.excluidos)) {
+        cfg = { umbrales: c.umbrales, porModelo: c.porModelo ?? {}, excluidos: c.excluidos };
+        excluidos = new Set(c.excluidos);
+      }
+    } catch (err) {
+      logger.error({ err }, "Motor: no se pudo leer la configuración; se sigue con la última");
+    }
+  }
+
+  // Umbrales de un AP: los generales, con caidaPct y caidaMin propios si su modelo los define.
+  const umbralesDe = (ap) => {
+    const propios = typeof ap.modelo === "string" && Object.hasOwn(cfg.porModelo, ap.modelo) ? cfg.porModelo[ap.modelo] : null;
+    return propios ? { ...cfg.umbrales, ...propios } : cfg.umbrales;
+  };
 
   async function emitir(evento, datos) {
     try {
@@ -136,10 +159,11 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
     const efectos = [];
     const paraAgrupar = [];
     for (const ap of aps) {
+      if (excluidos.has(ap.mac)) continue;
       try {
         const { estado, cambios } = evaluar(detectores[ap.mac] ?? estadoInicial(), {
           ts, clientes: ap.clientesOnline, offline: ap.clientesOffline, nosta: ap.nosta, enLinea: ap.enLinea, lstUpd: ap.lstUpd, hueco: false,
-        }, umbrales);
+        }, umbralesDe(ap));
         const hechos = [];
         for (const cambio of cambios) hechos.push(await eventos.aplicar(ap, cambio, ts));
         detectores[ap.mac] = estado;
@@ -149,6 +173,31 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
         }
       } catch (err) {
         logger.error({ err, mac: ap?.mac }, "Motor: no se pudo procesar el AP");
+      }
+    }
+    return { efectos, paraAgrupar };
+  }
+
+  // Un AP excluido no se evalúa: su evento abierto se cierra con cierre "excluido" y el detector vuelve a cero
+  // (si se lo saca de la lista empieza limpio). Si la escritura falla el detector no avanza y se reintenta en la ronda siguiente.
+  async function cerrarExcluidos(aps, ts) {
+    const efectos = [];
+    const paraAgrupar = [];
+    for (const mac of excluidos) {
+      const st = detectores[mac];
+      if (!st) continue;
+      const ap = aps.find((a) => a.mac === mac) ?? { mac };
+      try {
+        if (st.evento) {
+          const cambio = { tipo: "cierra", clase: st.evento.clase, inicioTs: st.evento.inicioTs, finTs: ts, referencia: st.evento.referencia, cierre: "excluido" };
+          efectos.push(await eventos.aplicar(ap, cambio, ts));
+          paraAgrupar.push({ mac, torre: ap.torre ?? null, eventoId: idEvento(mac, cambio.inicioTs), cambio });
+          prolongados.delete(idEvento(mac, cambio.inicioTs));
+        }
+        detectores[mac] = { ...estadoInicial(), ultimoTs: st.ultimoTs };
+        delete rachas[mac];
+      } catch (err) {
+        logger.error({ err, mac }, "Motor: no se pudo cerrar el evento del AP excluido");
       }
     }
     return { efectos, paraAgrupar };
@@ -216,7 +265,8 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
   function deltaGrilla(aps) {
     const delta = [];
     for (const a of aps) {
-      const estado = a.enLinea === false ? "sin_contacto"
+      const estado = excluidos.has(a.mac) ? "excluido"
+        : a.enLinea === false ? "sin_contacto"
         : detectores[a.mac]?.evento ? "evento"
         : a.enLinea == null || a.clientesOnline == null ? "sin_datos" : "normal";
       const previo = ultimaGrilla.get(a.mac);
@@ -230,8 +280,11 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
   async function ejecutarRonda(ronda, { replay }) {
     const { ts, error, hueco } = ronda;
     const aps = ronda.aps ?? [];
+    await cargarConfig();
+    const { umbrales } = cfg;
+    const evaluables = aps.filter((a) => !excluidos.has(a.mac));
     const conocidos = await apsConocidos();
-    const sinContactoNuevos = aps.filter((a) => a.enLinea === false && estabaEnLinea(detectores[a.mac])).length;
+    const sinContactoNuevos = evaluables.filter((a) => a.enLinea === false && estabaEnLinea(detectores[a.mac])).length;
     const salud = clasificarRonda({
       error: error || hueco, apsRecibidos: aps.length, apsConocidos: conocidos, sinContactoNuevos,
     }, umbrales);
@@ -243,8 +296,10 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
     else if (dudaTs != null && ts - dudaTs > umbrales.incidenteVentanaMs) dudaTs = null;
 
     const olvidados = aplicarOlvidos(aps, ts);
+    const cerrados = await cerrarExcluidos(aps, ts);
     const { efectos, paraAgrupar } = await correrDetectores(aps, ts);
-    paraAgrupar.unshift(...olvidados);
+    efectos.unshift(...cerrados.efectos);
+    paraAgrupar.unshift(...olvidados, ...cerrados.paraAgrupar);
 
     const previo = agrupador;
     const { estado: nuevo, cambios } = agrupar(previo, paraAgrupar, ts, conocidos || aps.length, umbrales, dudaTs != null ? { rotulo: ROTULO_DUDA } : {});
@@ -252,8 +307,8 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
     const alarmasIncidente = await incidentes.aplicar(cambios, ts, previo, nuevo);
     const alarmas = [...alarmasIncidente, ...(await alarmasDeEfectos(efectos, previo, nuevo))];
 
-    await revisarProlongados(aps, ts);
-    const confirmo = await eventos.revisarConfirmaciones(aps, ts);
+    await revisarProlongados(evaluables, ts);
+    const confirmo = await eventos.revisarConfirmaciones(evaluables, ts);
     await guardarEstado(ts, paraAgrupar.length > 0 || cambios.length > 0 || confirmo);
 
     await retirarAlarmasDeAp(cambios);
@@ -300,14 +355,14 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, publicar, anil
   async function rondasPosteriores(desdeTs) {
     const porMac = await repos.leerEstadosDesde(desdeTs);
     if (porMac.size === 0) return [];
-    const torres = new Map((await repos.leerIdentidades()).map((i) => [i._id, i.torre ?? null]));
+    const identidades = new Map((await repos.leerIdentidades()).map((i) => [i._id, i]));
     const porTs = new Map();
     for (const [mac, lista] of porMac) {
       for (const m of lista) {
         if (m.ts <= desdeTs || m.hueco === true) continue;
         if (!porTs.has(m.ts)) porTs.set(m.ts, []);
         porTs.get(m.ts).push({
-          mac, torre: torres.get(mac) ?? null, enLinea: m.enLinea, clientesOnline: m.clientes, clientesOffline: m.offline, nosta: m.nosta, lstUpd: m.lstUpd,
+          mac, torre: identidades.get(mac)?.torre ?? null, modelo: identidades.get(mac)?.modelo, enLinea: m.enLinea, clientesOnline: m.clientes, clientesOffline: m.offline, nosta: m.nosta, lstUpd: m.lstUpd,
         });
       }
     }

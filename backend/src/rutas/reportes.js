@@ -1,10 +1,11 @@
 // Reporte de coincidencias y su CSV. Solo lectura. El cálculo es caro (control de hasta 200 pares), así que se
-// guarda 10 minutos por rango y las pedidas simultáneas de la misma clave comparten una sola promesa.
+// guarda 10 minutos por rango, las pedidas simultáneas de la misma clave comparten una sola promesa y solo se
+// calcula un reporte a la vez: otra clave recibe 503 `calculo_en_curso` en lugar de sumar carga a Mongo.
 import { Router } from "express";
-import { crearManejar, entero, leerQuery, malPedido, texto } from "./comun.js";
+import { ErrorHttp, crearManejar, entero, leerQuery, malPedido, texto } from "./comun.js";
 import { celdaCsv } from "./eventos.js";
 import { MAX_EVENTOS_REPORTE } from "../repos/lecturas.js";
-import { armarReporte, elegirPares, generarControl, MIN_CONTROLES } from "../reportes/coincidencias.js";
+import { NOTAS, armarReporte, elegirPares, generarControl, MIN_CONTROLES, PRESUPUESTO_CONTROL_MS } from "../reportes/coincidencias.js";
 import loggerPorDefecto from "../config/logger.js";
 
 const DIA_MS = 86400000;
@@ -15,17 +16,27 @@ const MAX_CACHE = 50;
 const REDONDEO_MS = 600000; // sin `hasta`, el rango se ancla a bloques de 10 minutos para que el caché sirva
 const MAX_FILAS_CSV = 5000;
 
-const COLUMNAS = ["seccion", "clave", "detalle", "eventos", "n", "total", "pct", "normalN", "normalTotal", "normalPct", "distingue", "pocosCasos"];
+const COLUMNAS = ["seccion", "clave", "detalle", "eventos", "n", "total", "pct", "p", "normalN", "normalTotal", "normalPct", "distingue", "pocosCasos"];
+const iso = (ts) => new Date(ts).toISOString();
 
-// Secciones como filas: una sola tabla, con una columna `seccion`.
+// Secciones como filas: una sola tabla, con una columna `seccion`. Primero el contexto, para que el archivo se lea solo.
 export function filasCsv(r) {
   const f = (seccion, clave, o = {}) => ({ seccion, clave, ...o });
   const lista = (seccion, items) => items.map((i) => f(seccion, i.clave, { eventos: i.eventos }));
   return [
+    f("contexto", "aviso", { detalle: "Coincidencia no significa causa." }),
+    f("contexto", "rango", { detalle: `${iso(r.desde)} a ${iso(r.hasta)}${r.torre ? ` torre ${r.torre}` : ""}` }),
+    f("contexto", "periodos_normales", { detalle: NOTAS.normales }),
+    f("contexto", "conteos", { detalle: NOTAS.conteos }),
+    f("contexto", "no_comparadas", { detalle: NOTAS.circulares }),
+    f("contexto", "pedidos", { eventos: r.control.pedidos }),
+    f("contexto", "usados", { eventos: r.control.n }),
+    f("contexto", "fallidos", { eventos: r.control.fallidos }),
+    f("contexto", "descartados", { eventos: r.control.descartados }),
+    f("contexto", "truncado", { detalle: r.truncado ? "si" : "no" }),
     f("resumen", "casos", { eventos: r.casos }),
     f("resumen", "eventos", { eventos: r.eventos }),
     f("resumen", "episodios", { eventos: r.episodios }),
-    f("resumen", "periodos_normales_usados", { eventos: r.control.n }),
     ...lista("porTorre", r.porTorre),
     ...lista("porModelo", r.porModelo),
     ...lista("porFirmware", r.porFirmware),
@@ -33,7 +44,7 @@ export function filasCsv(r) {
     ...r.porHora.map((h) => f("porHora", h.hora, { eventos: h.eventos })),
     ...r.apsMasAfectados.map((a) => f("apsMasAfectados", a.mac, { detalle: a.nombre, eventos: a.eventos })),
     ...r.condiciones.map((c) => f("condiciones", c.condicion, {
-      n: c.enEventos.n, total: c.enEventos.total, pct: c.enEventos.pct,
+      n: c.enEventos.n, total: c.enEventos.total, pct: c.enEventos.pct, p: c.p,
       normalN: c.enNormal.n, normalTotal: c.enNormal.total, normalPct: c.enNormal.pct,
       distingue: c.distingue, pocosCasos: c.pocosCasos,
     })),
@@ -48,7 +59,8 @@ export function armarCsvReporte(filas) {
 export function crearRutaReportes({ repos, ahora = () => Date.now(), reloj = () => performance.now(), logger = loggerPorDefecto }) {
   const router = Router();
   const manejar = crearManejar(logger);
-  const cache = new Map(); // clave → { hasta: ms, promesa }
+  const cache = new Map(); // clave → { t, promesa }
+  let calculando = false;
 
   function leerParametros(req) {
     const q = leerQuery(req, ["desde", "hasta", "torre"]);
@@ -61,17 +73,26 @@ export function crearRutaReportes({ repos, ahora = () => Date.now(), reloj = () 
   }
 
   async function calcular({ desde, hasta, torre }) {
+    const inicio = reloj(); // el presupuesto de 20 s cuenta desde acá, lecturas incluidas
     const filtro = { inicioTs: { $gte: desde, $lte: hasta }, ...(torre !== null ? { torre } : {}) };
-    const [eventos, identidadesLista] = await Promise.all([repos.leerEventosReporte(filtro), repos.leerIdentidades()]);
+    const [eventos, vecinos, identidadesLista] = await Promise.all([
+      repos.leerEventosReporte(filtro), repos.leerEventosVecinos({ desde, hasta, torre }), repos.leerIdentidades(),
+    ]);
     const truncado = eventos.length > MAX_EVENTOS_REPORTE;
     const usados = eventos.slice(0, MAX_EVENTOS_REPORTE);
     const identidades = new Map(identidadesLista.map((a) => [a._id, a]));
-    const pares = elegirPares({ eventos: usados, desde, hasta, torre, tope: Math.min(hasta, ahora()) });
-    const controles = await generarControl({ pares, identidades, repos, reloj });
+    const pares = elegirPares({ eventos: usados, vecinos, desde, hasta, torre, tope: Math.min(hasta, ahora()) });
+    const { controles, consultados, fallidos, descartados } = await generarControl({
+      pares, identidades, repos, reloj, inicio, presupuestoMs: PRESUPUESTO_CONTROL_MS, logger,
+    });
     const reporte = armarReporte({ eventos: usados, identidades, controles });
     // Con pocos períodos normales ninguna condición es concluyente, aunque cada una tenga su propio conteo.
     if (controles.length < MIN_CONTROLES) for (const c of reporte.condiciones) { c.pocosCasos = true; c.distingue = false; }
-    return { desde, hasta, torre, ...reporte, control: { n: controles.length, pedidos: pares.length, minimo: MIN_CONTROLES }, truncado };
+    return {
+      desde, hasta, torre, ...reporte, notas: NOTAS,
+      control: { n: controles.length, pedidos: pares.length, consultados, fallidos, descartados, minimo: MIN_CONTROLES },
+      truncado,
+    };
   }
 
   function obtener(params) {
@@ -79,10 +100,15 @@ export function crearRutaReportes({ repos, ahora = () => Date.now(), reloj = () 
     const t = ahora();
     const previo = cache.get(clave);
     if (previo && t - previo.t < CACHE_MS) return previo.promesa;
+    if (calculando) throw new ErrorHttp(503, "calculo_en_curso");
+    calculando = true;
     const promesa = calcular(params);
     cache.set(clave, { t, promesa });
     // Un fallo no se guarda: la próxima pedida reintenta.
-    promesa.catch(() => { if (cache.get(clave)?.promesa === promesa) cache.delete(clave); });
+    promesa.then(() => { calculando = false; }, () => {
+      calculando = false;
+      if (cache.get(clave)?.promesa === promesa) cache.delete(clave);
+    });
     while (cache.size > MAX_CACHE) cache.delete(cache.keys().next().value);
     return promesa;
   }

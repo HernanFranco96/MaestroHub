@@ -199,7 +199,14 @@ Línea de tiempo, tabla de valores (antes, inicio, después, normal), clientes a
 Para un rango de fechas:
 - Eventos por nodo, modelo, firmware, frecuencia y hora del día.
 - AP más afectados y su frecuencia de eventos.
-- **Comparación con períodos normales:** cada condición muestra su frecuencia antes de los eventos frente a su frecuencia normal. Por ejemplo: "CPU sobre lo normal en el 60 % de los eventos y en el 55 % de los períodos sin evento: no distingue". Se muestra la cantidad de casos.
+- **Comparación con períodos normales:** cada condición muestra su frecuencia antes de los eventos frente a su frecuencia normal. Por ejemplo: "CPU sobre lo normal en el 60 % de los eventos y en el 55 % de los períodos sin evento: no distingue". Se muestra siempre la cantidad (n de total). Reglas:
+  - **Caso:** un evento, o un incidente una sola vez. Su vector de condiciones es el de su primer evento (menor `inicioTs`, desempate por MAC), no la unión de sus AP. `episodios` suma todos los episodios.
+  - **Condiciones:** las banderas de la evidencia al inicio. `cambio_X` se evalúa donde el AP tiene valor de X, y está activa si hubo cambio desde 30 minutos antes del inicio (igual en casos y controles). Quedan fuera de la tabla `clientesOnline_fuera` y `nosta_fuera` (circulares: el evento se define por esa caída) y `cambio_firmware`. El denominador de cada condición cuenta solo donde se evaluó.
+  - **Períodos normales (control):** hasta 200 pares (AP, instante), repetibles por una semilla derivada de `desde|hasta|torre`. El AP sale de sortear un evento del rango (más eventos, más peso); el instante, de todo el rango, descartando el futuro. Sin evento del AP a ±1 h, contando también los iniciados antes del rango que lo tocan. Se evalúan con las mismas funciones que la evidencia. Se descartan pares sin métrica de menos de 30 minutos; solo cuentan los que tienen alguna bandera. Presupuesto de 20 s, lectura de eventos incluida, comprobado antes de cada lote; un par que falla se saltea. Se informa cuántos se usaron, descartaron y fallaron. Nota visible: "Períodos normales: momentos sin evento de los mismos AP con eventos en el rango; no incluye AP sin eventos."
+  - **"Distingue"** exige las tres cosas: diferencia de al menos 20 puntos, al menos 10 casos y 50 controles evaluados, y prueba exacta de Fisher bilateral con p < 0,01 (se muestra `p`). Con menos casos o controles: "Pocos casos: no concluyente". Texto: "Aparece más (o menos) en los eventos que en períodos normales, con N casos. Puede ser azar; no explica por qué."
+  - Un solo cálculo de reporte a la vez, con caché de 10 minutos por rango; otra consulta mientras tanto recibe 503.
+  - Firmware: el del AP al abrir el evento, congelado en la evidencia; sin él, el rótulo dice "firmware actual del AP". Las tablas por modelo, firmware y frecuencia cuentan eventos, sin compararlos con cuántos AP hay de cada tipo (nota visible).
+  - El CSV (UTF-8 con BOM) lleva filas de contexto: rango, aviso "Coincidencia no significa causa", períodos pedidos/usados/descartados/fallidos y si se truncó.
 - Vocabulario: la interfaz dice "coincide", nunca "causa".
 
 ## 8. Interfaz

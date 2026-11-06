@@ -46,8 +46,11 @@ const NOMBRES = {
   cpu: "CPU", dlTPut: "Throughput de bajada", ulTPut: "Throughput de subida", frameDl: "Utilización de trama de bajada",
   retransDl: "Retransmisión de bajada", dropCount: "Descartes", gpsSats: "Satélites GPS", nosta: "Clientes registrados (nosta)",
   clientesOnline: "Clientes en línea", rfFreq: "Frecuencia", chWidth: "Ancho de canal", txPower: "Potencia de transmisión",
-  dfsSts: "Estado DFS", gpsSync: "Sincronía GPS", rebCnt: "Reinicios", firmware: "Firmware",
+  dfsSts: "Estado DFS", gpsSync: "Sincronismo GPS", rebCnt: "Reinicios", firmware: "Firmware",
 };
+
+// Rótulos de cambio que no salen de bajar a minúsculas el nombre (siglas).
+const CAMBIOS = { rebCnt: "Cambio en contador de reinicios", dfsSts: "Cambio de estado DFS", gpsSync: "Cambio de sincronismo GPS" };
 
 // "cpu_fuera" → "CPU fuera de lo normal"; "cambio_rfFreq" → "Cambio de frecuencia".
 export function nombreCondicion(condicion) {
@@ -58,6 +61,7 @@ export function nombreCondicion(condicion) {
   }
   if (c.startsWith("cambio_")) {
     const campo = c.slice("cambio_".length);
+    if (CAMBIOS[campo]) return CAMBIOS[campo];
     return `Cambio de ${(NOMBRES[campo] ?? campo).toLowerCase()}`;
   }
   return c;
@@ -67,8 +71,9 @@ export function nombreCondicion(condicion) {
 export function lecturaCondicion(c) {
   if (c.pocosCasos) return "Pocos casos: no concluyente.";
   if (!c.distingue) return "No distingue.";
-  // La diferencia puede ir en cualquier sentido: se dice cuál, sin sugerir un motivo.
-  return c.enEventos.pct < c.enNormal.pct ? "Aparece menos antes de los eventos." : "Aparece más antes de los eventos.";
+  // La diferencia puede ir en cualquier sentido: se dice cuál, y que puede ser azar, sin sugerir un motivo.
+  const mas = c.enEventos.pct >= c.enNormal.pct;
+  return `Aparece ${mas ? "más" : "menos"} en los eventos que en períodos normales, con ${c.enEventos.total} casos. Puede ser azar; no explica por qué.`;
 }
 
 export function fraseCondicion(c) {

@@ -3,7 +3,7 @@ import { banda as calcularBanda } from "./estadistica.js";
 
 const CAMPOS_NUMERICOS = ["cpu", "dlTPut", "ulTPut", "frameDl", "retransDl", "dropCount", "gpsSats"];
 const CAMPOS_SUPERIORES = ["nosta", "clientesOnline"];
-const CAMPOS_DISCRETOS = ["rfFreq", "chWidth", "txPower", "dfsSts", "gpsSync", "rebCnt", "firmware"];
+export const CAMPOS_DISCRETOS = ["rfFreq", "chWidth", "txPower", "dfsSts", "gpsSync", "rebCnt", "firmware"];
 const MUESTRAS_SERIE = 10;
 const MIN_REFERENCIA = 20;
 const FACTOR_IQR = 1.5;
@@ -89,7 +89,8 @@ export function armarEvidencia({ inicioTs, metricasPrevias, bandas, identidad, s
     motivoCaida: s.motivoCaida ?? null,
   }));
 
-  return { valores, cambiosDiscretos, clientes, parcial: clientes.length === 0, ultimosDiscretos };
+  // `firmware`: el del AP al abrir el evento, congelado: el reporte por firmware no debe usar el de hoy.
+  return { valores, cambiosDiscretos, clientes, parcial: clientes.length === 0, ultimosDiscretos, firmware: identidad?.firmware ?? null };
 }
 
 // Banda por campo a partir de documentos de metricas.

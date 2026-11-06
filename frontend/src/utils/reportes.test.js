@@ -12,11 +12,13 @@ test("frase: no distingue", () => {
     "Coincide en 12 de 20 eventos (60 %) y en 55 de 100 períodos normales (55 %). No distingue.");
 });
 
-test("frase: distingue, y pocos casos nunca concluye", () => {
-  assert.match(fraseCondicion(cond([12, 20, 60], [20, 100, 20], { distingue: true })), /Aparece más antes de los eventos\.$/);
-  assert.match(fraseCondicion(cond([2, 20, 10], [60, 100, 60], { distingue: true })), /Aparece menos antes de los eventos\.$/);
-  assert.match(fraseCondicion(cond([3, 5, 60], [20, 100, 20], { pocosCasos: true })), /Pocos casos: no concluyente\.$/);
-  assert.doesNotMatch(fraseCondicion(cond([12, 20, 60], [20, 100, 20], { distingue: true })), /caus/i);
+test("frase: distingue, en los dos sentidos, con N casos y aviso de azar", () => {
+  const mas = fraseCondicion(cond([12, 20, 60], [20, 100, 20], { distingue: true }));
+  assert.match(mas, /Aparece más en los eventos que en períodos normales, con 20 casos. Puede ser azar; no explica por qué.$/);
+  const menos = fraseCondicion(cond([2, 20, 10], [60, 100, 60], { distingue: true }));
+  assert.match(menos, /Aparece menos en los eventos que en períodos normales, con 20 casos. Puede ser azar; no explica por qué.$/);
+  assert.match(fraseCondicion(cond([3, 5, 60], [20, 100, 20], { pocosCasos: true })), /Pocos casos: no concluyente.$/);
+  assert.doesNotMatch(mas, /causó|es causa|por culpa/i);
 });
 
 test("porcentaje con coma decimal y sin dato", () => {
@@ -27,6 +29,9 @@ test("porcentaje con coma decimal y sin dato", () => {
 test("nombres de condicion en castellano", () => {
   assert.equal(nombreCondicion("cpu_fuera"), "CPU fuera de lo normal");
   assert.equal(nombreCondicion("cambio_rfFreq"), "Cambio de frecuencia");
+  assert.equal(nombreCondicion("cambio_dfsSts"), "Cambio de estado DFS");
+  assert.equal(nombreCondicion("cambio_gpsSync"), "Cambio de sincronismo GPS");
+  assert.equal(nombreCondicion("cambio_rebCnt"), "Cambio en contador de reinicios");
   assert.equal(nombreCondicion("rara_fuera"), "rara fuera de lo normal");
   assert.equal(nombreCondicion("otra"), "otra");
 });

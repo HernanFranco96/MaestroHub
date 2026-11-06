@@ -13,6 +13,7 @@ export const MAX_CSV = 5000;
 const MAX_EVENTOS_AP = 500;
 const MAX_METRICAS = 20000;
 const MAX_TIME_REPORTE_MS = 20000;
+const DIA_MS = 86400000;
 const MAX_TIME_FRANJA_MS = 5000;
 
 const inicioHora = (ts) => Math.floor(ts / HORA_MS) * HORA_MS;
@@ -195,5 +196,20 @@ export async function leerEventosReporte(filtro) {
 export async function leerMetricasAntes(mac, ts, n) {
   return MetricaAp.collection
     .find({ mac, lstUpd: { $lt: ts } }, { projection: { _id: 0, agregadosSm: 0 }, sort: { lstUpd: -1 }, limit: n, maxTimeMS: MAX_TIME_FRANJA_MS })
+    .toArray();
+}
+
+// Eventos fuera del rango que tocan a los AP del reporte: iniciados hasta 30 días antes de `desde` que siguen abiertos o
+// terminaron a menos de 1 h del inicio, e iniciados hasta 1 h después de `hasta`. Sirven para excluirlos del control.
+export async function leerEventosVecinos({ desde, hasta, torre }) {
+  const filtro = {
+    $or: [
+      { inicioTs: { $gt: hasta, $lte: hasta + HORA_MS } },
+      { inicioTs: { $gte: desde - 30 * DIA_MS, $lt: desde }, $or: [{ finTs: null }, { finTs: { $gte: desde - HORA_MS } }] },
+    ],
+    ...(torre != null ? { torre } : {}),
+  };
+  return Evento.collection
+    .find(filtro, { projection: { _id: 0, mac: 1, inicioTs: 1, finTs: 1 }, sort: { inicioTs: -1 }, limit: MAX_EVENTOS_REPORTE, maxTimeMS: MAX_TIME_FRANJA_MS })
     .toArray();
 }

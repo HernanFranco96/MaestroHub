@@ -9,10 +9,11 @@ import { fechasARango, filasGrafico, filasHora, fraseCondicion, lecturaCondicion
 const TEXTO = "var(--color-secundario)";
 const CAJA = "rounded border border-borde bg-tarjeta px-3 py-2";
 
-function Tabla({ titulo, columnas, filas }) {
+function Tabla({ titulo, columnas, filas, nota }) {
   return (
     <section className="mt-6" aria-label={titulo}>
       <h2 className="text-lg font-semibold">{titulo}</h2>
+      {nota && <p className="text-sm text-secundario">{nota}</p>}
       <div className="mt-2 max-h-80 overflow-auto rounded border border-borde bg-tarjeta">
         <table className="w-full border-collapse text-sm">
           <caption className="solo-lector">{titulo}</caption>
@@ -89,6 +90,10 @@ function Informe({ d, vista, setVista }) {
         <div className={CAJA}><dt className="text-sm text-secundario">Episodios</dt><dd className="numero">{d.episodios}</dd></div>
         <div className={CAJA}><dt className="text-sm text-secundario">Períodos normales usados</dt><dd className="numero">{d.control.n} de {d.control.pedidos}</dd></div>
       </dl>
+      <p className="mt-3 text-sm text-secundario">{d.notas.normales}</p>
+      {(d.control.fallidos > 0 || d.control.descartados > 0) && (
+        <p className="mt-1 text-sm text-secundario">De los {d.control.consultados} períodos consultados, {d.control.descartados} se descartaron (sin datos recientes del AP o sin nada para evaluar) y {d.control.fallidos} fallaron.</p>
+      )}
       {d.truncado && <p role="status" className="mt-3 rounded border border-atencion bg-tarjeta p-3 text-sm">El rango tiene más eventos de los que se analizan: se usaron los 5.000 más recientes.</p>}
       {d.control.n < d.control.minimo && (
         <p role="status" className="mt-3 rounded border border-atencion bg-tarjeta p-3 text-sm">
@@ -98,7 +103,7 @@ function Informe({ d, vista, setVista }) {
 
       <section aria-labelledby="titulo-coinc" className="mt-6">
         <h2 id="titulo-coinc" className="text-lg font-semibold">Coincidencias frente a períodos normales</h2>
-        <p className="text-sm text-secundario">Cada condición se cuenta solo donde se pudo evaluar. Las cantidades van siempre con el total.</p>
+        <p className="text-sm text-secundario">Cada condición se cuenta solo donde se pudo evaluar. Las cantidades van siempre con el total. {d.notas.circulares}</p>
         {d.condiciones.length === 0 ? <p className="mt-2 text-sm">Ningún evento de este rango guardó evidencia para comparar.</p> : (
           <>
             <div className="mt-2 overflow-auto rounded border border-borde bg-tarjeta">
@@ -109,6 +114,7 @@ function Informe({ d, vista, setVista }) {
                     <th scope="col" className="px-2 py-1 font-normal">Condición</th>
                     <th scope="col" className="px-2 py-1 text-right font-normal">En eventos</th>
                     <th scope="col" className="px-2 py-1 text-right font-normal">En períodos normales</th>
+                    <th scope="col" className="px-2 py-1 text-right font-normal">p (Fisher)</th>
                     <th scope="col" className="px-2 py-1 font-normal">Lectura</th>
                   </tr>
                 </thead>
@@ -118,6 +124,7 @@ function Informe({ d, vista, setVista }) {
                       <th scope="row" className="px-2 py-1 text-left font-normal">{nombreCondicion(c.condicion)}</th>
                       <td className="numero px-2 py-1 text-right">{c.enEventos.n} de {c.enEventos.total} ({pctTexto(c.enEventos.pct)})</td>
                       <td className="numero px-2 py-1 text-right">{c.enNormal.n} de {c.enNormal.total} ({pctTexto(c.enNormal.pct)})</td>
+                      <td className="numero px-2 py-1 text-right">{c.p === null ? "sin dato" : c.p < 0.001 ? "< 0,001" : String(Math.round(c.p * 1000) / 1000).replace(".", ",")}</td>
                       <td className="px-2 py-1">{lecturaCondicion(c)}</td>
                     </tr>
                   ))}
@@ -135,9 +142,9 @@ function Informe({ d, vista, setVista }) {
 
       <Grafico datos={d} vista={vista} setVista={setVista} />
       <Tabla titulo="Eventos por torre" columnas={["Torre", "Eventos"]} filas={conteo(d.porTorre)} />
-      <Tabla titulo="Eventos por modelo" columnas={["Modelo", "Eventos"]} filas={conteo(d.porModelo)} />
-      <Tabla titulo="Eventos por firmware" columnas={["Firmware", "Eventos"]} filas={conteo(d.porFirmware)} />
-      <Tabla titulo="Eventos por frecuencia" columnas={["Frecuencia", "Eventos"]} filas={conteo(d.porFrecuencia)} />
+      <Tabla titulo="Eventos por modelo" columnas={["Modelo", "Eventos"]} filas={conteo(d.porModelo)} nota={d.notas.conteos} />
+      <Tabla titulo="Eventos por firmware" columnas={["Firmware", "Eventos"]} filas={conteo(d.porFirmware)} nota={d.notas.conteos} />
+      <Tabla titulo="Eventos por frecuencia" columnas={["Frecuencia", "Eventos"]} filas={conteo(d.porFrecuencia)} nota={d.notas.conteos} />
       <Tabla titulo="Eventos por hora del día (hora de Buenos Aires)" columnas={["Hora", "Eventos"]} filas={d.porHora.map((h) => [`${String(h.hora).padStart(2, "0")} h`, h.eventos])} />
       <section className="mt-6" aria-labelledby="titulo-aps">
         <h2 id="titulo-aps" className="text-lg font-semibold">AP más afectados</h2>

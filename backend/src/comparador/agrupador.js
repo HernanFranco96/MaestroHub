@@ -6,6 +6,7 @@ export function estadoInicialAgrupador() {
   return {
     pendientes: [], // inicios recientes, solo durante la ventana: [{ mac, torre, eventoId, ts }]
     abiertos: [],   // eventoId de eventos de AP abiertos
+    prolongados: [], // eventoId abiertos con sin contacto prolongado: siguen abiertos pero no retienen su incidente
     torres: {},     // clave de torre -> incidente
     red: null,      // incidente de red; incidente: { clave, eventoIds, ultimoCierreTs, rotulo? }
   };
@@ -18,7 +19,8 @@ export function agrupar(estadoPrevio, cambiosConAp, ts, total, umbrales = umbral
   const e = JSON.parse(JSON.stringify(estadoPrevio));
   const salida = [];
   const abierto = (id) => e.abiertos.includes(id);
-  const abiertoInc = (inc) => inc.eventoIds.some(abierto);
+  e.prolongados ??= [];
+  const abiertoInc = (inc) => inc.eventoIds.some((id) => abierto(id) && !e.prolongados.includes(id));
 
   // Une ids al incidente; emite "suma" solo si aporta ids nuevos.
   const sumar = (inc, alcance, ids) => {
@@ -31,8 +33,14 @@ export function agrupar(estadoPrevio, cambiosConAp, ts, total, umbrales = umbral
   for (const { mac, torre, eventoId, cambio } of cambiosConAp ?? []) {
     const t = cambio.tipo;
     if (t === "reclasifica") continue;
+    if (t === "prolongado") {
+      e.prolongados = e.prolongados.filter((id) => id !== eventoId);
+      if (cambio.activo) e.prolongados.push(eventoId);
+      continue;
+    }
     if (t === "cierra") {
       e.abiertos = e.abiertos.filter((id) => id !== eventoId);
+      e.prolongados = e.prolongados.filter((id) => id !== eventoId);
       const inc = [e.red, ...Object.values(e.torres)].find((i) => i && i.eventoIds.includes(eventoId));
       if (inc) inc.ultimoCierreTs = Math.max(inc.ultimoCierreTs ?? -Infinity, cambio.finTs ?? ts);
       continue;

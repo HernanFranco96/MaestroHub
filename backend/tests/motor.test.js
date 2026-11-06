@@ -7,6 +7,7 @@ const motivoSalto = await conectarMongoPrueba();
 
 const R = motivoSalto ? null : await import("../src/repos/muestras.js");
 const E = motivoSalto ? null : await import("../src/repos/eventos.js");
+const L = motivoSalto ? null : await import("../src/repos/lecturas.js");
 const { crearMotor } = motivoSalto ? {} : await import("../src/motor/motor.js");
 const { crearColector } = await import("../src/colector/colector.js");
 const { crearAnilloSm } = await import("../src/colector/anilloSm.js");
@@ -1020,6 +1021,81 @@ describe("motor", { skip: motivoSalto }, () => {
       await ronda(ctx, t + S, [apM("A1", 5)]);
       assert.notEqual((await estadoGuardado()).detectores.A1.evento, null);
       await ctx.motor.esperarTareas();
+    });
+  });
+
+  describe("C1: alarmas enterradas", () => {
+    const CUATRO = ["A1", "A2", "A3", "A4"];
+    const vuelta = (ctx) => (ts, o = {}) => ronda(ctx, ts, CUATRO.map((m) => (o[m] === false ? apM(m, 0, { enLinea: false }) : apM(m, o[m] ?? 20))));
+    beforeEach(async () => { await R.guardarIdentidades(CUATRO.map((m) => identidad(m))); });
+
+    it("ap_muerto_una_semana_despues_una_caida_nueva_avisa", async () => {
+      const ctx = nuevo();
+      const todos = vuelta(ctx);
+      let t = T0;
+      for (let i = 0; i < 6; i++, t += S) await todos(t);
+      const muertos = { A1: false, A2: false, A3: false };
+      for (let i = 0; i < 2; i++, t += S) await todos(t, muertos);
+      assert.equal((await incidentes()).length, 1);
+      for (let i = 0; i < 4; i++, t += S) await todos(t, { A1: false }); // A2 y A3 vuelven, A1 no
+      assert.equal((await incidentes())[0].estado, "abierto");
+      t += DIA; // un día después A1 sigue sin contacto: pasa a sin contacto prolongado
+      await todos(t, { A1: false });
+      t += 16 * MIN;
+      await todos(t, { A1: false });
+      t += 16 * MIN;
+      await todos(t, { A1: false });
+      const [inc] = await incidentes();
+      assert.equal(inc.estado, "cerrado", "el AP muerto no retiene el incidente");
+      const [delMuerto] = (await eventos()).filter((e) => e.mac === "A1");
+      assert.equal(delMuerto.estado, "abierto");
+      assert.equal(delMuerto.sinContactoProlongado, true);
+
+      t += 7 * DIA;
+      for (let i = 0; i < 6; i++, t += S) await todos(t, { A1: false });
+      const antes = ctx.alarmas().length;
+      await todos(t, { A1: false, A4: 5 });
+      const nuevas = ctx.alarmas().slice(antes);
+      assert.equal(nuevas.length, 1, "una alarma propia");
+      assert.equal(nuevas[0].alcance, "ap");
+      assert.equal(nuevas[0].clave, "A4");
+      assert.equal(nuevas[0].estado, "abierto");
+    });
+
+    it("suma_de_un_evento_nuevo_a_un_incidente_reconocido_lo_reabre_y_avisa", async () => {
+      const ctx = nuevo();
+      const todos = vuelta(ctx);
+      let t = T0;
+      for (let i = 0; i < 6; i++, t += S) await todos(t);
+      const muertos = { A1: false, A2: false, A3: false };
+      for (let i = 0; i < 2; i++, t += S) await todos(t, muertos);
+      const [inc] = await incidentes();
+      await L.reconocerIncidenteAbierto(inc._id);
+      const antes = ctx.alarmas().length;
+      await todos(t, { ...muertos, A4: 5 });
+      const nuevas = ctx.alarmas().slice(antes).filter((a) => a.id === inc._id);
+      assert.equal(nuevas.length, 1, "avisa una vez");
+      assert.equal(nuevas[0].estado, "abierto");
+      assert.equal(nuevas[0].cantidadAps, 4);
+      assert.equal((await incidentes())[0].estado, "abierto");
+      assert.equal((await incidentes())[0].repeticiones, 1, "un AP nuevo no es una repetición");
+    });
+
+    it("suma_no_pisa_un_cierre", async () => {
+      await db().collection("incidentes").insertOne({ _id: "torre|T1|1", estado: "cerrado", eventoIds: [] });
+      await E.sumarAIncidente("torre|T1|1", ["x|1"]);
+      assert.equal((await incidentes())[0].estado, "cerrado");
+    });
+
+    it("sin_estado_guardado_un_prolongado_de_la_base_no_retiene_su_incidente", async () => {
+      await db().collection("eventos").insertOne({ _id: `A1|${T0}`, mac: "A1", torre: "T1", clase: "ap_sin_contacto", estado: "abierto", inicioTs: T0, sinContactoProlongado: true, repeticiones: 1, episodios: [] });
+      await db().collection("incidentes").insertOne({ _id: "torre|T1|1", alcance: "torre", clave: "T1", estado: "abierto", inicioTs: T0, eventoIds: [`A1|${T0}`], repeticiones: 1 });
+      const ctx = nuevo();
+      await ctx.motor.reconstruir();
+      const todos = vuelta(ctx);
+      await todos(T0 + DIA, { A1: false });
+      await todos(T0 + DIA + 16 * MIN, { A1: false });
+      assert.equal((await incidentes())[0].estado, "cerrado");
     });
   });
 });

@@ -270,4 +270,34 @@ describe("incidentes de red", () => {
     assert.equal(c[0].tipo, "cierra");
     assert.equal(s.estado.red, null);
   });
+
+describe("C1: sin contacto prolongado no retiene el incidente", () => {
+  const prolongado = (i, torre, ts, activo = true) => ({ mac: `AP${i}`, torre, eventoId: `E${i}`, cambio: { tipo: "prolongado", activo, inicioTs: ts } });
+  it("un_evento_prolongado_no_mantiene_abierto_su_incidente", () => {
+    const s = sim();
+    s.paso(T0, [abre(1, "T", T0), abre(2, "T", T0), abre(3, "T", T0)]);
+    s.paso(T0 + MIN, [cierra(2, "T", T0 + MIN), cierra(3, "T", T0 + MIN)]);
+    s.paso(T0 + 1440 * MIN, []);
+    assert.equal(s.de("cierra", "torre").length, 0, "sin marca sigue abierto");
+    s.paso(T0 + 1441 * MIN, [prolongado(1, "T", T0)]);
+    s.paso(T0 + 1457 * MIN, []);
+    assert.equal(s.de("cierra", "torre").length, 1);
+    assert.equal(s.estado.torres.T, undefined);
+  });
+  it("si_el_ap_vuelve_deja_de_ser_prolongado_y_cuenta_otra_vez", () => {
+    const s = sim();
+    s.paso(T0, [abre(1, "T", T0), abre(2, "T", T0), abre(3, "T", T0)]);
+    s.paso(T0 + MIN, [cierra(2, "T", T0 + MIN), cierra(3, "T", T0 + MIN), prolongado(1, "T", T0)]);
+    s.paso(T0 + 2 * MIN, [prolongado(1, "T", T0, false)]);
+    s.paso(T0 + 30 * MIN, []);
+    assert.equal(s.de("cierra", "torre").length, 0);
+  });
+  it("cerrar_un_evento_prolongado_lo_saca_de_la_lista", () => {
+    const s = sim();
+    s.paso(T0, [abre(1, "T", T0), prolongado(1, "T", T0)]);
+    assert.deepEqual(s.estado.prolongados, ["E1"]);
+    s.paso(T0 + MIN, [cierra(1, "T", T0 + MIN)]);
+    assert.deepEqual(s.estado.prolongados, []);
+  });
+});
 });

@@ -233,7 +233,10 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
 
   // La racha sale de las muestras y no del inicio del evento: una reapertura conserva el inicio original.
   // Sobrevive a los huecos de recolección porque solo la toca una muestra con enLinea conocido.
+  // Devuelve los cambios para el agrupador: un evento prolongado deja de retener su incidente.
   async function revisarProlongados(aps, ts) {
+    const paraAgrupar = [];
+    const anotar = (mac, torre, id, inicioTs, activo) => paraAgrupar.push({ mac, torre: torre ?? null, eventoId: id, cambio: { tipo: "prolongado", activo, inicioTs } });
     for (const ap of aps) {
       if (ap.enLinea === false && rachas[ap.mac] == null) rachas[ap.mac] = ts;
       if (ap.enLinea !== true || rachas[ap.mac] == null) continue;
@@ -243,6 +246,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
           const id = idEvento(ap.mac, ev.inicioTs);
           await repos.desmarcarProlongado(id);
           prolongados.delete(id);
+          anotar(ap.mac, ap.torre, id, ev.inicioTs, false);
         }
         delete rachas[ap.mac];
       } catch (err) {
@@ -257,10 +261,12 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
       try {
         await repos.marcarProlongado(id);
         prolongados.add(id);
+        anotar(mac, aps.find((a) => a.mac === mac)?.torre, id, ev.inicioTs, true);
       } catch (err) {
         logger.error({ err, id }, "Motor: no se pudo marcar sin contacto prolongado");
       }
     }
+    return paraAgrupar;
   }
 
   function deltaGrilla(aps) {
@@ -301,6 +307,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
     const { efectos, paraAgrupar } = await correrDetectores(aps, ts);
     efectos.unshift(...cerrados.efectos);
     paraAgrupar.unshift(...olvidados, ...cerrados.paraAgrupar);
+    paraAgrupar.push(...(await revisarProlongados(evaluables, ts)));
 
     const previo = agrupador;
     const { estado: nuevo, cambios } = agrupar(previo, paraAgrupar, ts, conocidos || aps.length, umbrales, dudaTs != null ? { rotulo: ROTULO_DUDA } : {});
@@ -308,7 +315,6 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
     const alarmasIncidente = await incidentes.aplicar(cambios, ts, previo, nuevo);
     const alarmas = [...alarmasIncidente, ...(await alarmasDeEfectos(efectos, previo, nuevo))];
 
-    await revisarProlongados(evaluables, ts);
     const confirmo = await eventos.revisarConfirmaciones(evaluables, ts);
     await guardarEstado(ts, paraAgrupar.length > 0 || cambios.length > 0 || confirmo);
 
@@ -339,6 +345,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
   function arrancarSinEstado({ abiertos, incidentesAbiertos }) {
     for (const ev of abiertos) {
       agrupador.abiertos.push(ev._id);
+      if (ev.sinContactoProlongado === true) agrupador.prolongados.push(ev._id);
       if (detectores[ev.mac]) continue; // el más reciente de ese AP
       detectores[ev.mac] = {
         ...estadoInicial(),

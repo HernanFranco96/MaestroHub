@@ -260,8 +260,10 @@ export async function crearIncidente({ _id, ...doc }) {
   return r.upsertedCount === 1;
 }
 
+// Un evento nuevo devuelve a abierto un incidente reconocido: lo que se reconoció no incluía esta caída.
 export async function sumarAIncidente(id, eventoIds) {
   await Incidente.collection.updateOne({ _id: id }, { $addToSet: { eventoIds: { $each: eventoIds } } });
+  await Incidente.collection.updateOne({ _id: id, estado: "reconocido" }, { $set: { estado: "abierto" } });
 }
 
 export async function cerrarIncidente(id, { cierre, finTs }) {

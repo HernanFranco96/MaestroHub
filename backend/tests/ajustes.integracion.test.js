@@ -293,4 +293,70 @@ describe("ajustes", { skip: motivoSalto }, () => {
       await new Promise((r) => s.close(r));
     }
   });
+
+  it("bajar_ventana_hace_efecto_en_la_ronda_siguiente", async () => {
+    let ts = T0;
+    for (let i = 0; i < 7; i++, ts += S) await ronda(ts, [apM(MAC, 10)]);
+    for (let i = 0; i < 3; i++, ts += S) await ronda(ts, [apM(MAC, 40)]);
+    assert.equal((await put({ umbrales: { ventana: 3, minMuestras: 3 } })).status, 200);
+    await ronda(ts, [apM(MAC, 40)]);
+    ts += S;
+    await ronda(ts, [apM(MAC, 20)]); // 50 % respecto de 40: con el buffer sin recortar la referencia sería 10
+    assert.equal((await eventos()).length, 1);
+  });
+
+  it("excluidos_compara_sin_distinguir_mayusculas", async () => {
+    await put({ excluidos: [MAC] });
+    const minus = MAC.toLowerCase();
+    let ts = T0;
+    for (let i = 0; i < 6; i++, ts += S) await ronda(ts, [apM(minus, 20)]);
+    await ronda(ts, [apM(minus, 5)]);
+    assert.equal((await eventos()).length, 0);
+    // y un evento abierto de una MAC guardada en minúsculas también se cierra al excluirla
+    await put({ excluidos: [] });
+    ts += S;
+    for (let i = 0; i < 6; i++, ts += S) await ronda(ts, [apM(minus, 20)]);
+    await ronda(ts, [apM(minus, 5)]);
+    assert.equal((await eventos())[0].estado, "abierto");
+    await put({ excluidos: [MAC] });
+    ts += S;
+    await ronda(ts, [apM(minus, 5)]);
+    assert.equal((await eventos())[0].cierre, "excluido");
+  });
+
+  it("modelo_null_con_porModelo_definido_usa_los_umbrales_generales", async () => {
+    await put({ porModelo: { F300: { caidaPct: 90 }, constructor: { caidaPct: 90 } } });
+    let ts = T0;
+    for (let i = 0; i < 6; i++, ts += S) await ronda(ts, [apM(MAC, 20, { modelo: null }), apM(MAC2, 20, { modelo: "constructor" }), apM("AA:00:00:00:00:03", 20)]);
+    await ronda(ts, [apM(MAC, 10, { modelo: null }), apM(MAC2, 10, { modelo: "constructor" }), apM("AA:00:00:00:00:03", 10)]);
+    assert.deepEqual((await eventos()).map((e) => e.mac).sort(), [MAC, "AA:00:00:00:00:03"], "null y sin modelo usan el 30 %; el otro modelo exige 90 %");
+  });
+
+  it("excluido_dentro_de_un_incidente_abierto_cierra_su_evento_y_el_incidente_sigue", async () => {
+    const macs = [MAC, MAC2, "AA:00:00:00:00:03"];
+    let ts = T0;
+    for (let i = 0; i < 6; i++, ts += S) await ronda(ts, macs.map((m) => apM(m, 20)));
+    await ronda(ts, macs.map((m) => apM(m, 5)));
+    assert.equal(await db().collection("incidentes").countDocuments({ estado: "abierto" }), 1);
+    await put({ excluidos: [MAC] });
+    ts += S;
+    await ronda(ts, macs.map((m) => apM(m, 5)));
+    const evs = await eventos();
+    const e1 = evs.find((e) => e.mac === MAC);
+    assert.equal(e1.cierre, "excluido");
+    assert.ok(evs.filter((e) => e.mac !== MAC).every((e) => e.estado === "abierto"));
+    assert.equal(await db().collection("incidentes").countDocuments({ estado: "abierto" }), 1, "el incidente sigue con los otros dos");
+  });
+
+  it("bajar_muestrasSinContacto_a_mitad_de_una_racha_hace_efecto", async () => {
+    let ts = await estable(MAC, T0);
+    await put({ umbrales: { muestrasSinContacto: 5 } });
+    for (let i = 0; i < 2; i++, ts += S) await ronda(ts, [apM(MAC, 0, { enLinea: false })]);
+    assert.equal((await eventos()).length, 0);
+    await put({ umbrales: { muestrasSinContacto: 2 } });
+    await ronda(ts, [apM(MAC, 0, { enLinea: false })]);
+    const evs = await eventos();
+    assert.equal(evs.length, 1);
+    assert.equal(evs[0].clase, "ap_sin_contacto");
+  });
 });

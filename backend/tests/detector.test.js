@@ -352,3 +352,25 @@ describe("detector por AP", () => {
     assert.deepEqual(evaluar(restaurado, m, U), evaluar(s.estado, m, U));
   });
 });
+
+describe("ventanas ajustables en caliente", () => {
+  it("bajar_ventana_recorta_el_buffer_y_la_mediana_usa_solo_esas_muestras", () => {
+    const s = sim().rep(10, 7).rep(40, 3);
+    assert.equal(s.estado.ventana.length, 10);
+    const u3 = { ...U, ventana: 3, minMuestras: 3 };
+    const m = (ts, c) => ({ ts, clientes: c, offline: 0, nosta: c, enLinea: true, lstUpd: ts, hueco: false });
+    let r = evaluar(s.estado, m(s.ts, 40), u3);
+    assert.equal(r.estado.ventana.length, 3, "recortado hasta el tamaño nuevo");
+    assert.deepEqual(r.estado.ventana.map((x) => x.c), [40, 40, 40]);
+    r = evaluar(r.estado, m(s.ts + PASO, 20), u3);
+    assert.equal(r.cambios.length, 1, "la referencia es 40 (solo esas 3), no 10");
+    assert.equal(r.cambios[0].referencia, 40);
+  });
+
+  it("bajar_ventanaGradual_recorta_el_buffer_gradual", () => {
+    const s = sim().rep(30, 20);
+    assert.equal(s.estado.gradual.length, 20);
+    const r = evaluar(s.estado, { ts: s.ts, clientes: 30, offline: 0, nosta: 30, enLinea: true, lstUpd: s.ts, hueco: false }, { ...U, ventanaGradual: 5 });
+    assert.equal(r.estado.gradual.length, 5);
+  });
+});

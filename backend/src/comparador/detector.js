@@ -122,9 +122,9 @@ export function evaluar(estadoPrevio, muestra, umbrales = umbralesIniciales) {
 
   const nuevo = { ts, c };
   e.ventana.push(nuevo);
-  if (e.ventana.length > u.ventana) e.ventana.shift();
+  while (e.ventana.length > u.ventana) e.ventana.shift(); // también si se achicó el umbral en caliente
   e.gradual.push(nuevo);
-  if (e.gradual.length > u.ventanaGradual) e.gradual.shift();
+  while (e.gradual.length > u.ventanaGradual) e.gradual.shift();
 
   const refGradual = esGradual(e.gradual, u);
   if (refGradual != null) abrir("gradual", e.gradual[0].ts, e.cerrado?.referencia ?? refGradual, ts);

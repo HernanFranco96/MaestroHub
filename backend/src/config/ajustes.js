@@ -41,7 +41,7 @@ function cruces(u) {
   if (Number.isInteger(u.recuperaPct) && Number.isInteger(u.caidaPct) && u.recuperaPct <= 100 - u.caidaPct) {
     e.push({
       campo: "umbrales.recuperaPct",
-      mensaje: `Debe ser mayor que ${100 - u.caidaPct}: con una caída de ${u.caidaPct} % queda el ${100 - u.caidaPct} % y un evento no podría cerrarse.`,
+      mensaje: `Debe ser mayor que ${100 - u.caidaPct}: con una caída de ${u.caidaPct} % queda el ${100 - u.caidaPct} % y el evento se cerraría enseguida, sin haberse recuperado.`,
       juntos: ["recuperaPct", "caidaPct"],
     });
   }

@@ -33,6 +33,8 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
   // si la lectura falla o devuelve algo inservible se sigue con la última buena.
   let cfg = { umbrales, porModelo: {}, excluidos: [] };
   let excluidos = new Set();
+  // Las MAC guardadas van en mayúsculas; las del colector llegan como las informa cnMaestro.
+  const esExcluido = (mac) => typeof mac === "string" && excluidos.has(mac.toUpperCase());
   const eventos = crearCambiosEvento({ repos, anillo, logger });
   const incidentes = crearCambiosIncidente({ repos, logger });
 
@@ -159,7 +161,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
     const efectos = [];
     const paraAgrupar = [];
     for (const ap of aps) {
-      if (excluidos.has(ap.mac)) continue;
+      if (esExcluido(ap.mac)) continue;
       try {
         const { estado, cambios } = evaluar(detectores[ap.mac] ?? estadoInicial(), {
           ts, clientes: ap.clientesOnline, offline: ap.clientesOffline, nosta: ap.nosta, enLinea: ap.enLinea, lstUpd: ap.lstUpd, hueco: false,
@@ -183,9 +185,8 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
   async function cerrarExcluidos(aps, ts) {
     const efectos = [];
     const paraAgrupar = [];
-    for (const mac of excluidos) {
-      const st = detectores[mac];
-      if (!st) continue;
+    for (const [mac, st] of Object.entries(detectores)) {
+      if (!esExcluido(mac)) continue;
       const ap = aps.find((a) => a.mac === mac) ?? { mac };
       try {
         if (st.evento) {
@@ -265,7 +266,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
   function deltaGrilla(aps) {
     const delta = [];
     for (const a of aps) {
-      const estado = excluidos.has(a.mac) ? "excluido"
+      const estado = esExcluido(a.mac) ? "excluido"
         : a.enLinea === false ? "sin_contacto"
         : detectores[a.mac]?.evento ? "evento"
         : a.enLinea == null || a.clientesOnline == null ? "sin_datos" : "normal";
@@ -282,7 +283,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
     const aps = ronda.aps ?? [];
     await cargarConfig();
     const { umbrales } = cfg;
-    const evaluables = aps.filter((a) => !excluidos.has(a.mac));
+    const evaluables = aps.filter((a) => !esExcluido(a.mac));
     const conocidos = await apsConocidos();
     const sinContactoNuevos = evaluables.filter((a) => a.enLinea === false && estabaEnLinea(detectores[a.mac])).length;
     const salud = clasificarRonda({

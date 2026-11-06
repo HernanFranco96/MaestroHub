@@ -21,7 +21,7 @@ export const GRUPOS = [
   num("ventanaGradual", "Muestras para caídas graduales", "muestras", "Cuántas muestras se miran para detectar una caída lenta, sin un salto brusco. Más muestras detectan caídas más lentas.", 10, 40),
   ]},
   { titulo: "Cierre y recaída", campos: [
-  pct("recuperaPct", "Recuperación para cerrar", "Un evento se cierra cuando el AP vuelve a este porcentaje de su valor normal. Debe ser mayor que lo que queda tras una caída (100 menos la caída mínima)."),
+  pct("recuperaPct", "Recuperación para cerrar", "Un evento se cierra cuando el AP vuelve a este porcentaje de su valor normal. Debe ser mayor que lo que queda tras una caída (100 menos la caída mínima); si no, el evento se cerraría enseguida sin haberse recuperado."),
   num("recuperaMuestras", "Muestras seguidas para cerrar", "muestras", "Cuántas muestras seguidas deben estar recuperadas para cerrar el evento. Más muestras cierran más tarde pero con más seguridad.", 1, 20),
   tiempo("sinRecuperacionMs", "Cierre si no se recupera", "Si el AP está en línea pero no recupera sus clientes en este tiempo, el evento se cierra como sin recuperación.", 10, 1440),
   tiempo("recaidaMs", "Ventana de recaída", "Si el AP vuelve a caer dentro de este tiempo tras cerrarse, se reabre el mismo evento en lugar de crear uno nuevo.", 1, 360),
@@ -67,7 +67,7 @@ function leerUmbrales(campos, errores) {
   }
   const { caidaPct, recuperaPct, ventana, minMuestras } = u;
   if (!errores["umbrales.recuperaPct"] && !errores["umbrales.caidaPct"] && recuperaPct <= 100 - caidaPct) {
-    errores["umbrales.recuperaPct"] = `Debe ser mayor que ${100 - caidaPct}: con una caída de ${caidaPct} % queda el ${100 - caidaPct} % y el evento no podría cerrarse.`;
+    errores["umbrales.recuperaPct"] = `Debe ser mayor que ${100 - caidaPct}: con una caída de ${caidaPct} % queda el ${100 - caidaPct} % y el evento se cerraría enseguida, sin haberse recuperado.`;
   }
   if (!errores["umbrales.minMuestras"] && !errores["umbrales.ventana"] && minMuestras > ventana) {
     errores["umbrales.minMuestras"] = `No puede superar las muestras para el valor normal (${ventana}).`;

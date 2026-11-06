@@ -454,3 +454,55 @@ describe("C3: inicio al primer contacto o tras un hueco", () => {
     assert.equal(abre.inicioIncierto, undefined);
   });
 });
+
+describe("I3 y M4: lo que lleva el cierre", () => {
+  const falsa = (ts) => ({ ts, clientes: 0, enLinea: false, hueco: false });
+  const viva = (ts, c, dnTime) => ({ ts, clientes: c, enLinea: true, hueco: false, ...(dnTime ? { dnTime } : {}) });
+  const correr = (muestras) => {
+    let estado = estadoInicial();
+    const cambios = [];
+    for (const m of muestras) { const r = evaluar(estado, m, U); estado = r.estado; cambios.push(...r.cambios); }
+    return cambios;
+  };
+  it("cierra_lleva_la_primera_muestra_en_linea_de_la_vuelta_y_los_clientes", () => {
+    const t = T0 + 2 * PASO;
+    const c = correr([falsa(T0), falsa(T0 + PASO), viva(t, 3, t - 19000), viva(t + PASO, 3), viva(t + 2 * PASO, 3), viva(t + 3 * PASO, 4)]).at(-1);
+    assert.equal(c.tipo, "cierra");
+    assert.equal(c.enLineaDesde, t);
+    assert.equal(c.vueltaTs, t - 19000, "cnMaestro marca la vuelta entre la última falsa y la primera en línea");
+    assert.equal(c.clientesAlCierre, 4);
+  });
+  it("una_falsa_en_medio_reinicia_la_vuelta", () => {
+    const t = T0 + 2 * PASO;
+    const c = correr([falsa(T0), falsa(T0 + PASO), viva(t, 3), falsa(t + PASO), viva(t + 2 * PASO, 3), viva(t + 3 * PASO, 3), viva(t + 4 * PASO, 3), viva(t + 5 * PASO, 3)]).at(-1);
+    assert.equal(c.enLineaDesde, t + 2 * PASO);
+    assert.equal(c.vueltaTs, t + 2 * PASO);
+  });
+  it("un_dnTime_viejo_o_futuro_no_es_la_vuelta", () => {
+    const t = T0 + 2 * PASO;
+    for (const dn of [T0 - 3600000, t + 5000]) {
+      const c = correr([falsa(T0), falsa(T0 + PASO), viva(t, 3, dn), viva(t + PASO, 3), viva(t + 2 * PASO, 3), viva(t + 3 * PASO, 3)]).at(-1);
+      assert.equal(c.vueltaTs, t, String(dn));
+    }
+  });
+});
+
+describe("I7: cerrado por el operador", () => {
+  const falsa = (ts) => ({ ts, clientes: 0, enLinea: false, hueco: false });
+  const viva = (ts, c = 20) => ({ ts, clientes: c, enLinea: true, hueco: false });
+  it("no_abre_nada_hasta_verlo_en_linea", () => {
+    let e = { ...estadoInicial(), cerradoOperador: true, ultimoTs: T0 };
+    for (let i = 1; i < 6; i++) {
+      const r = evaluar(e, falsa(T0 + i * PASO), U);
+      assert.deepEqual(r.cambios, []);
+      e = r.estado;
+    }
+    assert.equal(e.falsas, 5);
+    e = evaluar(e, viva(T0 + 6 * PASO), U).estado;
+    assert.equal(e.cerradoOperador, false);
+    e = evaluar(e, falsa(T0 + 7 * PASO), U).estado;
+    const r = evaluar(e, falsa(T0 + 8 * PASO), U);
+    assert.equal(r.cambios[0].tipo, "abre");
+    assert.equal(r.cambios[0].inicioIncierto, undefined, "se lo vio en línea justo antes");
+  });
+});

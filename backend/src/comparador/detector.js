@@ -11,7 +11,8 @@ export function estadoInicial() {
     primeraFalsaTs: null, // ts de la primera falsa de la racha
     ultimoTs: null,       // ts de la última muestra procesada (para detectar huecos largos)
     ultimoEnLineaTs: null, // ts de la última muestra válida en línea: sin ella no se sabe cuándo empezó una caída
-    evento: null,         // { clase, inicioTs, referencia, recup, enLineaDesde }
+    evento: null,         // { clase, inicioTs, referencia, recup, enLineaDesde, vueltaTs }
+    cerradoOperador: false, // el operador cerró su evento y sigue sin contacto: no se abre otro hasta verlo en línea
     cerrado: null,        // último cierre "recuperado", para reabrir: { clase, inicioTs, referencia, finTs }
   };
 }
@@ -59,6 +60,7 @@ export function evaluar(estadoPrevio, muestra, umbrales = umbralesIniciales) {
     return { estado: e, cambios };
   }
   const { ts, clientes: c } = muestra;
+  const previoTs = e.ultimoTs;
 
   // Hueco largo: se pierde la historia; un evento abierto sigue abierto con su referencia fija.
   if (e.ultimoTs != null && ts - e.ultimoTs > u.huecoReiniciaMs) {
@@ -66,7 +68,7 @@ export function evaluar(estadoPrevio, muestra, umbrales = umbralesIniciales) {
     e.gradual = [];
     e.falsas = 0;
     e.primeraFalsaTs = null;
-    if (e.evento) { e.evento.recup = 0; e.evento.enLineaDesde = null; }
+    if (e.evento) { e.evento.recup = 0; e.evento.enLineaDesde = null; e.evento.vueltaTs = null; }
   }
   e.ultimoTs = ts;
 
@@ -74,7 +76,10 @@ export function evaluar(estadoPrevio, muestra, umbrales = umbralesIniciales) {
 
   const cerrar = (cierre) => {
     const ev = e.evento;
-    cambios.push({ tipo: "cierra", clase: ev.clase, inicioTs: ev.inicioTs, finTs: ts, referencia: ev.referencia, cierre });
+    cambios.push({
+      tipo: "cierra", clase: ev.clase, inicioTs: ev.inicioTs, finTs: ts, referencia: ev.referencia, cierre,
+      enLineaDesde: ev.enLineaDesde, vueltaTs: ev.vueltaTs ?? ev.enLineaDesde, clientesAlCierre: c,
+    });
     e.cerrado = cierre === "recuperado" ? { clase: ev.clase, inicioTs: ev.inicioTs, referencia: ev.referencia, finTs: ts } : null;
     e.evento = null;
     e.ventana = [];
@@ -98,9 +103,11 @@ export function evaluar(estadoPrevio, muestra, umbrales = umbralesIniciales) {
   if (muestra.enLinea === false) {
     if (e.falsas === 0) e.primeraFalsaTs = ts;
     e.falsas += 1;
+    if (e.cerradoOperador) return { estado: e, cambios };
     if (e.evento) {
       e.evento.recup = 0;
       e.evento.enLineaDesde = null;
+      e.evento.vueltaTs = null;
       if (e.evento.clase !== "ap_sin_contacto" && e.falsas >= u.muestrasSinContacto) {
         e.evento.clase = "ap_sin_contacto";
         cambios.push({ tipo: "reclasifica", clase: "ap_sin_contacto", inicioTs: e.evento.inicioTs, referencia: e.evento.referencia });
@@ -116,10 +123,16 @@ export function evaluar(estadoPrevio, muestra, umbrales = umbralesIniciales) {
   e.falsas = 0;
   e.primeraFalsaTs = null;
   e.ultimoEnLineaTs = ts;
+  e.cerradoOperador = false;
 
   if (e.evento) {
     const ev = e.evento;
-    if (ev.enLineaDesde == null) ev.enLineaDesde = ts;
+    if (ev.enLineaDesde == null) {
+      ev.enLineaDesde = ts;
+      // cnMaestro marca la vuelta en sys.dnTime; si cae entre la muestra anterior y esta, es el instante real.
+      const dn = dnTimeMs(muestra.dnTime);
+      ev.vueltaTs = dn !== null && dn <= ts && (previoTs == null || dn > previoTs) ? dn : ts;
+    }
     const sube = ev.referencia == null || c >= (ev.referencia * u.recuperaPct) / 100;
     ev.recup = sube ? ev.recup + 1 : 0;
     if (ev.recup >= u.recuperaMuestras) cerrar("recuperado");

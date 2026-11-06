@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CheckCheck, Download, Loader2, RefreshCw, XCircle } from "lucide-react";
-import { accionar, puedeActuar } from "../utils/evento.js";
+import { TEXTO_CONFIRMA_CIERRE, accionar, puedeActuar, puedeReconocer } from "../utils/evento.js";
 
 const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-fondo disabled:opacity-60 sm:min-h-9";
 
@@ -31,7 +31,7 @@ export default function AccionesEvento({ base, estado, puedeCerrar, csv, alHecho
   return (
     <div className="mt-3">
       <div className="flex flex-wrap items-center gap-2">
-        {estado !== "cerrado" && (
+        {puedeReconocer(estado) && (
           <button type="button" className={BOTON} disabled={ocupado} onClick={() => ejecutar("reconocer")}>
             {trabajando === "reconocer" ? <Loader2 aria-hidden="true" size={16} className="animate-spin" /> : <CheckCheck aria-hidden="true" size={16} />}
             Reconocer
@@ -48,7 +48,7 @@ export default function AccionesEvento({ base, estado, puedeCerrar, csv, alHecho
       </div>
       {confirmando && (
         <div role="group" aria-label="Confirmar cierre" className="mt-3 rounded border border-atencion bg-tarjeta p-3">
-          <p className="text-sm">Si el AP sigue sin contacto, se abrirá un evento nuevo en un minuto.</p>
+          <p className="text-sm">{TEXTO_CONFIRMA_CIERRE}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" className={BOTON} disabled={ocupado} onClick={() => ejecutar("cerrar")}>
               {trabajando === "cerrar" && <Loader2 aria-hidden="true" size={16} className="animate-spin" />}Confirmar cierre

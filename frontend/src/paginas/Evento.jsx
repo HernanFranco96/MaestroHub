@@ -34,6 +34,7 @@ export default function Evento() {
         <div className="rounded border border-borde bg-tarjeta px-3 py-2"><dt className="text-sm text-secundario">Empezó</dt><dd className="numero">{textoInicio(e.inicioTs, e.inicioIncierto === true)}</dd></div>
         <div className="rounded border border-borde bg-tarjeta px-3 py-2"><dt className="text-sm text-secundario">Terminó</dt><dd className="numero">{e.finTs ? fechaLocal(e.finTs) : "sigue abierto"}</dd></div>
         <div className="rounded border border-borde bg-tarjeta px-3 py-2"><dt className="text-sm text-secundario">Referencia de clientes</dt><dd className="numero">{e.referencia ?? "sin dato"}</dd></div>
+        {typeof e.clientesAlCierre === "number" && <div className="rounded border border-borde bg-tarjeta px-3 py-2"><dt className="text-sm text-secundario">Clientes en línea al cerrar</dt><dd className="numero">{e.clientesAlCierre}</dd></div>}
         <div className="rounded border border-borde bg-tarjeta px-3 py-2"><dt className="text-sm text-secundario">Clientes afectados</dt><dd className="numero">{resumenClientes(episodio?.evidencia)}</dd></div>
       </dl>
       <AccionesEvento base={`/api/eventos/${encodeURIComponent(e.id)}`} estado={e.estado} puedeCerrar csv={urlCsv({ mac: e.mac })} alHecho={api.reintentar} />
@@ -45,7 +46,7 @@ export default function Evento() {
         { etiqueta: "Eventos de este AP en 30 días (incluye este)", valor: textoRepeticiones(e.repeticionesPrevias?.ap30d), enlace: "Ver AP", to: `/ap/${encodeURIComponent(e.mac)}` },
         ...(e.torre ? [{ etiqueta: `Eventos de la torre ${e.torre} en 30 días`, valor: textoRepeticiones(e.repeticionesPrevias?.torre30d), enlace: "Ver en Reportes", to: `/reportes?torre=${encodeURIComponent(e.torre)}` }] : []),
       ]} />
-      <TablaEvidencia evidencia={episodio?.evidencia ?? null} />
+      <TablaEvidencia evidencia={episodio?.evidencia ?? null} abierto={episodio?.finTs == null} />
     </div>
   );
 }

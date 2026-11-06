@@ -10,8 +10,8 @@ const ICONO_ESTADO = {
 
 const COLUMNAS = ["Valor", "Antes", "Inicio", "Después", "Normal", "Antigüedad", "Estado"];
 
-function ListaSm({ evidencia }) {
-  const { filas, colapsada, parcial } = filasSm(evidencia);
+function ListaSm({ evidencia, abierto }) {
+  const { filas, colapsada, parcial } = filasSm(evidencia, abierto);
   const tabla = (
     <table className="w-full text-left text-sm">
       <thead className="text-secundario"><tr><th className="px-3 py-1">MAC</th><th className="px-3 py-1">Motivo</th><th className="px-3 py-1">Volvió a los</th></tr></thead>
@@ -41,7 +41,7 @@ function ListaSm({ evidencia }) {
 }
 
 // Tabla comparativa del evento. Todo valor lleva su antigüedad respecto del inicio; un dato viejo se dice como tal.
-export default function TablaEvidencia({ evidencia }) {
+export default function TablaEvidencia({ evidencia, abierto = false }) {
   if (!evidencia) {
     return <p className="mt-2 rounded border border-borde bg-tarjeta p-3 text-sm text-secundario">detalle no conservado</p>;
   }
@@ -87,7 +87,7 @@ export default function TablaEvidencia({ evidencia }) {
           </ul>
         )}
       </section>
-      <ListaSm evidencia={evidencia} />
+      <ListaSm evidencia={evidencia} abierto={abierto} />
     </>
   );
 }

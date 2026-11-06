@@ -16,6 +16,7 @@ const esquema = new mongoose.Schema(
     inicioIncierto: Boolean, // no se vio empezar (primer contacto o hueco largo): la pantalla dice "antes de HH:MM"
     finTs: Number,
     referencia: Number,
+    clientesAlCierre: Number, // sin referencia el evento cierra con los clientes que haya: se guardan y se muestran
     confirmada: Boolean,
     motivosConfirmacion: [String],
     repeticiones: Number,

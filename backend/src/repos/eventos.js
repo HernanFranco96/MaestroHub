@@ -88,7 +88,7 @@ export async function leerResumenEvento(id) {
 export async function leerEventoParaCierre(id) {
   return Evento.collection.findOne(
     { _id: id },
-    { projection: { confirmada: 1, "episodios.inicioTs": 1, "episodios.finTs": 1, "episodios.evidencia.clientes.mac": 1 }, maxTimeMS: MAX_TIME_MS },
+    { projection: { confirmada: 1, "episodios.inicioTs": 1, "episodios.finTs": 1, "episodios.inicioIncierto": 1, "episodios.evidencia.clientes.mac": 1 }, maxTimeMS: MAX_TIME_MS },
   );
 }
 
@@ -163,7 +163,7 @@ export async function reabrirEvento(id, { clase, referencia, episodio }) {
           },
         },
       },
-      { $unset: ["cierre", "finTs"] },
+      { $unset: ["cierre", "finTs", "clientesAlCierre"] },
     ],
   );
   return r.modifiedCount === 1;
@@ -181,10 +181,10 @@ export async function reclasificarEvento(id, clase, ts) {
 // Cierra el episodio abierto. Sin efecto si ya está cerrado, si este cierre ya se aplicó o si hay un
 // episodio posterior. true si cerró.
 // `vueltas`: [{ mac, volvioS }] de los clientes del episodio; se escribe por ruta, sin traer sus muestras.
-export async function cerrarEvento(id, { cierre, finTs, vueltas }) {
+export async function cerrarEvento(id, { cierre, finTs, vueltas, clientesAlCierre }) {
   // Un finTs que no es número haría coincidir el filtro con cualquier episodio sin fin y bloquearía el cierre.
   if (!Number.isFinite(finTs)) return false;
-  const set = { estado: "cerrado", cierre, finTs, "episodios.$[ep].finTs": finTs };
+  const set = { estado: "cerrado", cierre, finTs, "episodios.$[ep].finTs": finTs, ...(Number.isFinite(clientesAlCierre) ? { clientesAlCierre } : {}) };
   const arrayFilters = [{ "ep.finTs": null }];
   (vueltas ?? []).forEach(({ mac, volvioS }, i) => {
     set[`episodios.$[ep].evidencia.clientes.$[c${i}].volvioS`] = volvioS;
@@ -196,6 +196,28 @@ export async function cerrarEvento(id, { cierre, finTs, vueltas }) {
     { arrayFilters },
   );
   return r.modifiedCount === 1;
+}
+
+// Suma a la lista del episodio los SM que faltaban. En una escritura aparte de las vueltas: Mongo no deja tocar el arreglo
+// y sus elementos a la vez.
+export async function agregarClientes(id, inicioEpisodio, nuevos, parcial) {
+  await Evento.collection.updateOne(
+    { _id: id },
+    { $push: { "episodios.$[ep].evidencia.clientes": { $each: nuevos ?? [] } }, $set: { "episodios.$[ep].evidencia.parcial": parcial === true } },
+    { arrayFilters: [{ "ep.inicioTs": inicioEpisodio, "ep.evidencia": { $exists: true } }] },
+  );
+}
+
+// Vueltas del cierre del operador, que ya cerró el episodio.
+export async function guardarVueltas(id, inicioEpisodio, vueltas) {
+  if (!vueltas?.length) return;
+  const set = {};
+  const arrayFilters = [{ "ep.inicioTs": inicioEpisodio, "ep.evidencia": { $exists: true } }];
+  vueltas.forEach(({ mac, volvioS }, i) => {
+    set[`episodios.$[ep].evidencia.clientes.$[c${i}].volvioS`] = volvioS;
+    arrayFilters.push({ [`c${i}.mac`]: mac });
+  });
+  await Evento.collection.updateOne({ _id: id }, { $set: set }, { arrayFilters });
 }
 
 // `resultados` sigue el orden de evidencia.valores. Solo toca esas rutas: no pisa una confirmación

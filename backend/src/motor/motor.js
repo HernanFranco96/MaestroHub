@@ -148,7 +148,12 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
         mac, torre: aps.find((a) => a.mac === mac)?.torre ?? null, eventoId,
         cambio: { tipo: "cierra", clase: st.evento.clase, inicioTs: st.evento.inicioTs, finTs: ts, referencia: st.evento.referencia, cierre: "operador" },
       });
-      detectores[mac] = { ...estadoInicial(), ultimoTs: st.ultimoTs };
+      // Sigue contando las falsas (no es una caída nueva) y no abre otro evento hasta verlo en línea. Va en el estado guardado.
+      detectores[mac] = {
+        ...estadoInicial(), ultimoTs: st.ultimoTs, ultimoEnLineaTs: st.ultimoEnLineaTs ?? null,
+        falsas: st.falsas, primeraFalsaTs: st.primeraFalsaTs, cerradoOperador: true,
+      };
+      delete rachas[mac];
       prolongados.delete(eventoId);
     }
     aOlvidar.clear();
@@ -238,7 +243,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
     const paraAgrupar = [];
     const anotar = (mac, torre, id, inicioTs, activo) => paraAgrupar.push({ mac, torre: torre ?? null, eventoId: id, cambio: { tipo: "prolongado", activo, inicioTs } });
     for (const ap of aps) {
-      if (ap.enLinea === false && rachas[ap.mac] == null) rachas[ap.mac] = ts;
+      if (ap.enLinea === false && rachas[ap.mac] == null && detectores[ap.mac]?.cerradoOperador !== true) rachas[ap.mac] = ts;
       if (ap.enLinea !== true || rachas[ap.mac] == null) continue;
       try {
         const ev = detectores[ap.mac]?.evento;

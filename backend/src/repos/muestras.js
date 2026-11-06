@@ -137,6 +137,14 @@ export async function leerUltimasMetricas(mac, n) {
     .toArray();
 }
 
+// La primera muestra del AP con lstUpd posterior a `desde`, sobre el índice (mac, lstUpd).
+export async function leerPrimeraMetricaDesde(mac, desde) {
+  return MetricaAp.collection.findOne(
+    { mac, lstUpd: { $gt: desde } },
+    { projection: { _id: 0 }, sort: { lstUpd: 1 }, maxTimeMS: MAX_TIME_MS },
+  );
+}
+
 // Cantidad de identidades de AP conocidas (coleccion aps, ~324 documentos).
 export async function contarAps() {
   return Ap.collection.countDocuments({}, { maxTimeMS: MAX_TIME_MS });

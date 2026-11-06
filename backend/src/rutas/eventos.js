@@ -5,6 +5,7 @@ import {
   CLASES, ESTADOS, ID_EVENTO_RE, ID_INCIDENTE_RE, MAC_RE, ErrorHttp, conId, crearManejar, entero, enLista, leerQuery, malPedido, texto, validarParam,
 } from "./comun.js";
 import { filtroEventos, MAX_CSV } from "../repos/lecturas.js";
+import { clientesAlCerrar, clientesAlLeer } from "../motor/clientesEvento.js";
 import loggerPorDefecto from "../config/logger.js";
 
 const LIMITE_MAXIMO = 200;
@@ -52,7 +53,7 @@ function leerFiltros(q) {
   return f;
 }
 
-export function crearRutaEventos({ repos, motor, ahora = () => Date.now(), alCambiar = () => {}, logger = loggerPorDefecto }) {
+export function crearRutaEventos({ repos, motor, anillo, ahora = () => Date.now(), alCambiar = () => {}, logger = loggerPorDefecto }) {
   const router = Router();
   const manejar = crearManejar(logger);
 
@@ -81,8 +82,26 @@ export function crearRutaEventos({ repos, motor, ahora = () => Date.now(), alCam
     const id = validarParam(req.params.id, ID_EVENTO_RE);
     const evento = await repos.leerEvento(id);
     if (!evento) throw new ErrorHttp(404, "evento_no_encontrado");
+    try {
+      await clientesAlLeer({ repos, evento, ahora: ahora() });
+    } catch (err) {
+      logger.warn({ err, ruta: "eventos/:id" }, "Eventos: no se pudo recalcular los clientes; se muestra lo guardado");
+    }
     res.json({ ...conId(evento), repeticionesPrevias: await repeticionesDeEvento(evento) });
   }));
+
+  // Si falla, el evento ya quedó cerrado: esos clientes se ven como "sin dato".
+  async function completarClientes(id, mac, finTs) {
+    try {
+      const episodio = (await repos.leerEventoParaCierre(id))?.episodios?.at(-1);
+      if (!episodio?.evidencia) return;
+      const { nuevos, vueltas, parcial } = await clientesAlCerrar({ repos, anillo, mac, episodio, finTs });
+      await repos.agregarClientes(id, episodio.inicioTs, nuevos, parcial);
+      await repos.guardarVueltas(id, episodio.inicioTs, vueltas);
+    } catch (err) {
+      logger.warn({ err, id }, "Eventos: no se pudo calcular los clientes del cierre");
+    }
+  }
 
   // ¿Se repite? Eventos del AP y de su torre en 30 días. Si el conteo falla, el resto de la respuesta sigue.
   async function repeticionesDeEvento(evento) {
@@ -138,6 +157,7 @@ export function crearRutaEventos({ repos, motor, ahora = () => Date.now(), alCam
     if (evento.estado === "cerrado") throw new ErrorHttp(409, "evento_cerrado");
     const finTs = ahora();
     if (!(await repos.cerrarEventoOperador(id, finTs))) throw new ErrorHttp(409, "evento_cerrado");
+    await completarClientes(id, evento.mac, finTs);
     // El detector suelta el evento en la ronda siguiente; el incidente, si lo hay, sigue con sus otros eventos.
     motor?.olvidarEvento(evento.mac, id);
     alCambiar();

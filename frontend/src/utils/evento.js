@@ -96,10 +96,16 @@ export function episodioConEvidencia(episodios) {
 }
 
 export const LIMITE_SM = 20;
-export function filasSm(evidencia) {
+// "no volvió" solo si el episodio terminó y se calculó (volvioS null); sin calcular, "sin dato".
+function textoVuelta(volvioS, abierto) {
+  if (esNum(volvioS)) return formatearAntiguedad(volvioS);
+  if (abierto) return "todavía no";
+  return volvioS === null ? "no volvió" : "sin dato";
+}
+
+export function filasSm(evidencia, abierto = false) {
   const filas = (evidencia?.clientes ?? []).map((c) => ({
-    mac: c.mac, motivo: c.motivoCaida ?? "sin dato",
-    volvio: esNum(c.volvioS) ? formatearAntiguedad(c.volvioS) : "no volvió",
+    mac: c.mac, motivo: c.motivoCaida ?? "sin dato", volvio: textoVuelta(c.volvioS, abierto),
   }));
   return { filas, colapsada: filas.length > LIMITE_SM, parcial: evidencia?.parcial === true };
 }
@@ -107,7 +113,8 @@ export function filasSm(evidencia) {
 // Con detalle de clientes parcial (o sin evidencia) no se sabe cuántos fueron: nunca se muestra 0.
 export function resumenClientes(evidencia) {
   const n = evidencia?.clientes?.length ?? 0;
-  return !evidencia || evidencia.parcial === true || n === 0 ? "sin dato (parcial)" : String(n);
+  if (!evidencia || n === 0) return "sin dato (parcial)";
+  return evidencia.parcial === true ? `${n} (parcial)` : String(n);
 }
 
 export const MAX_CONTEO = 1000; // igual que el tope del conteo en el backend
@@ -179,3 +186,5 @@ export async function accionar(url, pedir = (...a) => fetch(...a)) {
 }
 
 export const puedeActuar = (estado) => estado === "abierto" || estado === "reconocido";
+export const puedeReconocer = (estado) => estado === "abierto";
+export const TEXTO_CONFIRMA_CIERRE = "Si el AP sigue sin contacto, no volverá a avisar hasta que vuelva a estar en línea.";

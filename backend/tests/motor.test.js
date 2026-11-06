@@ -554,7 +554,7 @@ describe("motor", { skip: motivoSalto }, () => {
 
   it("primera_metrica_posterior_confirma: sin cambiar la clase del evento", async () => {
     const lecturas = [];
-    const ctx = nuevo({ over: { leerUltimasMetricas: async (m, n) => { lecturas.push(n); return R.leerUltimasMetricas(m, n); } } });
+    const ctx = nuevo({ over: { leerPrimeraMetricaDesde: async (m, d) => { lecturas.push(m); return R.leerPrimeraMetricaDesde(m, d); } } });
     await R.guardarMetricasNuevas([metrica("A1", T0 - MIN, {}, 43)], new Map());
     const t0 = await estable(ctx, "A1", T0);
     await ronda(ctx, t0, [apM("A1", 0, { enLinea: false })]);
@@ -572,7 +572,7 @@ describe("motor", { skip: motivoSalto }, () => {
     const lst = fin + 40000;
     await R.guardarMetricasNuevas([metrica("A1", lst, {}, 15)], new Map());
     await ronda(ctx, fin + 2 * S, [apM("A1", 20, { lstUpd: lst })]);
-    assert.deepEqual(lecturas, [1]);
+    assert.deepEqual(lecturas, ["A1"]);
     [ev] = await eventos();
     assert.equal(ev.confirmada, true);
     assert.deepEqual(ev.motivosConfirmacion, ["nosta_bajo"]);
@@ -1174,6 +1174,236 @@ describe("motor", { skip: motivoSalto }, () => {
       await ctx2.motor.reconstruir();
       const [e] = await eventos();
       assert.equal(e.inicioTs, hace2h);
+    });
+  });
+
+  describe("I3: la confirmación mira la primera métrica tras volver", () => {
+    it("serie_real: vuelve_en_la_ronda_7_con_nosta_4_y_dropCount_141_y_cierra_despues", async () => {
+      // Valores de 02:59:E2:1D:E0:0C en la grabación de Yrigoyen: sin contacto, vuelve 19 s antes de la ronda 7 y su métrica
+      // llega 8 s antes de esa ronda. El cierre es 3 rondas después; más tarde el AP recupera clientes registrados.
+      const ctx = nuevo();
+      const t0 = T0;
+      const dnCaida = t0 - 14519000;
+      await R.guardarMetricasNuevas([metrica("A1", dnCaida, { dropCount: 0 }, 32)], new Map());
+      const caido = apM("A1", 0, { enLinea: false, dnTime: dnCaida, lstUpd: dnCaida });
+      for (let i = 0; i < 7; i++) await ronda(ctx, t0 + i * S, [caido]);
+      const t7 = t0 + 7 * S;
+      const lst7 = t7 - 8000;
+      await R.guardarMetricasNuevas([metrica("A1", lst7, { dropCount: 141 }, 4)], new Map());
+      const vuelto = (i, c) => apM("A1", c, { dnTime: t7 - 19000, lstUpd: lst7, nosta: 4 });
+      for (let i = 0; i < 4; i++) await ronda(ctx, t7 + i * S, [vuelto(i, 10)]);
+      let [ev] = await eventos();
+      assert.equal(ev.estado, "cerrado");
+      assert.equal(ev.confirmada, true, "ya está la métrica de la vuelta: no espera una posterior al cierre");
+      assert.deepEqual(ev.motivosConfirmacion, ["nosta_bajo", "dropcount"]);
+      const post = ev.episodios[0].evidencia.posterior;
+      assert.equal(post.lstUpd, lst7);
+      assert.equal(post.nosta, 4);
+      assert.equal(post.metricas.dropCount, 141);
+      // Una métrica posterior, ya recuperado, no cambia lo confirmado.
+      const lst2 = t7 + 300000;
+      await R.guardarMetricasNuevas([metrica("A1", lst2, { dropCount: 141 }, 30)], new Map());
+      await ronda(ctx, t7 + 10 * S, [apM("A1", 30, { lstUpd: lst2 })]);
+      [ev] = await eventos();
+      assert.equal(ev.episodios[0].evidencia.posterior.lstUpd, lst7);
+      await ctx.motor.esperarTareas();
+    });
+
+    it("la_marca_de_cnMaestro_con_lstUpd_igual_a_la_vuelta_no_es_la_metrica_posterior", async () => {
+      // Como 3B:19 en la grabación: al volver, lstUpd = dnTime con los valores viejos; la real llega 3 s después de la ronda 7.
+      const ctx = nuevo();
+      const t0 = T0;
+      await R.guardarMetricasNuevas([metrica("A1", t0 - 60000, { dropCount: 0 }, 31)], new Map());
+      const caido = apM("A1", 0, { enLinea: false, dnTime: t0 - 60000, lstUpd: t0 - 60000 });
+      for (let i = 0; i < 7; i++) await ronda(ctx, t0 + i * S, [caido]);
+      const t7 = t0 + 7 * S;
+      const marca = t7 - 6000;
+      await R.guardarMetricasNuevas([metrica("A1", marca, { dropCount: 0 }, 31)], new Map());
+      await ronda(ctx, t7, [apM("A1", 10, { dnTime: marca, lstUpd: marca })]);
+      const real = t7 + 3000;
+      await R.guardarMetricasNuevas([metrica("A1", real, { dropCount: 113 }, 9)], new Map());
+      for (let i = 1; i < 4; i++) await ronda(ctx, t7 + i * S, [apM("A1", 10, { dnTime: marca, lstUpd: real })]);
+      const [ev] = await eventos();
+      assert.equal(ev.episodios[0].evidencia.posterior.lstUpd, real);
+      assert.equal(ev.confirmada, true);
+      await ctx.motor.esperarTareas();
+    });
+
+    it("sin_dnTime_usa_la_primera_muestra_en_linea", async () => {
+      const ctx = nuevo();
+      const t0 = T0;
+      await R.guardarMetricasNuevas([metrica("A1", t0 - 60000, { dropCount: 0 }, 31)], new Map());
+      const caido = apM("A1", 0, { enLinea: false, lstUpd: t0 - 60000 });
+      for (let i = 0; i < 3; i++) await ronda(ctx, t0 + i * S, [caido]);
+      const t3 = t0 + 3 * S;
+      const antes = t3 - 5000, despues = t3 + 5000;
+      await R.guardarMetricasNuevas([metrica("A1", antes, { dropCount: 0 }, 31), metrica("A1", despues, { dropCount: 80 }, 9)], new Map());
+      for (let i = 0; i < 4; i++) await ronda(ctx, t3 + i * S, [apM("A1", 10, { lstUpd: despues })]);
+      const [ev] = await eventos();
+      assert.equal(ev.episodios[0].evidencia.posterior.lstUpd, despues);
+      await ctx.motor.esperarTareas();
+    });
+
+    it("confirmacion_pendiente_guarda_desde_cuando_mira_y_sobrevive_al_reinicio", async () => {
+      const ctx = nuevo();
+      const t0 = T0;
+      const caido = apM("A1", 0, { enLinea: false, lstUpd: t0 - 60000 });
+      for (let i = 0; i < 3; i++) await ronda(ctx, t0 + i * S, [caido]);
+      const t3 = t0 + 3 * S;
+      for (let i = 0; i < 4; i++) await ronda(ctx, t3 + i * S, [apM("A1", 10, { lstUpd: t0 - 60000 })]);
+      const g = await E.leerEstadoMotor();
+      assert.equal(g.confirmaciones[0].desdeTs, t3);
+      assert.equal(g.confirmaciones[0].finTs, t3 + 3 * S);
+      await ctx.motor.esperarTareas();
+    });
+
+    it("una_caida_con_el_ap_en_linea_sigue_mirando_despues_del_cierre", async () => {
+      const ctx = nuevo();
+      const t = await caer(ctx, "A1");
+      const fin = await recuperar(ctx, "A1", t + S);
+      const g = await E.leerEstadoMotor();
+      assert.equal(g.confirmaciones[0].desdeTs, fin);
+      await ctx.motor.esperarTareas();
+    });
+  });
+
+  describe("I7: cerrar un AP que sigue caído", () => {
+    const sinContacto = () => apM("A1", 0, { enLinea: false });
+    const conEvento = async (ctx) => {
+      const t = await caer(ctx, "A1");
+      await ronda(ctx, t + S, [sinContacto()]);
+      await ronda(ctx, t + 2 * S, [sinContacto()]);
+      const id = `A1|${t}`;
+      await L.cerrarEventoOperador(id, t + 2 * S);
+      ctx.motor.olvidarEvento("A1", id);
+      return { t, id };
+    };
+
+    it("no_abre_otro_evento_mientras_siga_sin_contacto", async () => {
+      const ctx = nuevo();
+      const { t } = await conEvento(ctx);
+      for (let i = 3; i < 15; i++) await ronda(ctx, t + i * S, [sinContacto()]);
+      const evs = await eventos();
+      assert.equal(evs.length, 1);
+      assert.equal(evs[0].cierre, "operador");
+      assert.equal(ctx.alarmas().filter((a) => a.estado === "abierto").length, 1, "solo la apertura original");
+      await ctx.motor.esperarTareas();
+    });
+
+    it("sobrevive_a_un_reinicio", async () => {
+      const ctx = nuevo();
+      const { t } = await conEvento(ctx);
+      await ronda(ctx, t + 3 * S, [sinContacto()]); // aplica el olvido y guarda el estado
+      assert.equal((await E.leerEstadoMotor()).detectores.A1.cerradoOperador, true);
+      const ctx2 = nuevo();
+      await ctx2.motor.reconstruir();
+      for (let i = 4; i < 10; i++) await ronda(ctx2, t + i * S, [sinContacto()]);
+      assert.equal((await eventos()).length, 1);
+      await ctx.motor.esperarTareas();
+    });
+
+    it("visto_en_linea_vuelve_a_avisar_y_la_racha_empieza_de_cero", async () => {
+      const ctx = nuevo();
+      const { t } = await conEvento(ctx);
+      let ts = t + DIA + S; // más de un día sin contacto antes de volver
+      await ronda(ctx, t + 3 * S, [sinContacto()]);
+      await ronda(ctx, ts, [sinContacto()]);
+      assert.equal((await E.leerEstadoMotor()).rachas?.A1, undefined, "cerrado por el operador no acumula racha");
+      ts += S;
+      await ronda(ctx, ts, [apM("A1", 20)]);
+      ts += S;
+      await ronda(ctx, ts, [sinContacto()]);
+      ts += S;
+      await ronda(ctx, ts, [sinContacto()]);
+      const evs = (await eventos()).sort((a, b) => a.inicioTs - b.inicioTs);
+      assert.equal(evs.length, 2, "un evento nuevo");
+      assert.equal(evs[1].estado, "abierto");
+      assert.equal(evs[1].sinContactoProlongado, false, "no hereda la racha");
+      await ctx.motor.esperarTareas();
+    });
+
+    it("no_cuenta_como_caida_nueva_para_la_duda_de_cnmaestro", async () => {
+      const ctx = nuevo();
+      const { t } = await conEvento(ctx);
+      await ronda(ctx, t + 3 * S, [sinContacto()]);
+      const st = (await E.leerEstadoMotor()).detectores.A1;
+      assert.ok(st.falsas > 0, "las muestras sin contacto se siguen contando: estabaEnLinea da falso");
+      await ctx.motor.esperarTareas();
+    });
+  });
+
+  describe("M4: cierre con referencia null", () => {
+    it("guarda_los_clientes_al_cerrar_y_sigue_cerrando_con_pocos", async () => {
+      const ctx = nuevo();
+      const t0 = T0;
+      const caido = apM("A1", 0, { enLinea: false });
+      for (let i = 0; i < 3; i++) await ronda(ctx, t0 + i * S, [caido]);
+      for (let i = 3; i < 7; i++) await ronda(ctx, t0 + i * S, [apM("A1", 2)]);
+      const [ev] = await eventos();
+      assert.equal(ev.estado, "cerrado");
+      assert.equal(ev.referencia, null);
+      assert.equal(ev.cierre, "recuperado");
+      assert.equal(ev.clientesAlCierre, 2);
+      await ctx.motor.esperarTareas();
+    });
+  });
+
+  describe("I1: clientes afectados al cerrar", () => {
+    it("agrega_los_sm_que_cayeron_despues_de_abrir_aunque_no_tengan_metricas_en_el_anillo", async () => {
+      const ctx = nuevo();
+      const t0 = T0 + 6 * S;
+      await R.guardarTransiciones([{ ts: t0, smMac: "S1", apMac: "A1", de: true, a: false, motivo: "x", dnTime: null }]);
+      const t = await caer(ctx, "A1");
+      assert.equal(t, t0);
+      let [ev] = await eventos();
+      assert.deepEqual(ev.episodios[0].evidencia.clientes.map((c) => c.mac), ["S1"]);
+      // Después de abrir caen dos más, uno de ellos vuelve; también uno de hace 4 min que la apertura sí vio no se repite.
+      await R.guardarTransiciones([
+        { ts: t + S, smMac: "S2", apMac: "A1", de: true, a: false, motivo: "y", dnTime: null },
+        { ts: t + S, smMac: "S3", apMac: "A1", de: true, a: false, motivo: null, dnTime: null },
+        { ts: t + 2 * S, smMac: "S2", apMac: "A1", de: false, a: true, motivo: null, dnTime: null },
+      ]);
+      await ronda(ctx, t + S, [apM("A1", 5)]);
+      const fin = await recuperar(ctx, "A1", t + 2 * S);
+      [ev] = await eventos();
+      assert.equal(ev.estado, "cerrado");
+      assert.equal(ev.finTs, fin);
+      const ep = ev.episodios[0].evidencia;
+      assert.deepEqual(ep.clientes.map((c) => c.mac), ["S1", "S2", "S3"]);
+      const c2 = ep.clientes.find((c) => c.mac === "S2");
+      assert.equal(c2.motivoCaida, "y");
+      assert.deepEqual(c2.ultimas, [], "sin métricas en el anillo igual aparece");
+      assert.equal(c2.volvioS, 60);
+      assert.equal(ep.clientes.find((c) => c.mac === "S3").volvioS, null);
+      assert.equal(ep.parcial, false);
+      await ctx.motor.esperarTareas();
+    });
+
+    it("una_vuelta_anterior_a_la_caida_del_sm_no_cuenta", async () => {
+      const ctx = nuevo();
+      const t = await caer(ctx, "A1");
+      await R.guardarTransiciones([
+        { ts: t + 10000, smMac: "S9", apMac: "A1", de: false, a: true, motivo: null, dnTime: null },
+        { ts: t + 20000, smMac: "S9", apMac: "A1", de: true, a: false, motivo: null, dnTime: null },
+      ]);
+      await recuperar(ctx, "A1", t + S);
+      const [ev] = await eventos();
+      assert.equal(ev.episodios[0].evidencia.clientes.find((c) => c.mac === "S9").volvioS, null);
+      await ctx.motor.esperarTareas();
+    });
+
+    it("un_evento_incierto_queda_parcial_al_cerrar", async () => {
+      const ctx = nuevo();
+      const caido = apM("A1", 0, { enLinea: false });
+      await ronda(ctx, T0, [caido]);
+      await ronda(ctx, T0 + S, [caido]);
+      await R.guardarTransiciones([{ ts: T0 + S, smMac: "S1", apMac: "A1", de: true, a: false, motivo: null, dnTime: null }]);
+      for (let i = 2; i < 6; i++) await ronda(ctx, T0 + i * S, [apM("A1", 10)]);
+      const [ev] = await eventos();
+      assert.equal(ev.estado, "cerrado");
+      assert.equal(ev.episodios[0].evidencia.clientes.length, 1);
+      assert.equal(ev.episodios[0].evidencia.parcial, true);
+      await ctx.motor.esperarTareas();
     });
   });
 });

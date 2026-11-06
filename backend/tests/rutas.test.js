@@ -389,7 +389,7 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
     assert.match(r.headers.get("content-disposition"), /attachment/);
     const t = (await r.text()).replace(/^﻿/, "");
     const lineas = t.trim().split("\r\n");
-    assert.equal(lineas[0], "id,mac,nombreAp,torre,clase,estado,cierre,inicioTs,finTs,inicio,fin,repeticiones,confirmada,incidenteId,sinContactoProlongado");
+    assert.equal(lineas[0], "id,mac,nombreAp,torre,clase,estado,cierre,inicioTs,inicioIncierto,finTs,inicio,fin,repeticiones,confirmada,incidenteId,sinContactoProlongado");
     assert.equal(lineas.length, 3);
     assert.ok(lineas[2].includes('"Torre ""Norte"", 1"'), lineas[2]);
     assert.ok(lineas[1].includes(M(2)), "más reciente primero");
@@ -580,6 +580,86 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
       const app = fs.readFileSync(new URL("../app.js", import.meta.url), "utf8");
       assert.match(app, /publicarInvalidando\(/);
       assert.match(app, /rondaInvalidando\(/);
+    });
+  });
+
+  describe("I1 e I2: clientes y vueltas al leer y al cerrar", () => {
+    const tr = (ts, smMac, a, apMac = M(1)) => ({ ts, fecha: new Date(ts), smMac, apMac, de: !a, a, motivo: "m", dnTime: null });
+    const cli = (mac, o = {}) => ({ mac, ultimas: [], dnTime: null, motivoCaida: null, ...o });
+    const conClientes = (inicio, clientes, o = {}) => evento(M(1), inicio, { clase: "ap_sin_contacto", episodios: [{ inicioTs: inicio, finTs: null, clase: "ap_sin_contacto", evidencia: { valores: [], clientes, parcial: clientes.length === 0 } }], ...o });
+    beforeEach(async () => { await db().collection("transiciones_sm").deleteMany({}); });
+
+    it("leer_un_evento_abierto_recalcula_la_lista_desde_las_transiciones_y_la_marca_parcial", async () => {
+      const ini = NOW - 10 * MIN;
+      await db().collection("eventos").insertOne(conClientes(ini, [cli("S1")]));
+      await db().collection("transiciones_sm").insertMany([
+        tr(ini - 4 * MIN, "S0", false), tr(ini - 6 * MIN, "VIEJO", false), tr(ini + MIN, "S2", false), tr(ini + 2 * MIN, "S2", true), tr(ini + MIN, "OTRO", false, M(2)),
+      ]);
+      const b = await (await get(`/eventos/${q(`${M(1)}|${ini}`)}`)).json();
+      const ev = b.episodios[0].evidencia;
+      assert.deepEqual(ev.clientes.map((c) => c.mac).sort(), ["S0", "S1", "S2"]);
+      assert.equal(ev.parcial, true, "mientras sigue abierto pueden caer más");
+      assert.equal(ev.clientes.find((c) => c.mac === "S2").volvioS, 120);
+      const doc = await db().collection("eventos").findOne({ _id: `${M(1)}|${ini}` });
+      assert.equal(doc.episodios[0].evidencia.clientes.length, 1, "leer no escribe");
+    });
+
+    it("cerrar_por_operador_calcula_clientes_y_vueltas", async () => {
+      const ini = NOW - 10 * MIN;
+      await db().collection("eventos").insertOne(conClientes(ini, [cli("S1")]));
+      await db().collection("transiciones_sm").insertMany([tr(ini + MIN, "S2", false), tr(ini + 2 * MIN, "S1", true)]);
+      assert.equal((await post(`/eventos/${q(`${M(1)}|${ini}`)}/cerrar`)).status, 200);
+      const doc = await db().collection("eventos").findOne({ _id: `${M(1)}|${ini}` });
+      const ev = doc.episodios[0].evidencia;
+      assert.deepEqual(ev.clientes.map((c) => c.mac), ["S1", "S2"]);
+      assert.equal(ev.clientes[0].volvioS, 120);
+      assert.equal(ev.clientes[1].volvioS, null, "se sabe que no volvió");
+      assert.equal(ev.parcial, false);
+    });
+
+    it("un_fallo_al_calcular_no_impide_el_cierre", async () => {
+      const ini = NOW - 10 * MIN;
+      await db().collection("eventos").insertOne(conClientes(ini, [cli("S1")]));
+      const { s, base: b } = await levantar({ leerTransicionesAp: async () => { throw new Error("x"); } });
+      try {
+        assert.equal((await fetch(`${b}/eventos/${q(`${M(1)}|${ini}`)}/cerrar`, { method: "POST" })).status, 200);
+      } finally { await new Promise((r) => s.close(r)); }
+      const doc = await db().collection("eventos").findOne({ _id: `${M(1)}|${ini}` });
+      assert.equal(doc.estado, "cerrado");
+      assert.equal(doc.episodios[0].evidencia.clientes[0].volvioS, undefined, "sin calcular: la pantalla dice sin dato");
+    });
+
+    it("un_sm_que_vuelve_despues_del_cierre_se_actualiza_al_leer", async () => {
+      const ini = NOW - 30 * MIN, fin = NOW - 20 * MIN;
+      await db().collection("eventos").insertOne(conClientes(ini, [cli("S1", { volvioS: null }), cli("S2", { volvioS: 60 })], { estado: "cerrado", finTs: fin, cierre: "operador", episodios: [{ inicioTs: ini, finTs: fin, clase: "ap_sin_contacto", evidencia: { valores: [], clientes: [cli("S1", { volvioS: null }), cli("S2", { volvioS: 60 })], parcial: false } }] }));
+      await db().collection("transiciones_sm").insertOne(tr(fin + 5 * MIN, "S1", true));
+      const b = await (await get(`/eventos/${q(`${M(1)}|${ini}`)}`)).json();
+      const ev = b.episodios[0].evidencia;
+      assert.equal(ev.clientes[0].volvioS, 15 * 60);
+      assert.equal(ev.clientes[1].volvioS, 60);
+      assert.equal(ev.parcial, false);
+    });
+
+    it("una_vuelta_del_episodio_siguiente_no_cuenta_para_el_anterior", async () => {
+      const ini = NOW - 30 * MIN, ini2 = NOW - 20 * MIN;
+      const a = { inicioTs: ini, finTs: ini + MIN, clase: "ap_sin_contacto", evidencia: { valores: [], clientes: [cli("S1", { volvioS: null })], parcial: false } };
+      const c = { inicioTs: ini2, finTs: null, clase: "ap_sin_contacto", evidencia: { valores: [], clientes: [cli("S1")], parcial: false } };
+      await db().collection("eventos").insertOne(conClientes(ini, [], { repeticiones: 2, episodios: [a, c] }));
+      await db().collection("transiciones_sm").insertMany([tr(ini2 + 30000, "S1", false), tr(ini2 + MIN, "S1", true)]);
+      const b = await (await get(`/eventos/${q(`${M(1)}|${ini}`)}`)).json();
+      assert.equal(b.episodios[0].evidencia.clientes[0].volvioS, null);
+      assert.equal(b.episodios[1].evidencia.clientes[0].volvioS, 60);
+    });
+
+    it("si_falla_el_calculo_al_leer_devuelve_lo_guardado", async () => {
+      const ini = NOW - 10 * MIN;
+      await db().collection("eventos").insertOne(conClientes(ini, [cli("S1")]));
+      const { s, base: b } = await levantar({ leerVueltasSm: async () => { throw new Error("x"); } });
+      try {
+        const r = await fetch(`${b}/eventos/${q(`${M(1)}|${ini}`)}`);
+        assert.equal(r.status, 200);
+        assert.equal((await r.json()).episodios[0].evidencia.clientes[0].mac, "S1");
+      } finally { await new Promise((r) => s.close(r)); }
     });
   });
 });

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { armarEvidencia, calcularBandas, valoresConBandas } from "../../../backend/src/comparador/evidencia.js";
 import {
-  resumenClientes, textoRepeticiones,
+  resumenClientes, textoRepeticiones, TEXTO_CONFIRMA_CIERRE, puedeReconocer,
   accionar, antiguedadDato, episodioConEvidencia, eventosPorInicio, fechaLocal, filasEvidencia, filasSm, itemsEpisodios,
   nombreCampo, textoAfirmar, textoBanda, textoInicio, urlCsv,
 } from "./evento.js";
@@ -151,4 +151,27 @@ test("C3: inicio incierto se muestra como antes de HH:MM", () => {
   const otroDia = new Date(2026, 8, 1, 7, 2, 0).getTime();
   assert.equal(textoInicio(otroDia, true, hoy), "antes de 01/09/2026 07:02", "con otra fecha, la hora sola engañaría");
   assert.equal(textoInicio(null, true, hoy), "sin dato");
+});
+
+test("I7: el texto de confirmación dice que no volverá a avisar", () => {
+  assert.equal(TEXTO_CONFIRMA_CIERRE, "Si el AP sigue sin contacto, no volverá a avisar hasta que vuelva a estar en línea.");
+});
+
+test("M6: Reconocer solo si está abierto", () => {
+  assert.equal(puedeReconocer("abierto"), true);
+  assert.equal(puedeReconocer("reconocido"), false);
+  assert.equal(puedeReconocer("cerrado"), false);
+});
+
+test("I2: vueltas de los clientes según el estado del episodio", () => {
+  const ev = { clientes: [{ mac: "a", volvioS: 90 }, { mac: "b", volvioS: null }, { mac: "c" }], parcial: false };
+  const textos = (abierto) => filasSm(ev, abierto).filas.map((f) => f.volvio);
+  assert.deepEqual(textos(true), ["1 min 30 s", "todavía no", "todavía no"]);
+  assert.deepEqual(textos(false), ["1 min 30 s", "no volvió", "sin dato"]);
+});
+
+test("I1: con lista y parcial dice cuántos y que es parcial", () => {
+  assert.equal(resumenClientes({ clientes: [{ mac: "a" }, { mac: "b" }], parcial: true }), "2 (parcial)");
+  assert.equal(resumenClientes({ clientes: [{ mac: "a" }], parcial: false }), "1");
+  assert.equal(resumenClientes({ clientes: [], parcial: true }), "sin dato (parcial)");
 });

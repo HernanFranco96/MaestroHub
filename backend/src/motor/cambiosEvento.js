@@ -2,8 +2,8 @@
 // También calcula las bandas (fuera de la ronda) y la confirmación con la primera métrica posterior.
 import { armarEvidencia, calcularBandas, confirmarAlVolver, valoresConBandas } from "../comparador/evidencia.js";
 import { dnTimeMs } from "../comparador/detector.js";
+import { VENTANA_INICIO_MS, clientesAlCerrar } from "./clientesEvento.js";
 
-const VENTANA_INICIO_MS = 300000;
 const CONFIRMA_MS = 900000;
 const METRICAS_PREVIAS = 40;
 
@@ -22,7 +22,14 @@ function refinarInicio(inicioTs, transiciones) {
 
 export function crearCambiosEvento({ repos, anillo, logger }) {
   let colaBandas = Promise.resolve(); // de a una, para no cargar la VM si cae toda una red
-  const pendientes = new Map(); // id de evento -> { id, mac, finTs }: esperan la primera métrica posterior
+  const pendientes = new Map(); // id de evento -> { id, mac, finTs, desdeTs }: esperan la primera métrica desde desdeTs
+
+  // Un AP sin contacto se confirma con la primera métrica desde que volvió, aunque sea anterior al cierre: es la que
+  // muestra lo que perdió. En las demás clases el AP nunca se fue, y "después" es tras recuperarse.
+  const confirmacion = (id, mac, cambio) => ({
+    id, mac, finTs: cambio.finTs,
+    desdeTs: cambio.clase === "ap_sin_contacto" ? cambio.vueltaTs ?? cambio.enLineaDesde ?? cambio.finTs : cambio.finTs,
+  });
 
   function lanzarBandas(id, mac, inicioEpisodio, evidencia) {
     colaBandas = colaBandas.then(async () => {
@@ -97,22 +104,17 @@ export function crearCambiosEvento({ repos, anillo, logger }) {
     const doc = await repos.leerEventoParaCierre(id);
     // Cierre reproducido: ya estaba escrito, pero la confirmación pendiente pudo perderse con el estado.
     if (doc?.episodios.some((e) => e.finTs === cambio.finTs)) {
-      if (doc.confirmada === undefined) pendientes.set(id, { id, mac: ap.mac, finTs: cambio.finTs });
+      if (doc.confirmada === undefined) pendientes.set(id, confirmacion(id, ap.mac, cambio));
       return { tipo: "cierra", id, efectivo: false };
     }
     const episodio = doc?.episodios.at(-1);
     if (!episodio || episodio.finTs != null) return { tipo: "cierra", id, efectivo: false };
-    const macs = (episodio.evidencia?.clientes ?? []).map((c) => c.mac);
-    const primera = new Map();
-    for (const v of await repos.leerVueltasSm(macs, episodio.inicioTs, cambio.finTs)) if (!primera.has(v.smMac)) primera.set(v.smMac, v.ts);
+    const { nuevos, vueltas, parcial } = await clientesAlCerrar({ repos, anillo, mac: ap.mac, episodio, finTs: cambio.finTs });
+    await repos.agregarClientes(id, episodio.inicioTs, nuevos, parcial);
     const efectivo = await repos.cerrarEvento(id, {
-      cierre: cambio.cierre, finTs: cambio.finTs,
-      vueltas: macs.map((mac) => ({
-        mac,
-        volvioS: primera.has(mac) ? Math.round((primera.get(mac) - episodio.inicioTs) / 1000) : null,
-      })),
+      cierre: cambio.cierre, finTs: cambio.finTs, clientesAlCierre: cambio.clientesAlCierre, vueltas,
     });
-    if (efectivo && doc.confirmada !== true) pendientes.set(id, { id, mac: ap.mac, finTs: cambio.finTs });
+    if (efectivo && doc.confirmada !== true) pendientes.set(id, confirmacion(id, ap.mac, cambio));
     return { tipo: "cierra", id, efectivo };
   }
 
@@ -124,7 +126,7 @@ export function crearCambiosEvento({ repos, anillo, logger }) {
     return { tipo: "reclasifica", id: idEvento(ap.mac, cambio.inicioTs), efectivo: true };
   }
 
-  // Solo se consulta la base si la ronda trae un lstUpd posterior al cierre. Devuelve si algo cambió.
+  // Solo se consulta la base si la ronda trae un lstUpd posterior a desdeTs. Devuelve si algo cambió.
   async function revisarConfirmaciones(aps, ts) {
     let cambio = false;
     const porMac = new Map(aps.map((a) => [a.mac, a]));
@@ -135,10 +137,11 @@ export function crearCambiosEvento({ repos, anillo, logger }) {
         continue;
       }
       const lstUpd = porMac.get(p.mac)?.lstUpd;
-      if (!Number.isFinite(lstUpd) || lstUpd <= p.finTs) continue;
+      const desde = p.desdeTs ?? p.finTs;
+      if (!Number.isFinite(lstUpd) || lstUpd <= desde) continue;
       try {
-        const [metrica] = await repos.leerUltimasMetricas(p.mac, 1);
-        if (!metrica || metrica.lstUpd <= p.finTs) continue;
+        const metrica = await repos.leerPrimeraMetricaDesde(p.mac, desde);
+        if (!metrica) continue;
         const doc = await repos.leerEventoParaConfirmar(p.id);
         const episodio = doc?.episodios.find((e) => e.finTs === p.finTs);
         const { confirmada, motivos } = confirmarAlVolver(episodio?.evidencia, metrica);

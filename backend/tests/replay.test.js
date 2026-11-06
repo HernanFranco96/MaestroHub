@@ -114,3 +114,43 @@ describe("aceptación con grabación real", { skip: motivoSalto }, () => {
     assert.equal(r.rondas.length, 30);
   });
 });
+
+describe("I3: confirmación con la grabación real", { skip: motivoSalto }, () => {
+  let r;
+  before(async () => { await conectarMongoPrueba(); r = await reproducir("yrigoyen-2026-11-05.json.gz"); });
+  after(async () => { await mongoose.disconnect(); });
+  const ronda = (i) => r.rondasTs[i];
+  const posterior = (sufijo) => r.eventos.find((e) => e.mac.endsWith(sufijo)).episodios[0].evidencia.posterior;
+
+  it("E0:0C vuelve en la ronda 7 con nosta 4 y dropCount 141: esa es la métrica, 8 s antes de la ronda", () => {
+    const p = posterior("E0:0C");
+    assert.equal(p.nosta, 4);
+    assert.equal(p.metricas.dropCount, 141);
+    assert.ok(p.lstUpd > ronda(6) && p.lstUpd < ronda(7), `lstUpd a ${(p.lstUpd - ronda(7)) / 1000} s de la ronda 7`);
+  });
+
+  it("3B:19 no toma la marca con los valores viejos: 9 y 113, poco después de la ronda 7", () => {
+    const p = posterior("3B:19");
+    assert.equal(p.nosta, 9);
+    assert.equal(p.metricas.dropCount, 113);
+    assert.ok(p.lstUpd > ronda(7) && p.lstUpd < ronda(8));
+  });
+});
+
+describe("I1: clientes afectados con la grabación real", { skip: motivoSalto }, () => {
+  let r;
+  before(async () => { await conectarMongoPrueba(); r = await reproducir("yrigoyen-2026-11-05.json.gz"); });
+  after(async () => { await mongoose.disconnect(); });
+  const clientes = (sufijo) => r.eventos.find((e) => e.mac.endsWith(sufijo)).episodios[0].evidencia.clientes;
+
+  it("el_primer_episodio_ya_no_se_queda_con_los_de_la_apertura", () => {
+    assert.ok(clientes("F1:A8").length >= 24, `F1:A8 ${clientes("F1:A8").length}`);
+    assert.ok(clientes("E9:D0").length >= 41, `E9:D0 ${clientes("E9:D0").length}`);
+    assert.ok(clientes("24:16").length >= 46, `24:16 ${clientes("24:16").length}`);
+  });
+
+  it("cada_cliente_tiene_su_vuelta_calculada_al_cerrar", () => {
+    for (const c of clientes("24:16")) assert.ok(c.volvioS === null || c.volvioS > 0, c.mac);
+    assert.ok(clientes("24:16").some((c) => c.volvioS > 0));
+  });
+});

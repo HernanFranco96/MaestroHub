@@ -78,7 +78,7 @@ app.use("/api", crearRutaSalud({ colector, repos }));
 const reposRutas = { ...repos, ...reposEventos, ...reposLecturas };
 rutaAhora = crearRutaAhora({ repos: reposRutas, colector, leerConfig: servicioConfig.obtener });
 app.use("/api", rutaAhora);
-app.use("/api", crearRutaEventos({ repos: reposRutas, motor, alCambiar: rutaAhora.invalidar }));
+app.use("/api", crearRutaEventos({ repos: reposRutas, motor, anillo, alCambiar: rutaAhora.invalidar }));
 app.use("/api", crearRutaAps({ repos: reposRutas }));
 app.use("/api", crearRutaReportes({ repos: reposRutas }));
 app.use("/api", crearRutaConfig({ repos: reposConfig, servicio: servicioConfig, alCambiar: rutaAhora.invalidar }));

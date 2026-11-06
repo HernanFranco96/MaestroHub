@@ -117,6 +117,22 @@ export function armarAhora({ identidades, estados, abiertos, cerrados, incidente
   return { apsConocidos: identidades.length, cuerpo: { resumen, alarmas, sinContactoProlongado, grilla: { pasos, filas } } };
 }
 
+// El colector mueve ultimaRondaTs antes de que corra el motor: un GET en esa ventana cachea una foto sin la alarma
+// con la clave de la ronda, y la recarga que dispara la alarma reemplazaría la lista por esa foto. Por eso se invalida
+// antes de emitir cada alarma (la alarma ya está escrita en la base) y al terminar la ronda del motor.
+export const publicarInvalidando = (publicar, invalidar) => (evento, datos) => {
+  if (evento === "alarma") invalidar();
+  return publicar(evento, datos);
+};
+
+export const rondaInvalidando = (procesar, invalidar) => async (ronda) => {
+  try {
+    return await procesar(ronda);
+  } finally {
+    invalidar();
+  }
+};
+
 export function crearRutaAhora({ repos, colector, leerConfig, ahora = () => Date.now(), logger = loggerPorDefecto }) {
   const router = Router();
   const manejar = crearManejar(logger);

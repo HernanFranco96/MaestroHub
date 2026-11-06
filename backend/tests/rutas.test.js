@@ -10,7 +10,7 @@ const motivoSalto = await conectarMongoPrueba();
 const R = motivoSalto ? null : await import("../src/repos/muestras.js");
 const E = motivoSalto ? null : await import("../src/repos/eventos.js");
 const L = motivoSalto ? null : await import("../src/repos/lecturas.js");
-const { crearRutaAhora } = motivoSalto ? {} : await import("../src/rutas/ahora.js");
+const { crearRutaAhora, publicarInvalidando, rondaInvalidando } = motivoSalto ? {} : await import("../src/rutas/ahora.js");
 const { crearRutaEventos } = motivoSalto ? {} : await import("../src/rutas/eventos.js");
 const { crearRutaAps } = motivoSalto ? {} : await import("../src/rutas/aps.js");
 
@@ -529,5 +529,57 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
 
   it("la_ruta_csv_va_antes_que_el_id", async () => {
     assert.match((await get("/eventos.csv")).headers.get("content-type"), /csv/);
+  });
+
+  describe("C2: la caché de /api/ahora no esconde una alarma", () => {
+    // Reproduce la ventana: el colector ya movió ultimaRondaTs, un GET cachea la foto sin la alarma y recién después el motor la escribe.
+    async function conFotoVieja() {
+      const repos = { ...R, ...E, ...L };
+      const colector = { estado: () => ({ ultimaRondaTs: NOW, ultimaExitosaTs: NOW, ultimoError: null, rondasHoy: 1, huecosHoy: 0, apsEnLinea: 0 }) };
+      const ruta = crearRutaAhora({ repos, colector, ahora: () => NOW, logger: { info() {}, warn() {}, error() {}, debug() {} } });
+      const app = express();
+      app.use("/api", ruta);
+      const srv = await new Promise((r) => { const x = app.listen(0, "127.0.0.1", () => r(x)); });
+      const ids = async () => (await (await fetch(`http://127.0.0.1:${srv.address().port}/api/ahora`)).json()).alarmas.map((a) => a.id);
+      assert.deepEqual(await ids(), [], "foto tomada antes de que corra el motor");
+      await db().collection("eventos").insertOne(evento(M(1), NOW));
+      assert.deepEqual(await ids(), [], "esa foto sigue en la caché: la recarga 3 s después de la alarma la vería sin la alarma");
+      return { ruta, ids, cerrar: () => new Promise((r) => srv.close(r)) };
+    }
+
+    it("publicar_una_alarma_invalida_antes_de_emitir", async () => {
+      const { ruta, ids, cerrar } = await conFotoVieja();
+      try {
+        const orden = [];
+        const publicar = publicarInvalidando(async (ev) => { orden.push(`emite ${ev}`); orden.push(await ids()); }, () => { orden.push("invalida"); ruta.invalidar(); });
+        await publicar("ronda", {});
+        assert.deepEqual(orden, ["emite ronda", []], "una ronda no invalida");
+        orden.length = 0;
+        await publicar("alarma", {});
+        assert.deepEqual(orden, ["invalida", "emite alarma", [`${M(1)}|${NOW}`]]);
+      } finally { await cerrar(); }
+    });
+
+    it("al_terminar_la_ronda_del_motor_invalida_y_devuelve_lo_del_motor", async () => {
+      const { ruta, ids, cerrar } = await conFotoVieja();
+      try {
+        const alRonda = rondaInvalidando(async () => ({ salud: "normal" }), () => ruta.invalidar());
+        assert.deepEqual(await alRonda({ ts: NOW }), { salud: "normal" });
+        assert.deepEqual(await ids(), [`${M(1)}|${NOW}`]);
+      } finally { await cerrar(); }
+    });
+
+    it("una_ronda_que_falla_tambien_invalida", async () => {
+      let invalidadas = 0;
+      const alRonda = rondaInvalidando(async () => { throw new Error("x"); }, () => { invalidadas++; });
+      await assert.rejects(alRonda({ ts: NOW }));
+      assert.equal(invalidadas, 1);
+    });
+
+    it("app_js_usa_los_dos_envoltorios", () => {
+      const app = fs.readFileSync(new URL("../app.js", import.meta.url), "utf8");
+      assert.match(app, /publicarInvalidando\(/);
+      assert.match(app, /rondaInvalidando\(/);
+    });
   });
 });

@@ -17,7 +17,7 @@ import * as repos from "./src/repos/muestras.js";
 import * as reposEventos from "./src/repos/eventos.js";
 import * as reposLecturas from "./src/repos/lecturas.js";
 import { crearRutaSalud } from "./src/rutas/salud.js";
-import { crearRutaAhora } from "./src/rutas/ahora.js";
+import { crearRutaAhora, publicarInvalidando, rondaInvalidando } from "./src/rutas/ahora.js";
 import { crearRutaEventos } from "./src/rutas/eventos.js";
 import { crearRutaAps } from "./src/rutas/aps.js";
 import { crearRutaReportes } from "./src/rutas/reportes.js";
@@ -55,7 +55,9 @@ const anillo = crearAnilloSm(10);
 const app = express();
 const server = http.createServer(app);
 const sockets = crearSockets(server);
-const publicar = (evento, datos) => sockets.publicar(evento, datos);
+let rutaAhora = null; // se crea después del motor: se usa recién al publicar o al terminar una ronda
+const invalidarAhora = () => rutaAhora?.invalidar();
+const publicar = publicarInvalidando((evento, datos) => sockets.publicar(evento, datos), invalidarAhora);
 const servicioConfig = crearServicioConfig({ repos: reposConfig });
 const motor = crearMotor({ repos: { ...repos, ...reposEventos }, umbrales, leerConfig: servicioConfig.obtener, publicar, anillo });
 try {
@@ -67,14 +69,14 @@ try {
 }
 
 const colector = crearColector({
-  cliente, repos, anillo, alRonda: motor.procesarRonda, grabarEn: process.env.GRABAR_RONDAS || undefined,
+  cliente, repos, anillo, alRonda: rondaInvalidando(motor.procesarRonda, invalidarAhora), grabarEn: process.env.GRABAR_RONDAS || undefined,
 });
 
 app.disable("x-powered-by");
 app.get("/api", (_req, res) => res.json({ status: "ok" })); // healthcheck de Docker
 app.use("/api", crearRutaSalud({ colector, repos }));
 const reposRutas = { ...repos, ...reposEventos, ...reposLecturas };
-const rutaAhora = crearRutaAhora({ repos: reposRutas, colector, leerConfig: servicioConfig.obtener });
+rutaAhora = crearRutaAhora({ repos: reposRutas, colector, leerConfig: servicioConfig.obtener });
 app.use("/api", rutaAhora);
 app.use("/api", crearRutaEventos({ repos: reposRutas, motor, alCambiar: rutaAhora.invalidar }));
 app.use("/api", crearRutaAps({ repos: reposRutas }));

@@ -13,12 +13,12 @@
   "license": "ISC",
   "type": "module",
   "dependencies": {
-    "express": "^5.2.1",
-    "mongoose": "^9.8.0",
-    "pino": "^10.3.1",
-    "socket.io": "^4.8.4"
+    "express": "5.2.1",
+    "mongoose": "9.8.0",
+    "pino": "10.3.1",
+    "socket.io": "4.8.4"
   },
   "devDependencies": {
-    "socket.io-client": "^4.8.4"
+    "socket.io-client": "4.8.4"
   }
 }

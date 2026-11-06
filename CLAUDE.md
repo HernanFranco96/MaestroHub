@@ -1,81 +1,63 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guía para Claude Code (claude.ai/code) al trabajar en este repositorio.
 
-## What this is
+## Qué es
 
-MaestroHub monitors Cambium Networks wireless access points (ePMP, PMP450/450i/450m, LTU) across three cnMaestro on-prem servers. A cron job polls each server's REST API every 5 minutes, diffs the results against MongoDB, derives alarms/events (AP offline, CPU high, client drops, client recoveries), persists everything, and pushes live updates to connected browsers over Socket.IO. The frontend is a React dashboard showing device status, per-AP metric history, and an event/alarm feed.
+MaestroHub detecta cuándo empieza una pérdida de clientes en los AP ePMP y muestra qué tenía de distinto ese AP en ese momento. Lee solo del cnMaestro `181.225.12.100`, solo equipos ePMP, cada 30 s; guarda muestras en MongoDB, corre un detector por AP, agrupa los eventos en incidentes de torre o de red y publica los cambios por Socket.IO. Se quitaron el monitoreo de PMP450 y LTU y los servidores `.106` y `.107`. La documentación de diseño está en `docs/superpowers/specs/2026-11-05-epmp-perdida-clientes-design.md`; el README tiene el despliegue.
 
-Backend and frontend are independent Node/npm projects (`backend/`, `frontend/`) with no shared package — always `cd` into the relevant one before running its scripts.
+`backend/` y `frontend/` son proyectos npm independientes, sin paquete compartido: hay que hacer `cd` al que corresponde antes de correr sus scripts. Código y textos de usuario en castellano; los nombres de código también (`torre` es el nodo, `red` es la ciudad).
 
-## Commands
+## Reglas que no se rompen
 
-Backend (from `backend/`):
-- `npm run dev` — run with `node --watch` (auto-restart on file change)
-- `npm start` — run once, no watch
-- No test suite and no lint script exist in the backend.
+- La herramienta solo lee de cnMaestro: únicamente `POST /cn-srv/login` y `GET /0/cn-srv/stats/devices`. TLS no se desactiva: `clienteCnMaestro.js` exige el certificado fijado en `certs/cnmaestro.pem` (huella SHA-256).
+- Un hueco nunca cuenta como caída. Una ronda de más de 25 s se saltea la siguiente y queda como hueco; nunca hay dos rondas a la vez. Si cnMaestro falla, no devuelve lista o la cantidad de equipos cae más de 50 %, no se abre ningún evento.
+- Un dato sin validar nunca detiene el colector: un número no finito pasa a `null` y un `sys.online` no booleano también.
+- Sin `$lookup` por AP, sin consultas sin límite: `maxTimeMS` en toda ruta y ordenamientos sobre índice (Mongo 4.4 falla al ordenar más de 100 MB en memoria).
+- Vocabulario de interfaz: "coincide", nunca "causa". Un reporte de coincidencias no afirma causalidad.
+- `comparador/` son funciones puras: sin reloj, base ni red. El tiempo sale de `muestra.ts` (ms epoch, UTC).
+- No tocar `ngn-app`, `oxidized` ni `ngn-netops` (comparten la VM). No borrar el volumen `maestrohub_mongo_data` (datos de la etapa anterior) sin confirmación expresa.
 
-Frontend (from `frontend/`):
-- `npm run dev` — Vite dev server on port 5173, proxies `/api` and `/socket.io` to `VITE_DEV_PROXY_TARGET` (defaults to `http://localhost:3000`)
-- `npm run build` — production build to `frontend/dist`
-- `npm run lint` — oxlint (config in `frontend/.oxlintrc.json`)
-- `npm run preview` — preview the production build
-- No test suite exists.
+## Comandos
 
-Docker (from repo root, needs `.env` with `MONGO_ROOT_USER`, `MONGO_ROOT_PASSWORD`, `MONGO_DATABASE`, `CNMAESTRO_USER`, `CNMAESTRO_PASS`, optionally `BACKEND_PORT`/`FRONTEND_PORT`):
-- `docker compose -f docker-compose.yml -f docker-compose.dev.yml up` — dev stack: Mongo (port 27017 exposed), backend with `--watch` and a bind mount, Vite dev server on 5173, all hot-reloading from the local source
-- `docker compose up` — production stack: Mongo (internal only), backend built to a slim runner image, frontend built and served via Nginx on `FRONTEND_PORT` (default 8080)
+Backend (`cd backend`):
+- `npm run dev`: `node --watch app.js`. `npm start`: una sola vez.
+- Pruebas, con el Mongo 4.4 temporal: `bash tests/mongo-prueba.sh up`, luego `node --test --test-concurrency=1`, y `bash tests/mongo-prueba.sh down` (levanta `maestrohub-mongo-prueba` en `127.0.0.1:27118`, datos en memoria). Sin ese Mongo las pruebas que lo necesitan fallan a propósito; `SIN_MONGO=1` las saltea de forma explícita. `MONGO_URI_PRUEBA` apunta a otro Mongo.
+- No hay script de lint en el backend.
 
-Required env vars (see `backend/.env`, root `.env`): `MONGO_URI`, `PORT`, `HOST`, `CNMAESTRO_USER`, `CNMAESTRO_PASS`. The backend throws at import time in `capturar_100.controller.js` / `capturar_450.controller.js` if the cnMaestro credentials are missing. Optional: `LOG_LEVEL` (pino, default `info`), `API_KEY` (backend) + matching `VITE_API_KEY` (frontend build arg / `.env`) to turn on API-key auth for REST + Socket.IO — both are unset by default, which keeps everything open (see `middlewares/apiKey.middleware.js`).
+Frontend (`cd frontend`):
+- `npm run dev`: Vite en `:5173`, con proxy de `/api` y `/socket.io` a `VITE_DEV_PROXY_TARGET` (por defecto `http://localhost:3000`).
+- `npm test` (`node --test "src/utils/*.test.js"`), `npm run lint` (oxlint, configuración en `.oxlintrc.json`) y `npm run build`. Antes de dar algo por terminado: `npm test && npm run lint && npm run build`.
 
-## Architecture
+Docker (desde la raíz; necesita `.env`, ver `.env.example`):
+- Producción: `docker compose up -d --build`. Necesita `certs/cnmaestro.pem` y `secretos/.htpasswd` (ambos fuera de git).
+- Desarrollo: `docker compose -f docker-compose.yml -f docker-compose.dev.yml up`. Todo puerto en `127.0.0.1`; sin Nginx ni login.
+- `scripts/acceso-docker-user.sh <rango-CIDR>` limita el puerto de la web (8081) en `DOCKER-USER`. Se ejecuta a mano, con el rango que dé Hernán; no aplicarlo por iniciativa propia.
 
-### Backend request/data flow
+Variables del backend (`app.js` exige las cinco primeras): `MONGO_URI`, `CNMAESTRO_HOST`, `CNMAESTRO_USER`, `CNMAESTRO_PASS`, `CNMAESTRO_CERT_PATH`. Opcionales: `PORT` (3000), `HOST` (por defecto `127.0.0.1`; compose fija `0.0.0.0` porque dentro del contenedor tiene que atender en todas las interfaces y publica solo `127.0.0.1` en el host), `GRABAR_RONDAS` (directorio donde grabar cada ronda cruda en gzip; en compose, `/rondas`), `LOG_LEVEL` (pino, por defecto `info`).
 
-1. **`app.js`** connects to Mongo, creates the Express app + HTTP server, wires Socket.IO (`socket.service.js`), mounts `/api` routes, then starts the capture cron (`jobs/capturas.job.js`).
-2. **`jobs/capturas.job.js`** runs every 5 minutes (`node-cron`, `America/Argentina/Buenos_Aires` TZ). The three servers are independent, so each round launches all three capture entrypoints concurrently (`Promise.allSettled`) instead of sequentially. Two layers of guard prevent overlap: a local `estaEjecutandose` flag (fast in-process short-circuit) and a distributed lock — a single Mongo document (`models/cronLock.model.js`, collection `cronlocks`, TTL 5 min) acquired via a unique-key insert — so that if the backend is ever scaled to multiple replicas, only one of them runs a given round. At the start of each round it also calls `repositories/config.repository.js: cargarConfig()` to refresh the in-memory config cache (see point 5 below). There are three sources, each with its own IP and its own capture controller:
-   - `181.225.12.100` → `controllers/capturar_100.controller.js` → `lib/procesador.100.aps.js` (uses a different field set/shape, historically the "100 server" behaves slightly differently from the other two)
-   - `10.10.128.106` / `10.10.128.107` → `controllers/capturar_450.controller.js` (single `ejecutarCaptura(ipServer)` shared by both) → `lib/procesador.aps.js`
-3. **`services/cnmaestro.service.js`** (`consultarCnMaestro`) logs into a cnMaestro server (`POST /cn-srv/login`) and fetches all AP-mode devices with a fixed field list (`GET .../stats/devices?mode=ap...`). The session (token + cookies) is cached in memory per server for 4 minutes instead of logging in every cycle, and is force-renewed on a 401/403 (one retry). TLS verification is disabled process-wide for these calls (`NODE_TLS_REJECT_UNAUTHORIZED = '0'`) because the on-prem servers use self-signed certs.
-4. Each capture controller runs the same pipeline:
-   - fetch raw devices from cnMaestro
-   - load the current per-IP historical state from Mongo (`repositories/device.repository.js: obtenerEstadoActualMongo` — capped to the last 100 samples per device; the event analyzers only ever look at a short recent window, so this bounds both the query and the in-memory history instead of re-reading a device's entire lifetime every cycle)
-   - load currently-active persistent alarms (`repositories/event.repository.js: obtenerAlarmasActivasMongo`) — only `AP_OFFLINE`, `CPU_HIGH`, `CPU_CRITICAL` are persistent; everything else is transient `INFO`
-   - run the processor (`lib/procesador.aps.js` or `lib/procesador.100.aps.js`) which normalizes raw fields into a `muestra` (sample), appends it to in-memory history, and raises/clears `AP_OFFLINE` alarms
-   - run `services/monitor.service.js: procesarMonitoreoDeAPs`, a pure function that for every AP calls `lib/analisis/cpu.js` (CPU threshold alarms, state machine: none → ACTIVO → RECUPERADO, or HIGH↔CRITICAL level changes) and `lib/analisis/clientes.js` (client-count anomaly detection: instant drop, progressive drop over a rolling window, drop-to-zero, recovery/growth) and *returns* the detected events — thresholds come from a per-device-type profile (`epmp`, `pmp450`, `pmp450i`, `pmp450m`, `ltu`) resolved by `obtenerPerfil()` against the dynamic config cache (see point 5)
-   - the controller merges those events with the offline/recovery ones, persists **all** of them (`repositories/event.repository.js: guardarHistorialMongo`), then persists devices+latest sample (`device.repository.js: guardarDatosProcesadosMongo`) and updated alarm state (`guardarAlarmasActivasMongo`)
-   - only *after* everything above is persisted does it call `socket.service.js: broadcastActualizacion()` once, to push a consistent devices/metrics/events snapshot to all connected clients. (Do not call `procesarMonitoreoDeAPs` and then broadcast before saving `eventosNuevos`/devices — a past version did this and real-time alarms lagged a full cron cycle behind.)
-   - if the whole pipeline throws, the `catch` also writes a `CAPTURE_FAILED` info event (so a failed capture is visible in the event feed instead of silently looking like "no change") and broadcasts
+## Arquitectura
 
-**Important invariant (see comments in `procesador.aps.js` / `procesador.100.aps.js`):** CPU alarms are generated *only* by `lib/analisis/cpu.js`, which respects per-profile thresholds. Do not add a second CPU-alarm code path in the processors — a previous version did this with hardcoded 90/75 thresholds and produced alarms that were created and "recovered" in the same cycle.
+### Flujo del backend
 
-Devices are excluded from processing entirely via `lib/excluidos.js` (`apExcluido`), and alarm thresholds are resolved via `lib/analisis/clientes.js` (`obtenerPerfil`) — both now delegate to `repositories/config.repository.js`, which holds the previously-hardcoded defaults (`PERFILES_DEFAULT`, `EXCLUIDOS_DEFAULT`) and an in-memory cache that can be overridden at runtime from the `configs` Mongo collection via `PUT /api/config/perfiles` / `PUT /api/config/excluidos` (`routes/config.routes.js`), with no redeploy needed. If no override exists, behavior is identical to the old hardcoded values.
+1. `app.js` valida las variables, lee el certificado, conecta a Mongo (`config/db.js`, con `socketTimeoutMS: 60000`), asegura los índices, arma el motor (`motor.reconstruir()` lee su estado guardado; si falla, el proceso sale para que Docker lo reintente), monta las rutas bajo `/api` e inicia el colector.
+2. `colector/colector.js`: una ronda cada 30 s alineada a múltiplos de 30 s. `clienteCnMaestro.js` hace el login y la consulta; `normalizar.js` filtra ePMP y pasa a muestras (nunca lanza); `anilloSm.js` mantiene en memoria las últimas muestras de cada SM. Cada ronda guarda estados, métricas nuevas, transiciones de SM y la muestra de la ronda, y recién entonces llama a `motor.procesarRonda`.
+3. `motor/motor.js`: por ronda corre `comparador/detector.js` (máquina de estados por AP: caída brusca, pérdida total, gradual, AP sin contacto, recuperación, sin recuperación, recaída) y `comparador/agrupador.js` (incidentes de torre y de red). `comparador/salud.js` decide si la ronda es confiable (`normal`, `duda_cnmaestro` o `ceguera`). `motor/cambiosEvento.js` y `cambiosIncidente.js` aplican a la base lo que devuelven; `evidencia.js` congela la evidencia del evento. Un error de una ronda se registra y nunca llega al colector.
+4. `rutas/`: `ahora`, `aps`, `eventos`, `reportes`, `config` y `salud`. Todas validan la query con `leerQuery` (cada clave una sola vez, claves desconocidas dan 400). `reportes/coincidencias.js` calcula el reporte; `rutas/reportes.js` guarda 10 minutos por rango, comparte la promesa entre pedidas iguales y responde 503 `calculo_en_curso` si ya hay otro cálculo.
+5. `sockets.js`: solo emite `ronda` y `alarma`; no manda estado al conectar (la interfaz lo pide por REST).
 
-### Data model (MongoDB via Mongoose)
+Los umbrales iniciales están en `config/umbrales.js`; los efectivos se editan desde `/ajustes` (`PUT /api/config`, validación en `config/ajustes.js`, valor vigente en `config/servicioConfig.js`). Si la base falla se sigue con lo último conocido: un ajuste nunca detiene una ronda.
 
-- **`Device`** (`models/device.model.js`): one document per physical AP, keyed by unique `mac`. Holds identity/config fields (`ip`, `name`, `model`, `tipo`, `sitio`, `nodo`, `firmware`) — not time series data.
-- **`Metric`** (`models/metric.model.js`): one document per captured sample, referencing `device`, indexed on `(device, timestamp desc)`. `strict: false` so processors can add new radio fields without a schema migration.
-- **`Event`** (`models/event.model.js`): both alarms and info events live here, disambiguated by `tipo` and `estado` (`ACTIVO` | `RECUPERADO` | `INFO`). `idEvento` is a stable id used to find-and-update a given alarm's lifecycle (create → update → recover) across capture cycles; INFO events (including `CAPTURE_FAILED`) are deduplicated by a 30s time window around `inicio` (see `guardarHistorialMongo`) rather than by `idEvento`.
-- **`Config`** (`models/config.model.js`): keyed by `clave` (`"perfiles"` | `"excluidos"`), free-form `valor` — see above.
-- **`CronLock`** (`models/cronLock.model.js`): single-document distributed lock for the capture cron, `_id: "captura"`, TTL-expired after 5 min as a safety net.
+### Datos (MongoDB 4.4, driver nativo en `repos/`, esquemas e índices en `modelos/`)
 
-### API surface (`/api/...`)
+`aps` (identidad por MAC), `estado_ap` (un documento por AP y hora), `metricas_ap`, `transiciones_sm`, `eventos`, `incidentes`, `muestras_recolector`, `config` y `config_historial`, y el estado del motor. Retención por índice TTL sobre `fecha`: `estado_ap` y `metricas_ap` 90 días; `muestras_recolector` 30 días; `transiciones_sm`, `eventos`, `incidentes` y `config_historial` 1 año. Se usa Mongo 4.4 porque la CPU virtual de la VM no tiene AVX y Mongo 5 o más nuevo no arranca. Mongoose está fijado en la versión probada contra 4.4.
 
-- `GET /` — health check (always open, even if `API_KEY` is set — Docker's HEALTHCHECK hits this with no headers)
-- `GET /status` — cron status placeholder
-- `GET /devices` — all devices with last-5-sample aggregates
-- `GET /metrics` — dashboard summary counts (total/online/offline), derived from each device's most recent sample's `status`
-- `GET /events?estado=&tipo=&page=&limit=` — paginated (default `limit=50`, max 200), returns `{ items, total, page, limit, pages }`. Not the full history in one shot — see below.
-- `GET /events/resumen` — `{ counts: { ACTIVO, RECUPERADO, INFO }, tipos: [...] }` computed over the *entire* collection regardless of pagination/filters, for dashboard KPIs and the type filter dropdown
-- `GET /ap/:ip` — full detail for one AP: device doc, full metric history (normalized via `utils/normalizeMetric.js`), full event history (`controllers/aps.controller.js`)
-- `GET/PUT /config/perfiles`, `GET/PUT /config/excluidos` — see dynamic config above
+### Seguridad
 
-If `API_KEY` is set in the backend env, every route above except `GET /` requires a matching `x-api-key` header (`middlewares/apiKey.middleware.js`); unset by default (open).
-
-Socket.IO emits one event, `actualizacion-dispositivos`, both on initial client connection and after every capture cycle, built by the shared `construirSnapshot()` helper in `socket.service.js` (used by both the connection handler and `broadcastActualizacion()`, so they can't drift): `{ devices, metrics, events, resumenEventos, timestamp }`, where `events` is capped to the 50 most recent (not the full history — see pagination above) and `resumenEventos` mirrors `GET /events/resumen`. If `API_KEY` is set, the socket handshake requires `auth.apiKey` to match.
+- Nginx (`frontend/nginx.conf`) pide login básico (`/etc/nginx/.htpasswd`, montado desde `secretos/.htpasswd`) para todo método que no sea `GET` o `HEAD` bajo `/api/`, y fija `X-Remote-User` desde el usuario autenticado, pisando lo que mande el cliente. `PUT /api/config` lo exige también en el backend (`exigirUsuario`); los `POST` de `rutas/eventos.js` se apoyan en Nginx. `/socket.io/` no pide login.
+- Contenedores con `no-new-privileges` y `cap_drop: ALL`; Nginx es `nginx-unprivileged` (escucha en 8080 dentro del contenedor); backend y frontend con el sistema de archivos de solo lectura (escribible: `/tmp` y, en el backend, `/rondas`).
+- Versiones fijas de imágenes (`node:22.23.4-alpine`, `nginxinc/nginx-unprivileged:1.30.6-alpine`, `mongo:4.4`) y de dependencias npm. No hay clave de API compartida: el control es el login de Nginx.
 
 ### Frontend
 
-Vite + React 19 SPA (`frontend/src`). `services/api.js` wraps axios (`VITE_API_URL`, default `/api`; adds `x-api-key` from `VITE_API_KEY` if set) for the REST endpoints; components consume the `actualizacion-dispositivos` socket event directly via `socket.io-client` (also sends `auth.apiKey` if `VITE_API_KEY` is set) for live updates. Key views: `Dashboard.jsx` (overview — owns the paginated event list, a "cargar más eventos" button that fetches+merges further pages, and the KPI/filter state derived from `/events/resumen`), `EventTable.jsx` (event/alarm feed, client-side search/pagination over whatever subset `Dashboard` hands it), `MetricsChart.jsx` (echarts/recharts time series), `ApHistoryView.jsx` (single-AP detail, backs `/ap/:ip`). `utils/eventos.js` holds logic shared between `Dashboard.jsx` and `EventTable.jsx` (device matching, date formatting incl. Mongo `Long`-shaped timestamps, category/icon/style-by-event-type) — put new event-display logic there rather than duplicating it into both components. Styling is Tailwind v4 via `@tailwindcss/vite`. Map views use `react-leaflet`/`leaflet`.
-
-In dev, Vite proxies `/api` and `/socket.io` to the backend (`VITE_DEV_PROXY_TARGET`); in prod, Nginx (`frontend/nginx.conf`) serves the built SPA and proxies `/api/` and `/socket.io/` (with upgrade headers) to the `backend:3000` container, so the browser talks to a single origin with no CORS involved.
+SPA de Vite con React 19 y Tailwind 4, en `frontend/src`: `paginas/` (`Ahora`, `Evento`, `Incidente`, `Ap`, `Reportes`, `Ajustes`, `NoEncontrada`), `componentes/`, `hooks/` (`useApi` pide JSON con cancelación; `useTiempoReal` escucha `ronda` y `alarma` y recarga) y `utils/`, donde va la lógica pura con su prueba al lado (`*.test.js`): poner ahí lo que se pueda probar sin el navegador. Las acciones del operador (reconocer, cerrar, guardar ajustes) hacen `fetch` directo y traducen 401, 404 y 409 a mensajes en castellano. En producción Nginx sirve el build y proxea `/api/` y `/socket.io/` a `backend:3000`, de modo que el navegador usa un solo origen y no hay CORS; en desarrollo lo hace el proxy de Vite.

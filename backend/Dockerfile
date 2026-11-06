@@ -1,18 +1,22 @@
 # syntax=docker/dockerfile:1
 
 # ---- Stage 1: instalar dependencias de producción ----
-FROM node:20-alpine AS deps
+FROM node:22.23.4-alpine AS deps
 WORKDIR /app
-COPY package.json package-lock.json* ./
+COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 # ---- Stage 2: imagen final ----
-FROM node:20-alpine AS runner
+FROM node:22.23.4-alpine AS runner
 ENV NODE_ENV=production
 WORKDIR /app
 
 # Usuario no root
 RUN addgroup -S nodejs && adduser -S nodejs -G nodejs
+
+# Destino de GRABAR_RONDAS. Existe en la imagen con dueño nodejs para que el volumen nombrado lo herede
+# (el resto del sistema de archivos va de solo lectura).
+RUN mkdir /rondas && chown nodejs:nodejs /rondas
 
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./

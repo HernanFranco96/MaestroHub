@@ -19,6 +19,10 @@ export async function pedirJson(url, signal) {
     throw new ErrorApi("red", "No se pudo conectar con el servidor");
   }
   if (res.status === 404) throw new ErrorApi("no_encontrado", "No se encontró lo pedido", 404);
+  if (res.status === 503) {
+    const json = await res.json().catch(() => null);
+    if (json?.error === "calculo_en_curso") throw new ErrorApi("servidor", "Hay otro cálculo en curso; reintenta en un momento.", 503);
+  }
   if (!res.ok) throw new ErrorApi("servidor", `El servidor respondió con error ${res.status}`, res.status);
   try {
     return await res.json();

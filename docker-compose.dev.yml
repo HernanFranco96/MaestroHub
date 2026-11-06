@@ -1,19 +1,25 @@
+# Desarrollo con recarga en caliente. Se usa junto al compose principal:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+# Todo puerto publicado queda en 127.0.0.1. Las listas de `ports` y `volumes` se SUMAN al compose principal,
+# por eso donde hay que reemplazar se usa !override.
 services:
   mongodb:
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
 
   backend:
     build:
       target: deps
     command: ["node", "--watch", "app.js"]
+    # Aquí no hay `ports`: el compose principal ya publica 127.0.0.1:${BACKEND_PORT:-3000}.
+    # Con el código montado desde el host el contenedor necesita escribir y ser root sin restricciones de capacidades.
+    read_only: false
+    cap_drop: !reset []
     environment:
       NODE_ENV: development
     volumes:
       - ./backend:/app
       - backend_node_modules:/app/node_modules
-    ports:
-      - "${BACKEND_PORT:-3000}:3000"
     healthcheck:
       disable: true
 
@@ -22,14 +28,17 @@ services:
       target: deps
     working_dir: /app
     command: ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
+    read_only: false
+    cap_drop: !reset []
     environment:
       VITE_API_URL: /api
       VITE_DEV_PROXY_TARGET: http://backend:3000
-    volumes:
+    # En desarrollo no hay Nginx ni login: se reemplazan el puerto 8080 y el montaje de .htpasswd del compose principal.
+    ports: !override
+      - "127.0.0.1:5173:5173"
+    volumes: !override
       - ./frontend:/app
       - frontend_node_modules:/app/node_modules
-    ports:
-      - "5173:5173"
     depends_on:
       backend:
         condition: service_started

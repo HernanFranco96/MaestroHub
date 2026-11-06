@@ -53,7 +53,7 @@ export function filasCsv(r) {
 
 export function armarCsvReporte(filas) {
   const lineas = [COLUMNAS.join(","), ...filas.map((fila) => COLUMNAS.map((c) => celdaCsv(fila[c])).join(","))];
-  return `﻿${lineas.join("\r\n")}\r\n`;
+  return `\uFEFF${lineas.join("\r\n")}\r\n`;
 }
 
 export function crearRutaReportes({ repos, ahora = () => Date.now(), reloj = () => performance.now(), logger = loggerPorDefecto }) {

@@ -14,6 +14,17 @@ services:
     # La VM comparte memoria con ngn-app (3,8 GB sin swap).
     mem_limit: 700m
     cpus: 1.0
+    # El entrypoint de la imagen arranca como root, ajusta dueños en /data/db y baja a mongodb con gosu: por eso esas capacidades y no más.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
@@ -44,9 +55,19 @@ services:
     restart: unless-stopped
     mem_limit: 400m
     cpus: 0.5
+    # Sin privilegios ni capacidades, y sistema de archivos de solo lectura. Lo único escribible es /tmp (memoria)
+    # y /rondas (volumen) para GRABAR_RONDAS.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
     environment:
       NODE_ENV: production
       PORT: 3000
+      # Dentro del contenedor tiene que escuchar en todas las interfaces; el puerto del host queda en 127.0.0.1 (ver ports).
       HOST: 0.0.0.0
       # Usuario propio con readWrite sobre la base; sin credenciales de root.
       # Si la clave tiene caracteres especiales, va codificada como URL.
@@ -55,10 +76,12 @@ services:
       CNMAESTRO_USER: ${CNMAESTRO_USER}
       CNMAESTRO_PASS: ${CNMAESTRO_PASS}
       CNMAESTRO_CERT_PATH: ${CNMAESTRO_CERT_PATH:-certs/cnmaestro.pem}
-      # Opcional: directorio donde se graba cada ronda cruda en gzip (hay que montarlo).
+      # Opcional: directorio donde se graba cada ronda cruda en gzip. Para activarlo: GRABAR_RONDAS=/rondas
+      # (el volumen rondas_epmp está montado ahí). Vacío = no graba.
       GRABAR_RONDAS: ${GRABAR_RONDAS:-}
     volumes:
       - ./certs:/app/certs:ro
+      - rondas_epmp:/rondas
     depends_on:
       mongodb:
         condition: service_healthy
@@ -80,7 +103,6 @@ services:
       retries: 3
       start_period: 15s
 
-  # La Tarea 13 rehace el frontend; mientras tanto sigue declarado.
   frontend:
     build:
       context: ./frontend
@@ -88,20 +110,38 @@ services:
       args:
         VITE_API_URL: /api
         VITE_SOCKET_URL: ""
-        VITE_API_KEY: ${API_KEY:-}
     container_name: maestrohub-frontend
     restart: unless-stopped
     mem_limit: 64m
+    # nginx-unprivileged: corre como usuario 101 y escucha en 8080 dentro del contenedor.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
     depends_on:
       backend:
         condition: service_healthy
+    volumes:
+      # Usuarios que pueden modificar ajustes y reconocer alarmas (login básico). Está fuera de git: ver README.
+      # Si el archivo no existe, `docker compose up` falla con un error claro (create_host_path: false)
+      # en lugar de crear un directorio vacío en su lugar.
+      - type: bind
+        source: ./secretos/.htpasswd
+        target: /etc/nginx/.htpasswd
+        read_only: true
+        bind:
+          create_host_path: false
     networks:
       - maestrohub-net
     logging: *registro
+    # Único puerto abierto a la red; se limita a la red de gestión con scripts/acceso-docker-user.sh.
     ports:
-      - "${FRONTEND_PORT:-8080}:80"
+      - "${FRONTEND_PORT:-8080}:8080"
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:80/"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -113,6 +153,7 @@ networks:
 
 volumes:
   mongo_epmp:
+  rondas_epmp:
   # Datos de la etapa anterior (Mongo con root). Ningún servicio lo monta: se declara
   # como externo y con nombre fijo solo para que `docker compose down -v` no lo borre.
   # No eliminar sin confirmación expresa.

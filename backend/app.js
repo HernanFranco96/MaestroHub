@@ -24,7 +24,8 @@ import { crearRutaReportes } from "./src/rutas/reportes.js";
 import { crearSockets } from "./src/sockets.js";
 
 const PORT = Number(process.env.PORT) || 3000;
-const HOST = process.env.HOST || "0.0.0.0";
+// Fuera de Docker solo escucha en local; compose fija HOST=0.0.0.0 porque dentro del contenedor tiene que atender en todas las interfaces.
+const HOST = process.env.HOST || "127.0.0.1";
 
 const faltan = ["MONGO_URI", "CNMAESTRO_HOST", "CNMAESTRO_USER", "CNMAESTRO_PASS", "CNMAESTRO_CERT_PATH"].filter((n) => !process.env[n]);
 if (faltan.length) {

@@ -10,7 +10,8 @@ export async function conectarDB() {
             throw new Error("La variable de entorno MONGO_URI no está definida.");
         }
 
-        await mongoose.connect(uri);
+        // socketTimeoutMS: una consulta colgada no puede bloquear para siempre (el colector y las rutas usan maxTimeMS, esto es el respaldo).
+        await mongoose.connect(uri, { socketTimeoutMS: 60000 });
         logger.info("Base de datos conectada con éxito");
     } catch (error) {
         logger.error({ err: error }, "Error al conectar a la Base de Datos");

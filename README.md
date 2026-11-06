@@ -5,196 +5,211 @@
 <h1 align="center">MaestroHub</h1>
 
 <p align="center">
-  Centro de monitoreo en tiempo real para Access Points Cambium Networks (ePMP, PMP450/450i/450m, LTU)<br/>
-  administrados desde múltiples servidores <a href="https://www.cambiumnetworks.com/products/software/cnmaestro-network-management/">cnMaestro</a> on-prem.
+  Detecta cuándo empieza una pérdida de clientes en los AP ePMP y muestra qué tenía de distinto ese AP en ese momento.
 </p>
 
 ---
 
-## ¿Qué es esto?
+## Qué hace
 
-MaestroHub sondea periódicamente varios servidores cnMaestro, detecta caídas de AP, picos de CPU y anomalías en la cantidad de clientes conectados, y muestra todo en un dashboard web que se actualiza en vivo por WebSockets — sin necesidad de refrescar la página.
+MaestroHub lee del cnMaestro `181.225.12.100` (solo equipos ePMP) cada 30 segundos, guarda las muestras en MongoDB y compara cada muestra nueva con las anteriores del mismo AP. Cuando los clientes de un AP caen, abre un **evento** con la evidencia congelada de ese momento. Si varios AP de una torre caen a la vez, los agrupa en un **incidente** de torre, y si cae una parte grande de la red, en un incidente de red. Todo se ve en una web que se actualiza por Socket.IO.
 
-- Un **cron** consulta cada servidor cnMaestro cada 5 minutos.
-- Los datos se comparan contra el histórico en **MongoDB** para detectar cambios de estado.
-- Se generan **eventos/alarmas** (AP offline, CPU alta/crítica, caída de clientes instantánea o progresiva, clientes en cero, recuperaciones).
-- Todo se transmite en tiempo real al frontend vía **Socket.IO**, y queda disponible también por REST para consultas históricas.
+La herramienta solo lee. Contra cnMaestro hace únicamente `POST /cn-srv/login` y `GET /0/cn-srv/stats/devices`.
 
-## Características
+En esta versión se quitaron el monitoreo de PMP450 y LTU y los servidores `.106` y `.107`.
 
-- 📡 Monitoreo simultáneo de múltiples servidores cnMaestro, en paralelo.
-- 🚨 Detección de alarmas con perfiles de umbral configurables por tipo de AP (ePMP, PMP450, PMP450i, PMP450m, LTU).
-- 📊 Dashboard en tiempo real: estado de dispositivos, feed de eventos/alarmas, histórico de métricas por AP (throughput, CPU, clientes, frame utilization, etc.).
-- 🔌 Actualizaciones push por WebSocket, con reconexión automática y backoff exponencial.
-- ⚙️ Umbrales de alarma y lista de IPs excluidas **editables sin redeploy** vía API.
-- 🔐 Autenticación opcional por API key (REST + WebSocket).
-- 🐳 Listo para correr con Docker Compose, tanto en desarrollo (hot-reload) como en producción.
+### Qué significa "coincide"
+
+El reporte de coincidencias compara lo que había en los AP antes de los eventos con lo que había en momentos normales de esos mismos AP. Si una condición aparece más (o menos) en los eventos que en los períodos normales, la interfaz dice que **coincide**. Nunca dice que es la causa: una coincidencia puede ser azar y no explica por qué pasó.
+
+### Reglas que no se rompen
+
+- Un hueco (una ronda que no terminó en 25 s, o cnMaestro sin datos) **nunca cuenta como caída**. Si la consulta falla o la cantidad de equipos cae más de 50 %, no se abre ningún evento y se muestra un aviso.
+- Si una ronda se pasa de 25 s, la siguiente se saltea y queda como hueco. Nunca corren dos a la vez.
+- Un dato sin validar no detiene el colector: un número no finito pasa a `null`, y un `sys.online` que no es booleano también.
+- Nada de `$lookup` por AP ni consultas sin límite: toda ruta lleva `maxTimeMS` y los ordenamientos van sobre índice (Mongo 4.4 falla al ordenar más de 100 MB en memoria).
+
+## Pantallas
+
+| URL | Qué muestra |
+|---|---|
+| `/` (Ahora) | Frescura de los datos, resumen, alarmas abiertas agrupadas por incidente y grilla de AP de la última hora |
+| `/eventos/:id`, `/incidentes/:id` | Línea de tiempo, AP y clientes afectados, tabla de evidencia con la antigüedad de cada dato |
+| `/ap/:mac` | Clientes y métricas del AP con los eventos marcados (24 h por defecto, máximo 30 días) |
+| `/reportes` | Reporte de coincidencias y descarga en CSV |
+| `/ajustes` | Umbrales, modelos con umbrales propios y equipos excluidos, con historial de cambios |
 
 ## Arquitectura
 
 ```mermaid
 flowchart LR
-    subgraph cnMaestro["Servidores cnMaestro (on-prem)"]
-        S1["Servidor 1"]
-        S2["Servidor 2"]
-        S3["Servidor 3"]
-    end
-
-    subgraph Backend["Backend · Node.js / Express"]
-        Cron["Cron de capturas\n(cada 5 min, en paralelo)"]
-        Analisis["Analizadores\nCPU · Clientes"]
-        API["API REST"]
-        Sockets["Socket.IO"]
-    end
-
-    Mongo[("MongoDB")]
-    Frontend["Frontend · React\n(dashboard en vivo)"]
-
-    S1 & S2 & S3 -->|login + fetch| Cron
-    Cron --> Analisis
-    Analisis -->|eventos/alarmas| Mongo
-    Cron -->|dispositivos + métricas| Mongo
-    Mongo --> API
-    Mongo --> Sockets
-    API -->|REST| Frontend
-    Sockets -->|actualizacion-dispositivos| Frontend
+    CN["cnMaestro .100"] -->|cada 30 s| Col["Colector"]
+    Col --> Norm["Normaliza (solo ePMP)"]
+    Norm --> Mongo[("MongoDB 4.4")]
+    Norm --> Motor["Motor: detector + agrupador"]
+    Motor --> Mongo
+    Motor -->|ronda, alarma| Sock["Socket.IO"]
+    Mongo --> API["API REST"]
+    API --> Nginx["Nginx (login para escribir)"]
+    Sock --> Nginx
+    Nginx --> Web["Interfaz React"]
 ```
 
-## Stack tecnológico
+Backend (`backend/src`, Node 22, ESM):
 
-| | |
+| Carpeta | Contenido |
 |---|---|
-| **Backend** | Node.js (ESM) · Express 5 · Mongoose 9 · Socket.IO · node-cron · pino |
-| **Frontend** | React 19 · Vite · Tailwind CSS 4 · Socket.IO Client · Axios · Recharts / ECharts · React Leaflet |
-| **Base de datos** | MongoDB 7 |
-| **Infraestructura** | Docker · Docker Compose · Nginx (para servir el build de producción) |
+| `colector/` | `colector.js` (ronda cada 30 s), `clienteCnMaestro.js` (login y consulta, certificado fijado por huella), `normalizar.js`, `anilloSm.js`, `campos.js` |
+| `comparador/` | Funciones puras: `detector.js` (máquina de estados por AP), `agrupador.js` (incidentes), `evidencia.js`, `salud.js` (ceguera o duda de cnMaestro), `estadistica.js` |
+| `motor/` | `motor.js` corre detector y agrupador en cada ronda, persiste y publica |
+| `reportes/` | `coincidencias.js`, el reporte de coincidencias |
+| `repos/` | Acceso a Mongo con el driver nativo: `muestras.js`, `eventos.js`, `lecturas.js`, `config.js` |
+| `rutas/` | Rutas REST bajo `/api` |
+| `config/` | `umbrales.js` (valores iniciales), `ajustes.js`, `servicioConfig.js`, `db.js`, `logger.js` |
+| `modelos/` | Esquemas e índices (incluye los TTL) |
 
-## Estructura del proyecto
+Frontend (`frontend/src`): `paginas/`, `componentes/`, `hooks/` (`useApi`, `useTiempoReal`) y `utils/` (lógica pura con sus pruebas). React 19, Vite, Tailwind 4, Recharts y Socket.IO Client.
 
-```
-MaestroHub/
-├── backend/                 API REST + WebSockets + cron de capturas
-│   └── src/
-│       ├── controllers/     Orquestan cada captura por servidor cnMaestro
-│       ├── services/        cnMaestro (login/fetch), sockets, monitoreo
-│       ├── lib/analisis/    Detección de alarmas (CPU, clientes)
-│       ├── repositories/    Acceso a MongoDB (devices, eventos, config)
-│       ├── models/          Esquemas de Mongoose
-│       ├── routes/          Endpoints REST
-│       ├── middlewares/     Auth por API key
-│       └── jobs/            Cron de capturas
-├── frontend/                 Dashboard (React + Vite)
-│   └── src/
-│       ├── components/       Dashboard, tabla de eventos, gráficos, vista de AP
-│       ├── services/         Cliente REST (axios)
-│       └── utils/            Lógica compartida entre componentes
-├── docs/                     Documentación de revisiones/mejoras del proyecto
-├── docker-compose.yml         Stack de producción
-└── docker-compose.dev.yml     Overrides para desarrollo (hot-reload)
-```
+### Por qué MongoDB 4.4
 
-## Puesta en marcha
+La CPU virtual de la VM no tiene instrucciones AVX y MongoDB 5 o más nuevo no arranca sin ellas. Por eso la imagen es `mongo:4.4` y Mongoose está fijado en una versión probada contra 4.4. No subir de versión sin comprobar antes que la VM tenga AVX.
 
-### Con Docker (recomendado)
+### Retención de datos
 
-Requisitos: Docker y Docker Compose.
+| Colección | Retención |
+|---|---|
+| `estado_ap`, `metricas_ap` | 90 días |
+| `muestras_recolector` | 30 días |
+| `transiciones_sm`, `eventos`, `incidentes`, `config_historial` | 1 año |
+| `aps`, `config`, estado del motor | sin vencimiento |
 
-1. Creá un archivo `.env` en la raíz del proyecto:
+Se aplica con índices TTL sobre el campo `fecha`.
 
-   ```env
-   NODE_ENV=production
-   BACKEND_PORT=3000
-   FRONTEND_PORT=8080
+### Umbrales iniciales
 
-   MONGO_ROOT_USER=admin
-   MONGO_ROOT_PASSWORD=cambiar-esta-clave
-   MONGO_DATABASE=maestrohub
+Están en `backend/src/config/umbrales.js` y se pueden cambiar desde `/ajustes` sin desplegar. Son valores iniciales, a revisar tras dos semanas de datos reales: `caidaPct` 30, `caidaMin` 5, `ventana` 10, `minMuestras` 5, `ventanaGradual` 20, `recuperaPct` 90, `recuperaMuestras` 4, `sinRecuperacionMs` 7200000, `recaidaMs` 1800000, `muestrasSinContacto` 2, `incidenteTorreAps` 3, `incidenteVentanaMs` 60000, `incidenteCierreMs` 900000, `redPct` 25, `dudaCnMaestroPct` 50, `cegueraCaidaPct` 50, `huecoReiniciaMs` 600000.
 
-   CNMAESTRO_USER=usuario-cnmaestro
-   CNMAESTRO_PASS=clave-cnmaestro
+## Despliegue
 
-   # Opcional: protege la API y los sockets con una API key
-   # API_KEY=
+Requisitos: Docker y Docker Compose en la VM. El stack son tres contenedores: `maestrohub-mongodb`, `maestrohub-backend` y `maestrohub-frontend` (Nginx).
 
-   # Opcional: nivel de log (debug | info | warn | error)
-   # LOG_LEVEL=info
-   ```
-
-2. **Desarrollo** (hot-reload en backend y frontend, Mongo expuesto en `27017`):
+1. **Certificado de cnMaestro.** La herramienta no desactiva TLS: exige que el servidor presente exactamente el certificado guardado en `certs/cnmaestro.pem` (compara la huella SHA-256). Para guardarlo, desde una red que llegue al servidor:
 
    ```bash
-   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+   mkdir -p certs
+   openssl s_client -connect 181.225.12.100:443 </dev/null 2>/dev/null | openssl x509 > certs/cnmaestro.pem
+   openssl x509 -in certs/cnmaestro.pem -noout -subject -enddate -fingerprint -sha256   # revisar que sea el esperado
    ```
 
-   - Frontend: http://localhost:5173
-   - Backend: http://localhost:3000/api
+   `certs/` está fuera de git. Si el servidor renueva su certificado hay que repetir este paso y reiniciar el backend.
 
-3. **Producción** (build optimizado, frontend servido por Nginx):
+2. **Variables de entorno.** `cp .env.example .env` y completar los valores. Nombres: `MONGO_ROOT_USER`, `MONGO_ROOT_PASSWORD`, `MONGO_DATABASE`, `MONGO_APP_USER`, `MONGO_APP_PASSWORD`, `CNMAESTRO_HOST`, `CNMAESTRO_USER`, `CNMAESTRO_PASS`, `CNMAESTRO_CERT_PATH`, `BACKEND_PORT`, `FRONTEND_PORT`, `GRABAR_RONDAS`. Si existe, conviene una cuenta de solo lectura de cnMaestro. Si `MONGO_APP_PASSWORD` tiene caracteres especiales, va codificada como URL. El usuario `MONGO_APP_USER` (permiso `readWrite` solo sobre su base) lo crea `backend/mongo-init/01-usuario.js` **únicamente al crear el volumen vacío**: cambiar esas variables después no cambia el usuario ya creado.
+
+3. **Usuarios que pueden escribir.** Modificar ajustes y reconocer o cerrar alarmas exige login. Nginx lee `./secretos/.htpasswd` (carpeta ignorada por git, montada como solo lectura):
+
+   ```bash
+   mkdir -p secretos
+   openssl passwd -apr1 | sed 's/^/hernan:/' >> secretos/.htpasswd   # pide la clave dos veces; repetir por cada persona cambiando el nombre
+   chmod 644 secretos/.htpasswd
+   ```
+
+   `frontend/.htpasswd.example` explica el formato. El nombre de usuario queda en el historial de ajustes. **Si el archivo no existe**, `docker compose up` falla con un error de montaje, a propósito, para no arrancar sin login. Si existe pero está vacío o Nginx no puede leerlo, la web se ve igual y las escrituras responden 401 o 403. Para agregar o quitar personas basta editar el archivo: Nginx lo relee en cada pedido y no hace falta reiniciar.
+
+4. **Levantar el stack:**
 
    ```bash
    docker compose up -d --build
+   docker compose ps          # los tres deben quedar "healthy"
+   docker compose logs -f backend
    ```
 
-   - Frontend: http://localhost:8080 (o el puerto definido en `FRONTEND_PORT`)
-   - Backend: http://localhost:3000/api (o el puerto definido en `BACKEND_PORT`)
+   La web queda en `http://<ip-de-la-vm>:${FRONTEND_PORT}` (se usa el 8081). Mongo no publica ningún puerto y el backend solo publica `127.0.0.1:${BACKEND_PORT}`.
 
-### Sin Docker
+5. **Limitar quién llega al puerto de la web.** Docker publica el puerto sin pasar por el firewall del sistema, por eso se limita en la cadena `DOCKER-USER`. El script lo hace y no se ejecuta solo: necesita el rango de la red de gestión.
 
-**Backend** (necesita una instancia de MongoDB accesible y Node 20+):
+   ```bash
+   sudo scripts/acceso-docker-user.sh <rango-CIDR>              # ejemplo: 10.10.128.0/24
+   sudo scripts/acceso-docker-user.sh --persistir <rango-CIDR>  # que se vuelva a aplicar en cada arranque (servicio de systemd)
+   sudo scripts/acceso-docker-user.sh --estado                  # ver las reglas
+   sudo scripts/acceso-docker-user.sh --quitar                  # deshacer
+   ```
+
+   Es idempotente, valida el rango antes de tocar nada y acepta `--puerto N` si no se usa el 8081 (el predeterminado). Después de aplicarlo hay que comprobar desde un equipo dentro del rango y desde uno fuera.
+
+6. **Comprobar:**
+
+   ```bash
+   curl -s http://127.0.0.1:${BACKEND_PORT:-3000}/api/salud                                 # última ronda, huecos, AP conocidos
+   curl -s -o /dev/null -w '%{http_code}\n' -X PUT http://<ip>:8081/api/config            # 401 sin usuario
+   curl -s -o /dev/null -w '%{http_code}\n' http://<ip>:8081/api/ahora                    # 200 sin usuario
+   ```
+
+### Seguridad en pocas líneas
+
+- Escrituras (cualquier método que no sea `GET` o `HEAD` bajo `/api/`: `PUT`, `POST`, etc.): login básico en Nginx. Nginx fija `X-Remote-User` con el usuario autenticado y pisa lo que mande el cliente; sin login el pedido no llega al backend. `Authorization` no se reenvía.
+- El backend confía en `X-Remote-User`, por lo que solo debe ser alcanzable por Nginx y por `127.0.0.1` de la VM. Quien tenga shell en la VM podría llamarlo directo en `127.0.0.1:${BACKEND_PORT}`.
+- `/socket.io/` no pide login: solo publica datos de lectura.
+- Contenedores con `no-new-privileges` y `cap_drop: ALL` (Mongo conserva solo las capacidades que necesita su entrypoint). Nginx sin root (`nginx-unprivileged`, escucha en 8080 dentro del contenedor) y backend y frontend con el sistema de archivos de solo lectura. No hay `cors()` abierto: el navegador usa un solo origen.
+- Imágenes con versión fija: `node:22.23.4-alpine`, `nginxinc/nginx-unprivileged:1.30.6-alpine` y `mongo:4.4`. Dependencias npm con versión exacta y `npm ci` en las imágenes. Al reconstruir conviene correr `npm audit --omit=dev` en `backend` y en `frontend`.
+
+### Grabar las rondas crudas (opcional)
+
+Con `GRABAR_RONDAS=/rondas` en `.env`, el colector guarda cada ronda cruda en gzip en el volumen `rondas_epmp` (`ronda-<ts>.json.gz`). Para copiarlas: `docker cp maestrohub-backend:/rondas ./rondas`. Sirven para armar pruebas con datos reales (`backend/scripts/anonimizar-grabacion.js`). Vacío significa que no graba.
+
+## Desarrollo
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+```
+
+Backend con `node --watch` y Vite con recarga en caliente; sin Nginx ni login. Todo puerto queda en `127.0.0.1`: web en `http://127.0.0.1:5173`, API en `http://127.0.0.1:3000/api` y Mongo en `127.0.0.1:27017`.
+
+Sin Docker: `cd backend && npm ci && npm run dev` (necesita `MONGO_URI` y las variables de cnMaestro; sin `HOST` escucha solo en `127.0.0.1`) y `cd frontend && npm ci && npm run dev` (Vite en `:5173`, con proxy a `/api` y `/socket.io`).
+
+## Pruebas
+
+Backend, con un Mongo 4.4 temporal (`127.0.0.1:27118`, datos en memoria) que solo toca el contenedor `maestrohub-mongo-prueba`:
 
 ```bash
 cd backend
-npm install
-# Crear un archivo .env con MONGO_URI, PORT, HOST, CNMAESTRO_USER, CNMAESTRO_PASS
-# (ver tabla de variables de entorno más abajo)
-npm run dev             # con --watch, o `npm start` para correr una sola vez
+bash tests/mongo-prueba.sh up
+node --test --test-concurrency=1
+bash tests/mongo-prueba.sh down
 ```
 
-**Frontend:**
+Sin ese Mongo, las pruebas que lo necesitan **fallan** a propósito. Con `SIN_MONGO=1 node --test --test-concurrency=1` se saltean de forma explícita (con aviso) y corren solo las demás. Se puede apuntar a otro Mongo con `MONGO_URI_PRUEBA`.
+
+Frontend:
 
 ```bash
 cd frontend
-npm install
-npm run dev              # Vite dev server en :5173, proxea /api y /socket.io al backend
+npm test && npm run lint && npm run build
 ```
 
-## Variables de entorno
+## API
 
-### Backend
-
-| Variable | Obligatoria | Descripción |
-|---|---|---|
-| `MONGO_URI` | Sí | Cadena de conexión a MongoDB |
-| `PORT` / `HOST` | No | Puerto y host de escucha (default `3000` / `0.0.0.0`) |
-| `CNMAESTRO_USER` / `CNMAESTRO_PASS` | Sí | Credenciales usadas para autenticarse contra los servidores cnMaestro |
-| `LOG_LEVEL` | No | Nivel de log de `pino` (default `info`) |
-| `API_KEY` | No | Si se define, exige el header `x-api-key` (REST) y `auth.apiKey` (WebSocket) en cada request |
-
-### Frontend
-
-| Variable | Obligatoria | Descripción |
-|---|---|---|
-| `VITE_API_URL` | No | Base de la API REST (default `/api`) |
-| `VITE_SOCKET_URL` | No | URL del servidor de sockets (default: mismo origen) |
-| `VITE_API_KEY` | No | Debe coincidir con `API_KEY` del backend si está activada |
-
-## API REST
-
-Todos los endpoints están bajo `/api`.
+Todo bajo `/api`. Los tiempos son milisegundos epoch.
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `GET` | `/` | Health check |
-| `GET` | `/devices` | Dispositivos con sus últimas muestras y promedios |
-| `GET` | `/metrics` | Resumen (total / online / offline) |
-| `GET` | `/events?estado=&tipo=&page=&limit=` | Historial de eventos, paginado |
-| `GET` | `/events/resumen` | Conteo de eventos por estado + tipos existentes |
-| `GET` | `/ap/:ip` | Detalle completo de un AP: dispositivo, histórico de métricas y eventos |
-| `GET` / `PUT` | `/config/perfiles` | Umbrales de alarma por tipo de AP |
-| `GET` / `PUT` | `/config/excluidos` | IPs excluidas del monitoreo |
+| `GET` | `/api` | Chequeo de Docker (`{"status":"ok"}`) |
+| `GET` | `/salud` | Última ronda, última exitosa, error, rondas y huecos de hoy, AP conocidos y en línea |
+| `GET` | `/ahora` | Salud, resumen, alarmas y grilla de la última hora (se recalcula una vez por ronda) |
+| `GET` | `/aps` | Identidades de AP |
+| `GET` | `/ap/:mac?desde=&hasta=` | Clientes, métricas y eventos de un AP (24 h por defecto, máximo 30 días, series reducidas a 1.000 puntos) |
+| `GET` | `/eventos?desde=&hasta=&torre=&clase=&estado=&mac=&incidenteId=&page=&limit=` | Eventos paginados (`limit` por defecto 50, máximo 200) |
+| `GET` | `/eventos.csv` | Mismos filtros, en CSV |
+| `GET` | `/eventos/:id`, `/incidentes/:id` | Detalle con evidencia |
+| `POST` | `/eventos/:id/reconocer`, `/eventos/:id/cerrar`, `/incidentes/:id/reconocer` | Acciones del operador (con login) |
+| `GET` | `/config` | Umbrales, modelos con umbrales propios, excluidos e historial |
+| `PUT` | `/config` | Guarda los ajustes con validación estricta (con login) |
+| `GET` | `/reportes/coincidencias?desde=&hasta=&torre=` | Reporte de coincidencias (30 días por defecto, máximo 90; caché de 10 minutos; un solo cálculo a la vez, si hay otro responde 503) |
+| `GET` | `/reportes/coincidencias.csv` | Lo mismo en CSV (UTF-8 con BOM) |
 
-Además, el servidor emite el evento de Socket.IO `actualizacion-dispositivos` (al conectar y tras cada ronda de captura) con dispositivos, métricas, los eventos más recientes y un resumen agregado, para actualizar el dashboard en tiempo real.
+Socket.IO emite `ronda` y `alarma`. No manda el estado al conectar: la interfaz lo pide por REST.
 
-## Documentación adicional
+## Documentación
 
-El directorio [`docs/`](./docs) contiene el detalle de revisiones de código y mejoras aplicadas al proyecto (bugs corregidos, decisiones de arquitectura, cómo probar cada cambio).
+- `docs/superpowers/specs/2026-11-05-epmp-perdida-clientes-design.md`: diseño de esta versión.
+- `docs/superpowers/plans/2026-11-05-epmp-perdida-clientes.md`: plan de implementación.
+- `docs/MEJORAS_IMPLEMENTADAS_2026-09-02.md` y `docs/REVISION_CODIGO_2026-09-02.md`: historia de la versión anterior (multiservidor). No describen el código actual.

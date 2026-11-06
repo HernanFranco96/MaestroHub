@@ -6,6 +6,7 @@ export function estadoInicialAgrupador() {
   return {
     pendientes: [], // inicios recientes, solo durante la ventana: [{ mac, torre, eventoId, ts }]
     abiertos: [],   // eventoId de eventos de AP abiertos
+    inciertos: [],  // eventos abiertos con inicio incierto: [{ eventoId, torre }]; no abren incidente pero se unen al de su torre
     prolongados: [], // eventoId abiertos con sin contacto prolongado: siguen abiertos pero no retienen su incidente
     torres: {},     // clave de torre -> incidente
     red: null,      // incidente de red; incidente: { clave, eventoIds, ultimoCierreTs, rotulo? }
@@ -20,6 +21,7 @@ export function agrupar(estadoPrevio, cambiosConAp, ts, total, umbrales = umbral
   const salida = [];
   const abierto = (id) => e.abiertos.includes(id);
   e.prolongados ??= [];
+  e.inciertos ??= [];
   const abiertoInc = (inc) => inc.eventoIds.some((id) => abierto(id) && !e.prolongados.includes(id));
 
   // Une ids al incidente; emite "suma" solo si aporta ids nuevos.
@@ -41,6 +43,7 @@ export function agrupar(estadoPrevio, cambiosConAp, ts, total, umbrales = umbral
     if (t === "cierra") {
       e.abiertos = e.abiertos.filter((id) => id !== eventoId);
       e.prolongados = e.prolongados.filter((id) => id !== eventoId);
+      e.inciertos = e.inciertos.filter((p) => p.eventoId !== eventoId);
       const inc = [e.red, ...Object.values(e.torres)].find((i) => i && i.eventoIds.includes(eventoId));
       if (inc) inc.ultimoCierreTs = Math.max(inc.ultimoCierreTs ?? -Infinity, cambio.finTs ?? ts);
       continue;
@@ -54,7 +57,9 @@ export function agrupar(estadoPrevio, cambiosConAp, ts, total, umbrales = umbral
     if (dueno) dueno.ultimoCierreTs = null;
     else if (tk != null && e.torres[tk]) sumar(e.torres[tk], "torre", [eventoId]);
     else if (e.red) sumar(e.red, "red", [eventoId]);
-    if (cambio.clase !== CLASE_GRADUAL) {
+    if (cambio.inicioIncierto === true) {
+      if (!e.inciertos.some((p) => p.eventoId === eventoId)) e.inciertos.push({ eventoId, torre: torre ?? null });
+    } else if (cambio.clase !== CLASE_GRADUAL) {
       const tsEv = t === "abre" ? cambio.inicioTs : ts;
       e.pendientes.push({ mac, torre: torre ?? null, eventoId, ts: tsEv });
     }
@@ -98,6 +103,8 @@ export function agrupar(estadoPrevio, cambiosConAp, ts, total, umbrales = umbral
       // Los eventos de la ventana que ya estan en una torre que sigue abierta se quedan en ella.
       const enTorres = new Set(Object.values(e.torres).flatMap((i) => i.eventoIds));
       w.filter((p) => !enTorres.has(p.eventoId)).forEach((p) => meter(p.eventoId));
+      const torresVentana = new Set(w.filter((p) => p.torre != null).map((p) => String(p.torre)));
+      e.inciertos.filter((p) => torresVentana.has(String(p.torre)) && !enTorres.has(p.eventoId)).forEach((p) => meter(p.eventoId));
       e.red = { clave: "red", eventoIds: ids, ultimoCierreTs: null };
       const apertura = { tipo: "abre", alcance: "red", clave: "red", eventoIds: [...ids] };
       if (rotulo) { e.red.rotulo = rotulo; apertura.rotulo = rotulo; }
@@ -118,7 +125,9 @@ export function agrupar(estadoPrevio, cambiosConAp, ts, total, umbrales = umbral
     for (const [k, lista] of porTorre) {
       const w = buscarVentana(lista, (v) => v.length >= u.incidenteTorreAps);
       if (!w) continue;
+      // También los de inicio incierto de esa torre que ya estaban abiertos y sin incidente.
       const ids = w.map((p) => p.eventoId);
+      for (const p of e.inciertos) if (String(p.torre) === k && !ids.includes(p.eventoId)) ids.push(p.eventoId);
       e.torres[k] = { clave: lista[0].torre, eventoIds: ids, ultimoCierreTs: null, aperturaTs: ts };
       salida.push({ tipo: "abre", alcance: "torre", clave: lista[0].torre, eventoIds: [...ids] });
     }

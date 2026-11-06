@@ -112,6 +112,7 @@ export function armarAhora({ identidades, estados, abiertos, cerrados, incidente
   ].sort((a, b) => b.inicioTs - a.inicioTs);
   const sinContactoProlongado = prolongados.map((e) => ({
     id: e._id, mac: e.mac, nombreAp: e.nombreAp ?? null, torre: e.torre ?? null, clase: e.clase, estado: e.estado, inicioTs: e.inicioTs,
+    ...(e.inicioIncierto === true ? { inicioIncierto: true } : {}),
   }));
 
   return { apsConocidos: identidades.length, cuerpo: { resumen, alarmas, sinContactoProlongado, grilla: { pasos, filas } } };

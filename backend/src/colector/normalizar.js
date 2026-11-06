@@ -25,6 +25,7 @@ function normalizarAp(e, mac) {
     clientesOnline: num(e.online),
     clientesOffline: num(e.offline),
     nosta: num(sys.nosta),
+    dnTime: num(sys.dnTime),
     lstUpd: e.lstUpd ?? null,
     motivoCaida: primerCodigo(sys.lastCls),
     motivoReinicio: primerCodigo(sys.lastRbt),

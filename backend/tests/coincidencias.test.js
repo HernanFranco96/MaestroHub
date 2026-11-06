@@ -4,7 +4,7 @@ import fs from "node:fs";
 import express from "express";
 import mongoose from "mongoose";
 import { conectarMongoPrueba } from "./conectarMongo.js";
-import { banderasReporte, compararConControl, elegirPares, fisherBilateral, horaLocal, vectoresDeCasos } from "../src/reportes/coincidencias.js";
+import { armarReporte, banderasReporte, compararConControl, elegirPares, fisherBilateral, horaLocal, vectoresDeCasos } from "../src/reportes/coincidencias.js";
 import { armarEvidencia } from "../src/comparador/evidencia.js";
 
 const motivoSalto = await conectarMongoPrueba();
@@ -79,6 +79,31 @@ describe("compararConControl", () => {
 const evEv = (mac, inicioTs, activo, o = {}) => ({
   _id: `${mac}|${inicioTs}`, mac, inicioTs,
   episodios: [{ inicioTs, evidencia: { valores: [{ campo: "cpu", estado: activo ? "fuera" : "normal" }], cambiosDiscretos: [], ultimosDiscretos: {} } }], ...o,
+});
+
+describe("C3: reportes con inicio incierto", () => {
+  it("porHora_excluye_los_inciertos_pero_siguen_contando_como_eventos", () => {
+    const hora = new Date(1700000000000);
+    const r = armarReporte({
+      eventos: [
+        { _id: "a|1", mac: "a", inicioTs: hora.getTime(), episodios: [{}] },
+        { _id: "b|1", mac: "b", inicioTs: hora.getTime(), inicioIncierto: true, episodios: [{}] },
+      ],
+      identidades: new Map(),
+      controles: [],
+    });
+    assert.equal(r.eventos, 2);
+    assert.equal(r.porHora.reduce((s, h) => s + h.eventos, 0), 1);
+  });
+  it("el_vector_de_un_incidente_no_sale_de_un_evento_incierto", () => {
+    const evidencia = (cpu) => ({ valores: [{ campo: "cpu", estado: cpu }], cambiosDiscretos: [] });
+    const v = vectoresDeCasos([
+      { _id: "a|1", mac: "a", inicioTs: 100, inicioIncierto: true, incidenteId: "i", episodios: [{ inicioTs: 100, evidencia: evidencia("fuera") }] },
+      { _id: "b|1", mac: "b", inicioTs: 900, incidenteId: "i", episodios: [{ inicioTs: 900, evidencia: evidencia("normal") }] },
+    ]);
+    assert.equal(v.length, 1);
+    assert.equal(v[0].some((c) => c.condicion === "cpu_fuera" && c.activa), false);
+  });
 });
 
 describe("casos", () => {

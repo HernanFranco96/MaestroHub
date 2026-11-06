@@ -56,6 +56,8 @@ export async function guardarEstados(ts, aps) {
             enLinea: a.enLinea ?? null,
             lstUpd: a.lstUpd ?? null,
             hueco: a.hueco === true,
+            // Solo sin contacto: para reproducir la ronda tras un reinicio con el mismo inicio, sin engordar la serie.
+            ...(a.enLinea === false && esNumero(a.dnTime) ? { dn: a.dnTime } : {}),
           },
         },
       },

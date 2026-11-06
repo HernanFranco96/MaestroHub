@@ -300,4 +300,47 @@ describe("C1: sin contacto prolongado no retiene el incidente", () => {
     assert.deepEqual(s.estado.prolongados, []);
   });
 });
+
+describe("C3: eventos con inicio incierto", () => {
+  const incierto = (i, torre, ts) => abre(i, torre, ts, { inicioIncierto: true, clase: "ap_sin_contacto" });
+  it("no_cuentan_para_abrir_un_incidente_de_torre", () => {
+    const s = sim();
+    assert.deepEqual(s.paso(T0, [incierto(1, "T", T0), incierto(2, "T", T0), incierto(3, "T", T0), incierto(4, "T", T0)]), []);
+    assert.deepEqual(s.estado.torres, {});
+  });
+  it("no_cuentan_para_abrir_un_incidente_de_red", () => {
+    const s = sim(4);
+    assert.deepEqual(s.paso(T0, [incierto(1, "A", T0), incierto(2, "B", T0)]), []);
+    assert.equal(s.estado.red, null);
+  });
+  it("se_unen_si_la_torre_abre_uno_incluidos_los_que_ya_estaban_abiertos", () => {
+    const s = sim();
+    s.paso(T0, [incierto(1, "T", T0), incierto(2, "T", T0), incierto(9, "OTRA", T0)]);
+    const c = s.paso(T0 + 10 * MIN, [abre(3, "T", T0 + 10 * MIN), abre(4, "T", T0 + 10 * MIN), abre(5, "T", T0 + 10 * MIN)]);
+    const ap = c.find((x) => x.tipo === "abre");
+    assert.deepEqual([...ap.eventoIds].sort(), ["E1", "E2", "E3", "E4", "E5"]);
+    assert.ok(!s.estado.torres.T.eventoIds.includes("E9"));
+  });
+  it("uno_cerrado_antes_no_se_une", () => {
+    const s = sim();
+    s.paso(T0, [incierto(1, "T", T0), incierto(2, "T", T0)]);
+    s.paso(T0 + MIN, [cierra(1, "T", T0 + MIN)]);
+    const c = s.paso(T0 + 10 * MIN, [abre(3, "T", T0 + 10 * MIN), abre(4, "T", T0 + 10 * MIN), abre(5, "T", T0 + 10 * MIN)]);
+    assert.deepEqual([...c.find((x) => x.tipo === "abre").eventoIds].sort(), ["E2", "E3", "E4", "E5"]);
+  });
+  it("uno_que_abre_con_el_incidente_ya_abierto_se_suma", () => {
+    const s = sim();
+    s.paso(T0, [abre(3, "T", T0), abre(4, "T", T0), abre(5, "T", T0)]);
+    const c = s.paso(T0 + MIN, [incierto(1, "T", T0 + MIN)]);
+    assert.deepEqual(c, [{ tipo: "suma", alcance: "torre", clave: "T", eventoIds: ["E1"] }]);
+  });
+  it("se_unen_al_incidente_de_red_si_su_torre_esta_en_la_ventana", () => {
+    const s = sim(8);
+    s.paso(T0, [incierto(1, "A", T0), incierto(9, "Z", T0)]);
+    const c = s.paso(T0 + 10 * MIN, [abre(2, "A", T0 + 10 * MIN), abre(3, "B", T0 + 10 * MIN), abre(4, "B", T0 + 10 * MIN)]);
+    const ap = c.find((x) => x.tipo === "abre" && x.alcance === "red");
+    assert.ok(ap.eventoIds.includes("E1"));
+    assert.ok(!ap.eventoIds.includes("E9"), "Z no está en la ventana");
+  });
+});
 });

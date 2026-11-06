@@ -10,6 +10,7 @@ export function estadoInicial() {
     falsas: 0,            // muestras enLinea:false seguidas
     primeraFalsaTs: null, // ts de la primera falsa de la racha
     ultimoTs: null,       // ts de la última muestra procesada (para detectar huecos largos)
+    ultimoEnLineaTs: null, // ts de la última muestra válida en línea: sin ella no se sabe cuándo empezó una caída
     evento: null,         // { clase, inicioTs, referencia, recup, enLineaDesde }
     cerrado: null,        // último cierre "recuperado", para reabrir: { clase, inicioTs, referencia, finTs }
   };
@@ -28,6 +29,23 @@ function esGradual(buf, u) {
   if (!esCaida(ini, fin, u)) return null;
   for (let i = 1; i < v.length; i++) if (esCaida(v[i - 1], v[i], u)) return null; // hay salto brusco
   return ini;
+}
+
+// sys.dnTime: se aceptan ms o s epoch; cualquier otra cosa no sirve.
+export function dnTimeMs(v) {
+  if (!Number.isFinite(v)) return null;
+  if (v >= 1e12) return v;
+  return v >= 1e9 ? v * 1000 : null;
+}
+
+// Una caída que no se vio empezar (primer contacto o hueco largo) es incierta, con o sin dnTime. El dnTime vale como
+// inicio real si es anterior a la primera muestra falsa y posterior a la última vez que se vio el AP en línea.
+function inicioSinContacto(e, muestra, u) {
+  const previa = e.ultimoEnLineaTs ?? null;
+  const incierto = previa === null || e.primeraFalsaTs - previa > u.huecoReiniciaMs;
+  const dn = dnTimeMs(muestra.dnTime);
+  const plausible = dn !== null && dn < e.primeraFalsaTs && (previa === null || dn >= previa);
+  return { ...(plausible ? { inicioReal: dn } : {}), ...(incierto ? { inicioIncierto: true } : {}) };
 }
 
 export function evaluar(estadoPrevio, muestra, umbrales = umbralesIniciales) {
@@ -65,13 +83,13 @@ export function evaluar(estadoPrevio, muestra, umbrales = umbralesIniciales) {
 
   // Abre un evento; si cierra "recuperado" hace menos de recaidaMs, lo reabre con el inicio original
   // y la `referencia` que decidio quien llama.
-  const abrir = (clase, inicioTs, referencia, enLineaDesde) => {
+  const abrir = (clase, inicioTs, referencia, enLineaDesde, extra = {}) => {
     const k = e.cerrado;
     if (k && inicioTs - k.finTs <= u.recaidaMs) {
-      cambios.push({ tipo: "reabre", clase, inicioTs: k.inicioTs, referencia });
+      cambios.push({ tipo: "reabre", clase, inicioTs: k.inicioTs, referencia, ...(extra.inicioIncierto ? { inicioIncierto: true } : {}) });
       e.evento = { clase, inicioTs: k.inicioTs, referencia, recup: 0, enLineaDesde };
     } else {
-      cambios.push({ tipo: "abre", clase, inicioTs, referencia });
+      cambios.push({ tipo: "abre", clase, inicioTs, referencia, ...extra });
       e.evento = { clase, inicioTs, referencia, recup: 0, enLineaDesde };
     }
     e.cerrado = null;
@@ -89,7 +107,7 @@ export function evaluar(estadoPrevio, muestra, umbrales = umbralesIniciales) {
       }
     } else if (e.falsas >= u.muestrasSinContacto) {
       const med = e.ventana.length >= u.minMuestras ? mediana(e.ventana.map((m) => m.c)) : null;
-      abrir("ap_sin_contacto", e.primeraFalsaTs, e.cerrado?.referencia ?? med, null);
+      abrir("ap_sin_contacto", e.primeraFalsaTs, e.cerrado?.referencia ?? med, null, inicioSinContacto(e, muestra, u));
     }
     return { estado: e, cambios };
   }
@@ -97,6 +115,7 @@ export function evaluar(estadoPrevio, muestra, umbrales = umbralesIniciales) {
   // enLinea === true
   e.falsas = 0;
   e.primeraFalsaTs = null;
+  e.ultimoEnLineaTs = ts;
 
   if (e.evento) {
     const ev = e.evento;

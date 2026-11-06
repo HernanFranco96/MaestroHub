@@ -16,7 +16,7 @@ const TREINTA_DIAS_MS = 30 * 86400000;
 const COLUMNAS = [
   ["id", (e) => e._id], ["mac", (e) => e.mac], ["nombreAp", (e) => e.nombreAp], ["torre", (e) => e.torre],
   ["clase", (e) => e.clase], ["estado", (e) => e.estado], ["cierre", (e) => e.cierre],
-  ["inicioTs", (e) => e.inicioTs], ["finTs", (e) => e.finTs],
+  ["inicioTs", (e) => e.inicioTs], ["inicioIncierto", (e) => e.inicioIncierto], ["finTs", (e) => e.finTs],
   ["inicio", (e) => iso(e.inicioTs)], ["fin", (e) => iso(e.finTs)],
   ["repeticiones", (e) => e.repeticiones], ["confirmada", (e) => e.confirmada],
   ["incidenteId", (e) => e.incidenteId], ["sinContactoProlongado", (e) => e.sinContactoProlongado],

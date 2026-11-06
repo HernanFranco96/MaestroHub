@@ -6,7 +6,7 @@ import EstadoBadge from "../componentes/EstadoBadge.jsx";
 import LineaTiempo from "../componentes/LineaTiempo.jsx";
 import TablaEvidencia from "../componentes/TablaEvidencia.jsx";
 import { useApi } from "../hooks/useApi.js";
-import { CLASES, episodioConEvidencia, fechaLocal, itemsEpisodios, resumenClientes, textoAfirmar, textoRepeticiones, urlCsv } from "../utils/evento.js";
+import { CLASES, episodioConEvidencia, fechaLocal, itemsEpisodios, resumenClientes, textoAfirmar, textoInicio, textoRepeticiones, urlCsv } from "../utils/evento.js";
 
 const CIERRES = { recuperado: "recuperado", sin_recuperacion: "sin recuperación", operador: "cerrado por un operador", excluido: "excluido" };
 
@@ -31,7 +31,7 @@ export default function Evento() {
       </p>
       <p className="mt-3 rounded border border-borde bg-tarjeta p-3">{textoAfirmar(e.clase, e.confirmada, e.motivosConfirmacion)}</p>
       <dl className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
-        <div className="rounded border border-borde bg-tarjeta px-3 py-2"><dt className="text-sm text-secundario">Empezó</dt><dd className="numero">{fechaLocal(e.inicioTs)}</dd></div>
+        <div className="rounded border border-borde bg-tarjeta px-3 py-2"><dt className="text-sm text-secundario">Empezó</dt><dd className="numero">{textoInicio(e.inicioTs, e.inicioIncierto === true)}</dd></div>
         <div className="rounded border border-borde bg-tarjeta px-3 py-2"><dt className="text-sm text-secundario">Terminó</dt><dd className="numero">{e.finTs ? fechaLocal(e.finTs) : "sigue abierto"}</dd></div>
         <div className="rounded border border-borde bg-tarjeta px-3 py-2"><dt className="text-sm text-secundario">Referencia de clientes</dt><dd className="numero">{e.referencia ?? "sin dato"}</dd></div>
         <div className="rounded border border-borde bg-tarjeta px-3 py-2"><dt className="text-sm text-secundario">Clientes afectados</dt><dd className="numero">{resumenClientes(episodio?.evidencia)}</dd></div>

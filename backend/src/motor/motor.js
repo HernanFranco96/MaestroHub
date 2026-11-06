@@ -164,7 +164,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
       if (esExcluido(ap.mac)) continue;
       try {
         const { estado, cambios } = evaluar(detectores[ap.mac] ?? estadoInicial(), {
-          ts, clientes: ap.clientesOnline, offline: ap.clientesOffline, nosta: ap.nosta, enLinea: ap.enLinea, lstUpd: ap.lstUpd, hueco: false,
+          ts, clientes: ap.clientesOnline, offline: ap.clientesOffline, nosta: ap.nosta, enLinea: ap.enLinea, lstUpd: ap.lstUpd, dnTime: ap.dnTime, hueco: false,
         }, umbralesDe(ap));
         const hechos = [];
         for (const cambio of cambios) hechos.push(await eventos.aplicar(ap, cambio, ts));
@@ -346,6 +346,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
     for (const ev of abiertos) {
       agrupador.abiertos.push(ev._id);
       if (ev.sinContactoProlongado === true) agrupador.prolongados.push(ev._id);
+      if (ev.inicioIncierto === true && !ev.incidenteId) agrupador.inciertos.push({ eventoId: ev._id, torre: ev.torre ?? null });
       if (detectores[ev.mac]) continue; // el más reciente de ese AP
       detectores[ev.mac] = {
         ...estadoInicial(),
@@ -370,7 +371,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
         if (m.ts <= desdeTs || m.hueco === true) continue;
         if (!porTs.has(m.ts)) porTs.set(m.ts, []);
         porTs.get(m.ts).push({
-          mac, torre: identidades.get(mac)?.torre ?? null, modelo: identidades.get(mac)?.modelo, enLinea: m.enLinea, clientesOnline: m.clientes, clientesOffline: m.offline, nosta: m.nosta, lstUpd: m.lstUpd,
+          mac, torre: identidades.get(mac)?.torre ?? null, modelo: identidades.get(mac)?.modelo, enLinea: m.enLinea, clientesOnline: m.clientes, clientesOffline: m.offline, nosta: m.nosta, lstUpd: m.lstUpd, dnTime: m.dn ?? null,
         });
       }
     }

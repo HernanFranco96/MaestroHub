@@ -114,7 +114,7 @@ export async function leerEventosAbiertos() {
 export async function leerIniciosEventos(ids) {
   if (!ids?.length) return [];
   return Evento.collection
-    .find({ _id: { $in: ids } }, { projection: { inicioTs: 1 }, limit: ids.length, maxTimeMS: MAX_TIME_MS })
+    .find({ _id: { $in: ids } }, { projection: { inicioTs: 1, inicioIncierto: 1 }, limit: ids.length, maxTimeMS: MAX_TIME_MS })
     .toArray();
 }
 
@@ -300,6 +300,7 @@ export async function guardarEstadoMotor(estado) {
 export function alarmaDeEvento(e) {
   return {
     id: e._id, alcance: "ap", clave: e.mac, estado: e.estado, inicioTs: e.inicioTs,
+    ...(e.inicioIncierto === true ? { inicioIncierto: true } : {}),
     ...(e.finTs != null ? { finTs: e.finTs } : {}),
     cantidadAps: 1, clase: e.clase, repeticiones: e.repeticiones,
     ...(e.nombreAp ? { nombreAp: e.nombreAp } : {}),

@@ -118,3 +118,10 @@ test("identidad sin cfg/net/mgmt da null", () => {
   const [i] = normalizarIdentidad([ap()]);
   assert.equal(i.nombre, null); assert.equal(i.ip, null); assert.equal(i.firmware, null);
 });
+
+test("el AP lleva dnTime de sys.dnTime; dato raro pasa a null", () => {
+  const base = { eType: "ePMP", mode: "ap", mac: "A1" };
+  assert.equal(normalizarRonda([{ ...base, sys: { dnTime: 1700000000000 } }], 0).aps[0].dnTime, 1700000000000);
+  assert.equal(normalizarRonda([{ ...base, sys: { dnTime: "ayer" } }], 0).aps[0].dnTime, null);
+  assert.equal(normalizarRonda([{ ...base }], 0).aps[0].dnTime, null);
+});

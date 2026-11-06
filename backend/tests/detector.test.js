@@ -83,7 +83,7 @@ describe("detector por AP", () => {
 
   it("ap_sin_contacto_sin_historia: offline desde las dos primeras muestras abre con referencia null", () => {
     const s = sim().dar(false, false);
-    assert.deepEqual(s.cambios, [{ tipo: "abre", clase: "ap_sin_contacto", inicioTs: T0, referencia: null }]);
+    assert.deepEqual(s.cambios, [{ tipo: "abre", clase: "ap_sin_contacto", inicioTs: T0, referencia: null, inicioIncierto: true }]);
   });
 
   it("reclasifica", () => {
@@ -372,5 +372,85 @@ describe("ventanas ajustables en caliente", () => {
     assert.equal(s.estado.gradual.length, 20);
     const r = evaluar(s.estado, { ts: s.ts, clientes: 30, offline: 0, nosta: 30, enLinea: true, lstUpd: s.ts, hueco: false }, { ...U, ventanaGradual: 5 });
     assert.equal(r.estado.gradual.length, 5);
+  });
+});
+
+describe("C3: inicio al primer contacto o tras un hueco", () => {
+  const falsa = (ts, dnTime) => ({ ts, clientes: 0, enLinea: false, hueco: false, ...(dnTime !== undefined ? { dnTime } : {}) });
+  const viva = (ts, c = 20) => ({ ts, clientes: c, enLinea: true, hueco: false });
+  function correr(muestras) {
+    let estado = estadoInicial();
+    const cambios = [];
+    for (const m of muestras) {
+      const r = evaluar(estado, m, U);
+      estado = r.estado;
+      cambios.push(...r.cambios);
+    }
+    return { estado, cambios };
+  }
+
+  it("primer_contacto_con_dnTime: incierto y con el dnTime como inicio real", () => {
+    const dn = T0 - 3600000;
+    const [abre] = correr([falsa(T0, dn), falsa(T0 + PASO, dn)]).cambios;
+    assert.equal(abre.tipo, "abre");
+    assert.equal(abre.inicioTs, T0, "la identidad del evento sigue siendo la primera muestra");
+    assert.equal(abre.inicioReal, dn);
+    assert.equal(abre.inicioIncierto, true);
+  });
+
+  it("primer_contacto_sin_dnTime: incierto, sin inicio real", () => {
+    const [abre] = correr([falsa(T0), falsa(T0 + PASO)]).cambios;
+    assert.equal(abre.inicioIncierto, true);
+    assert.equal(abre.inicioReal, undefined);
+  });
+
+  it("dnTime_en_segundos_se_acepta; basura_y_futuro_no", () => {
+    assert.equal(correr([falsa(T0, Math.floor((T0 - 60000) / 1000)), falsa(T0 + PASO, Math.floor((T0 - 60000) / 1000))]).cambios[0].inicioReal, Math.floor((T0 - 60000) / 1000) * 1000);
+    for (const malo of [T0 + 5000, 0, 12345, Number.NaN, null]) {
+      const [abre] = correr([falsa(T0, malo), falsa(T0 + PASO, malo)]).cambios;
+      assert.equal(abre.inicioReal, undefined, String(malo));
+      assert.equal(abre.inicioIncierto, true, "sin dnTime utilizable sigue siendo incierto");
+    }
+  });
+
+  it("caida_vista: no es incierto y usa el dnTime si cae entre la última viva y la primera falsa", () => {
+    const m = [];
+    for (let i = 0; i < 6; i++) m.push(viva(T0 + i * PASO));
+    const t = T0 + 6 * PASO;
+    const [abre] = correr([...m, falsa(t, t - 14000), falsa(t + PASO, t - 14000)]).cambios;
+    assert.equal(abre.inicioTs, t);
+    assert.equal(abre.inicioReal, t - 14000);
+    assert.equal(abre.inicioIncierto, undefined);
+  });
+
+  it("caida_vista_con_dnTime_viejo: no se usa y tampoco es incierto", () => {
+    const m = [];
+    for (let i = 0; i < 6; i++) m.push(viva(T0 + i * PASO));
+    const t = T0 + 6 * PASO;
+    const viejo = T0 - 3600000; // anterior a verlo en línea: es de una caída previa
+    const [abre] = correr([...m, falsa(t, viejo), falsa(t + PASO, viejo)]).cambios;
+    assert.equal(abre.inicioReal, undefined);
+    assert.equal(abre.inicioIncierto, undefined);
+  });
+
+  it("tras_un_hueco_largo: incierto; el dnTime vale si es posterior a la última viva", () => {
+    const t = T0 + 5 * PASO + U.huecoReiniciaMs + 1;
+    const m = [];
+    for (let i = 0; i < 6; i++) m.push(viva(T0 + i * PASO));
+    const enHueco = T0 + 6 * PASO + 60000;
+    const [abre] = correr([...m, falsa(t, enHueco), falsa(t + PASO, enHueco)]).cambios;
+    assert.equal(abre.inicioIncierto, true);
+    assert.equal(abre.inicioReal, enHueco);
+    const [abre2] = correr([...m, falsa(t, T0 - 1000), falsa(t + PASO, T0 - 1000)]).cambios;
+    assert.equal(abre2.inicioIncierto, true);
+    assert.equal(abre2.inicioReal, undefined, "anterior a la última vez que se lo vio en línea");
+  });
+
+  it("hueco_corto: no es incierto", () => {
+    const m = [];
+    for (let i = 0; i < 6; i++) m.push(viva(T0 + i * PASO));
+    const t = T0 + 5 * PASO + U.huecoReiniciaMs;
+    const [abre] = correr([...m, falsa(t), falsa(t + PASO)]).cambios;
+    assert.equal(abre.inicioIncierto, undefined);
   });
 });

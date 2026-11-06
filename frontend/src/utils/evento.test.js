@@ -4,7 +4,7 @@ import { armarEvidencia, calcularBandas, valoresConBandas } from "../../../backe
 import {
   resumenClientes, textoRepeticiones,
   accionar, antiguedadDato, episodioConEvidencia, eventosPorInicio, fechaLocal, filasEvidencia, filasSm, itemsEpisodios,
-  nombreCampo, textoAfirmar, textoBanda, urlCsv,
+  nombreCampo, textoAfirmar, textoBanda, textoInicio, urlCsv,
 } from "./evento.js";
 
 test("textos de qué se puede afirmar", () => {
@@ -142,4 +142,13 @@ test("un 409 pide recargar la pantalla", async () => {
   assert.equal(r.recargar, true);
   const r2 = await accionar("/x", async () => ({ ok: false, status: 500, json: async () => ({}) }));
   assert.equal(r2.recargar, false);
+});
+
+test("C3: inicio incierto se muestra como antes de HH:MM", () => {
+  const hoy = new Date(2026, 10, 5, 10, 5, 30).getTime();
+  assert.equal(textoInicio(hoy, true, hoy + 3600000), "antes de 10:05");
+  assert.equal(textoInicio(hoy, false, hoy), fechaLocal(hoy));
+  const otroDia = new Date(2026, 8, 1, 7, 2, 0).getTime();
+  assert.equal(textoInicio(otroDia, true, hoy), "antes de 01/09/2026 07:02", "con otra fecha, la hora sola engañaría");
+  assert.equal(textoInicio(null, true, hoy), "sin dato");
 });

@@ -145,7 +145,7 @@ function Informe({ d, vista, setVista }) {
       <Tabla titulo="Eventos por modelo" columnas={["Modelo", "Eventos"]} filas={conteo(d.porModelo)} nota={d.notas.conteos} />
       <Tabla titulo="Eventos por firmware" columnas={["Firmware", "Eventos"]} filas={conteo(d.porFirmware)} nota={d.notas.conteos} />
       <Tabla titulo="Eventos por frecuencia" columnas={["Frecuencia", "Eventos"]} filas={conteo(d.porFrecuencia)} nota={d.notas.conteos} />
-      <Tabla titulo="Eventos por hora del día (hora de Buenos Aires)" columnas={["Hora", "Eventos"]} filas={d.porHora.map((h) => [`${String(h.hora).padStart(2, "0")} h`, h.eventos])} />
+      <Tabla titulo="Eventos por hora del día (hora de Buenos Aires)" columnas={["Hora", "Eventos"]} filas={d.porHora.map((h) => [`${String(h.hora).padStart(2, "0")} h`, h.eventos])} nota="No cuenta los eventos con inicio incierto: AP que ya estaban caídos al primer contacto o tras un hueco largo." />
       <section className="mt-6" aria-labelledby="titulo-aps">
         <h2 id="titulo-aps" className="text-lg font-semibold">AP más afectados</h2>
         <ol className="mt-2 divide-y divide-borde rounded border border-borde bg-tarjeta text-sm">

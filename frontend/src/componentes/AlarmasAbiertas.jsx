@@ -6,7 +6,7 @@ import { agruparAlarmas, esEvento, reconocer, rutaAlarma } from "../utils/ahora.
 import { formatearAntiguedad } from "../utils/formato.js";
 
 const CLASES = { clientes_en_linea: "Caída de clientes", gradual: "Caída gradual", ap_sin_contacto: "AP sin contacto" };
-const hace = (ts) => `hace ${formatearAntiguedad((Date.now() - ts) / 1000)}`;
+const hace = (ts, incierto = false) => `hace ${incierto ? "más de " : ""}${formatearAntiguedad((Date.now() - ts) / 1000)}`;
 
 function BotonReconocer({ alarma, recargar }) {
   const [estado, setEstado] = useState({ cargando: false, error: null });
@@ -43,7 +43,7 @@ function Alarma({ alarma, recargar }) {
       <div className="min-w-0 flex-1 basis-60">
         <Link to={rutaAlarma(alarma)} className="font-medium underline underline-offset-2">{titulo}</Link>
         <p className="text-sm text-secundario">
-          {alarma.cantidadAps} AP afectadas · {hace(alarma.inicioTs)}
+          {alarma.cantidadAps} AP afectadas · {hace(alarma.inicioTs, alarma.inicioIncierto === true)}
           {alarma.repeticiones > 1 ? ` · se repitió ${alarma.repeticiones} veces` : ""}
         </p>
         {alarma.rotulo && (
@@ -94,7 +94,7 @@ function AlarmasAbiertas({ alarmas, sinContacto, vigente, recargar }) {
             {sinContacto.map((e) => (
               <li key={e.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-borde px-3 py-2 first:border-t-0">
                 <Link to={`/eventos/${encodeURIComponent(e.id)}`} className="font-medium underline underline-offset-2">{e.nombreAp ?? e.mac}</Link>
-                <span className="text-sm text-secundario">{e.torre ? `${e.torre} · ` : ""}sin contacto {hace(e.inicioTs)}</span>
+                <span className="text-sm text-secundario">{e.torre ? `${e.torre} · ` : ""}sin contacto {hace(e.inicioTs, e.inicioIncierto === true)}</span>
               </li>
             ))}
           </ul>

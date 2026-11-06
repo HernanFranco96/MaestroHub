@@ -1,6 +1,7 @@
 // Aplica a la base los cambios del detector para un AP: abre, reabre, reclasifica y cierra.
 // También calcula las bandas (fuera de la ronda) y la confirmación con la primera métrica posterior.
 import { armarEvidencia, calcularBandas, confirmarAlVolver, valoresConBandas } from "../comparador/evidencia.js";
+import { dnTimeMs } from "../comparador/detector.js";
 
 const VENTANA_INICIO_MS = 300000;
 const CONFIRMA_MS = 900000;
@@ -8,13 +9,6 @@ const METRICAS_PREVIAS = 40;
 
 export const idEvento = (mac, inicioTs) => `${mac}|${inicioTs}`;
 export const inicioSinRefinar = (id) => Number(id.slice(id.lastIndexOf("|") + 1));
-
-// sys.dnTime: se aceptan ms o s epoch; cualquier otra cosa no sirve para refinar.
-function dnTimeMs(v) {
-  if (!Number.isFinite(v)) return null;
-  if (v >= 1e12) return v;
-  return v >= 1e9 ? v * 1000 : null;
-}
 
 function refinarInicio(inicioTs, transiciones) {
   let inicio = inicioTs;
@@ -41,6 +35,7 @@ export function crearCambiosEvento({ repos, anillo, logger }) {
     });
   }
 
+  // lstUpd igual al inicio cuenta como previa: cnMaestro marca la caída con el mismo instante y deja ahí los últimos valores.
   async function evidenciaDe(mac, inicioTs, transiciones, identidad) {
     const metricas = await repos.leerUltimasMetricas(mac, METRICAS_PREVIAS);
     const primeraCaida = new Map();
@@ -52,7 +47,7 @@ export function crearCambiosEvento({ repos, anillo, logger }) {
       motivoCaida: t.motivo ?? null,
     }));
     return armarEvidencia({
-      inicioTs, metricasPrevias: metricas.filter((m) => m.lstUpd < inicioTs), bandas: {}, identidad, smAfectados,
+      inicioTs, metricasPrevias: metricas.filter((m) => m.lstUpd <= inicioTs), bandas: {}, identidad, smAfectados,
     });
   }
 
@@ -63,14 +58,17 @@ export function crearCambiosEvento({ repos, anillo, logger }) {
       repos.leerTransicionesAp(ap.mac, cambio.inicioTs - VENTANA_INICIO_MS, ts),
       repos.leerIdentidad(ap.mac),
     ]);
-    const inicioTs = refinarInicio(cambio.inicioTs, transiciones);
+    const inicioTs = Math.min(refinarInicio(cambio.inicioTs, transiciones), cambio.inicioReal ?? Infinity);
+    const incierto = cambio.inicioIncierto === true ? { inicioIncierto: true } : {};
     const evidencia = await evidenciaDe(ap.mac, inicioTs, transiciones, identidad);
+    if (incierto.inicioIncierto) evidencia.parcial = true; // los clientes que cayeron antes de verlo no dejaron transición
     const creado = await repos.crearEvento({
       _id: id, mac: ap.mac, torre: ap.torre ?? identidad?.torre ?? null,
       ...(identidad?.nombre ? { nombreAp: identidad.nombre } : {}),
-      clase: cambio.clase, estado: "abierto", inicioTs, referencia: cambio.referencia ?? null,
-      repeticiones: 1, sinContactoProlongado: false, fecha: new Date(inicioTs),
-      episodios: [{ inicioTs, finTs: null, clase: cambio.clase, evidencia }],
+      clase: cambio.clase, estado: "abierto", inicioTs, referencia: cambio.referencia ?? null, ...incierto,
+      // El TTL cuenta desde que se lo vio: un dnTime muy viejo no debe borrar el evento antes de tiempo.
+      repeticiones: 1, sinContactoProlongado: false, fecha: new Date(cambio.inicioTs),
+      episodios: [{ inicioTs, finTs: null, clase: cambio.clase, evidencia, ...incierto }],
     });
     if (creado) lanzarBandas(id, ap.mac, inicioTs, evidencia);
     return { tipo: "abre", id, efectivo: creado };

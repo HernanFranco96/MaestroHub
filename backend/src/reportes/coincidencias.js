@@ -144,7 +144,9 @@ export function vectoresDeCasos(eventos) {
     if (!grupos.has(clave)) grupos.set(clave, []);
     grupos.get(clave).push(e);
   }
-  return [...grupos.values()].map((lista) => banderasDeEvento([...lista].sort(primero)[0]));
+  // Un AP que ya estaba caído (inicio incierto) no representa al incidente si hay uno que se vio caer.
+  const incierto = (e) => (e.inicioIncierto === true ? 1 : 0);
+  return [...grupos.values()].map((lista) => banderasDeEvento([...lista].sort((a, b) => incierto(a) - incierto(b) || primero(a, b))[0]));
 }
 
 function contar(claves) {
@@ -166,7 +168,8 @@ function firmwareDe(e, identidades) {
 export function armarReporte({ eventos, identidades, controles }) {
   const vectores = vectoresDeCasos(eventos);
   const horas = Array.from({ length: 24 }, () => 0);
-  for (const e of eventos) if (Number.isFinite(e.inicioTs)) horas[horaLocal(e.inicioTs)]++;
+  // Sin los de inicio incierto: su hora no es la de la caída.
+  for (const e of eventos) if (Number.isFinite(e.inicioTs) && e.inicioIncierto !== true) horas[horaLocal(e.inicioTs)]++;
   const aps = new Map();
   for (const e of eventos) {
     const a = aps.get(e.mac) ?? { mac: e.mac, nombre: e.nombreAp ?? identidades.get(e.mac)?.nombre ?? e.mac, eventos: 0 };

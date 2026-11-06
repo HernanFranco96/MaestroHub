@@ -123,6 +123,13 @@ export function fechaLocal(ts) {
   return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
+// Inicio que no se vio empezar: "antes de HH:MM", con la fecha si no es de hoy (la hora sola engañaría).
+export function textoInicio(ts, incierto = false, ahora = Date.now()) {
+  if (!incierto || !esNum(ts)) return fechaLocal(ts);
+  const f = fechaLocal(ts);
+  return f.slice(0, 10) === fechaLocal(ahora).slice(0, 10) ? `antes de ${f.slice(11, 16)}` : `antes de ${f.slice(0, 16)}`;
+}
+
 export const duracion = (inicioTs, finTs) => (esNum(finTs) ? formatearAntiguedad((finTs - inicioTs) / 1000) : "en curso");
 
 // Episodios de un evento para la línea de tiempo. Solo el último conserva el detalle.

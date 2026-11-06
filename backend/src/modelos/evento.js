@@ -13,6 +13,7 @@ const esquema = new mongoose.Schema(
     estado: { type: String, enum: ["abierto", "reconocido", "cerrado"] },
     cierre: { type: String, enum: ["recuperado", "sin_recuperacion", "operador", "excluido"] },
     inicioTs: Number,
+    inicioIncierto: Boolean, // no se vio empezar (primer contacto o hueco largo): la pantalla dice "antes de HH:MM"
     finTs: Number,
     referencia: Number,
     confirmada: Boolean,

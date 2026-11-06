@@ -18,10 +18,12 @@ export function crearCambiosIncidente({ repos, logger }) {
   async function abrir(c, ts, nuevo) {
     const inc = buscar(nuevo, c);
     const inicios = await repos.leerIniciosEventos(c.eventoIds);
+    // Un AP que ya estaba caído no adelanta el inicio del incidente.
+    const vistos = inicios.filter((e) => e.inicioIncierto !== true);
     const creado = await repos.crearIncidente({
       _id: inc.id, alcance: c.alcance, clave: c.clave,
       ...(c.rotulo ? { rotulo: c.rotulo } : {}),
-      estado: "abierto", inicioTs: Math.min(ts, ...inicios.map((e) => e.inicioTs)),
+      estado: "abierto", inicioTs: Math.min(ts, ...vistos.map((e) => e.inicioTs)),
       eventoIds: c.eventoIds, repeticiones: 1, fecha: new Date(ts),
     });
     await repos.asignarIncidente(c.eventoIds, inc.id);

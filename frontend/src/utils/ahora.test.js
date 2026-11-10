@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  agruparAlarmas, avisoCeguera, estabilizarFilas, filaVista, filtrarYOrdenar, opcionesFiltro, reconocer,
+  agruparAlarmas, avisoCeguera, estabilizarFilas, gravedadEfectiva, filaVista, filtrarYOrdenar, opcionesFiltro, reconocer,
   resumenVista, rutaAlarma, rutaReconocer, textoCelda,
 } from "./ahora.js";
 import { fusionarFoto } from "./fusion.js";
@@ -175,4 +175,9 @@ test("I4: aviso de lista corta al recargar", () => {
   const { ronda } = fusionarFoto(foto, []);
   assert.equal(ronda.ceguera, true);
   assert.equal(avisoCeguera(ronda, foto.salud).texto, "cnMaestro devolvió muy pocos AP. No se están tomando muestras.");
+});
+
+test("M3: un AP excluido no sube en gravedad aunque esté sin contacto", () => {
+  assert.equal(gravedadEfectiva({ gravedad: 0, excluido: true, estados: ["sin_contacto"] }), 0);
+  assert.equal(gravedadEfectiva({ gravedad: 0, estados: ["sin_contacto"] }), 3);
 });

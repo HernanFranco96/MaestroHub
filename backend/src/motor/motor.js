@@ -285,15 +285,16 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
       ultimaGrilla.set(mac, { valor: null, estado: "sin_datos" });
       delta.push({ mac, valor: null, estado: "sin_datos" });
     }
+    // Un excluido lleva el estado de su muestra, como en /api/ahora, y la marca aparte: la interfaz no lo cuenta como problema.
     for (const a of aps) {
-      const estado = esExcluido(a.mac) ? "excluido"
-        : a.enLinea === false ? "sin_contacto"
-        : detectores[a.mac]?.evento ? "evento"
+      const excluido = esExcluido(a.mac);
+      const estado = a.enLinea === false ? "sin_contacto"
+        : !excluido && detectores[a.mac]?.evento ? "evento"
         : a.enLinea == null || a.clientesOnline == null ? "sin_datos" : "normal";
       const previo = ultimaGrilla.get(a.mac);
-      if (previo?.valor === a.clientesOnline && previo?.estado === estado) continue;
-      ultimaGrilla.set(a.mac, { valor: a.clientesOnline, estado });
-      delta.push({ mac: a.mac, valor: a.clientesOnline, estado });
+      if (previo?.valor === a.clientesOnline && previo?.estado === estado && previo?.excluido === excluido) continue;
+      ultimaGrilla.set(a.mac, { valor: a.clientesOnline, estado, excluido });
+      delta.push({ mac: a.mac, valor: a.clientesOnline, estado, ...(excluido ? { excluido: true } : {}) });
     }
     return delta;
   }

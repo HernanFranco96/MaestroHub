@@ -36,11 +36,16 @@ export function aplicarDelta(grilla, delta, ts) {
   const filas = grilla.filas.map((f) => {
     const d = cambios.get(f.mac);
     cambios.delete(f.mac);
-    return { ...f, ...nueva(f.valores, f.estados, d) };
+    const fila = { ...f, ...nueva(f.valores, f.estados, d) };
+    if (d) {
+      if (d.excluido === true) fila.excluido = true;
+      else delete fila.excluido;
+    }
+    return fila;
   });
   for (const d of cambios.values()) {
     const vacios = Array(largo).fill(null);
-    filas.push({ mac: d.mac, nombre: null, torre: null, red: null, gravedad: 0, ...nueva(vacios, Array(largo).fill(VACIO), d) });
+    filas.push({ mac: d.mac, nombre: null, torre: null, red: null, gravedad: 0, ...nueva(vacios, Array(largo).fill(VACIO), d), ...(d.excluido === true ? { excluido: true } : {}) });
   }
   return { pasos, filas };
 }

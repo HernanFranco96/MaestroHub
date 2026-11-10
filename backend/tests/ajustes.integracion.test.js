@@ -240,14 +240,18 @@ describe("ajustes", { skip: motivoSalto }, () => {
     await ronda(ts, [apM(MAC, 5)]);
     assert.equal((await eventos()).length, 0);
     const delta = pub.filter(([e]) => e === "ronda").at(-1)[1].deltaGrilla;
-    assert.equal(delta.find((d) => d.mac === MAC).estado, "excluido");
+    // M3: el mismo estado que en /api/ahora (según la muestra) más la marca de excluido.
+    assert.deepEqual(delta.find((d) => d.mac === MAC), { mac: MAC, valor: 5, estado: "normal", excluido: true });
   });
 
   it("al_sacarlo_de_excluidos_vuelve_a_evaluarse_desde_cero", async () => {
     await put({ excluidos: [MAC] });
     let ts = await estable(MAC, T0, 6, 20);
     await put({ excluidos: [] });
-    ts = await estable(MAC, ts, 6, 20);
+    await ronda(ts, [apM(MAC, 20)]);
+    const d = pub.filter(([e]) => e === "ronda").at(-1)[1].deltaGrilla.find((x) => x.mac === MAC);
+    assert.deepEqual(d, { mac: MAC, valor: 20, estado: "normal" }, "M3: al sacarlo, el delta lo dice aunque el valor no cambie");
+    ts = await estable(MAC, ts + S, 6, 20);
     await ronda(ts, [apM(MAC, 5)]);
     assert.equal((await eventos()).length, 1);
   });

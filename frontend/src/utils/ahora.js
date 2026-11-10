@@ -16,6 +16,7 @@ export function textoCelda(valor, estado) {
 // La gravedad del servidor llega con la foto y no se actualiza en vivo: un AP que cae después de cargar tiene
 // gravedad 0 pero su último estado ya lo dice. Se toma lo peor de las dos.
 export function gravedadEfectiva(f) {
+  if (f.excluido === true) return 0; // excluido: se ve, pero no cuenta como problema
   const ultimo = f.estados?.[f.estados.length - 1];
   const delUltimo = ultimo === "sin_contacto" ? 3 : ultimo === "evento" ? 2 : 0;
   return Math.max(f.gravedad ?? 0, delUltimo);

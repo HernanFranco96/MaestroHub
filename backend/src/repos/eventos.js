@@ -138,6 +138,7 @@ export async function reabrirEvento(id, { clase, referencia, episodio }) {
           clase: { $literal: clase },
           referencia: { $literal: referencia },
           repeticiones: { $add: ["$repeticiones", 1] },
+          ultimaRepeticionTs: { $literal: episodio.inicioTs },
           episodios: {
             $concatArrays: [
               {
@@ -294,10 +295,10 @@ export async function cerrarIncidente(id, { cierre, finTs }) {
 }
 
 // Una recaída de un evento del incidente. Devuelve el estado anterior del incidente.
-export async function repetirEnIncidente(id) {
+export async function repetirEnIncidente(id, ts) {
   const previo = await Incidente.collection.findOneAndUpdate(
     { _id: id },
-    { $inc: { repeticiones: 1 }, $set: { estado: "abierto" } },
+    { $inc: { repeticiones: 1 }, $set: { estado: "abierto", ...(Number.isFinite(ts) ? { ultimaRepeticionTs: ts } : {}) } },
     { returnDocument: "before", projection: { estado: 1 }, maxTimeMS: MAX_TIME_MS },
   );
   return previo?.estado ?? null;
@@ -325,6 +326,7 @@ export function alarmaDeEvento(e) {
     ...(e.inicioIncierto === true ? { inicioIncierto: true } : {}),
     ...(e.finTs != null ? { finTs: e.finTs } : {}),
     cantidadAps: 1, clase: e.clase, repeticiones: e.repeticiones,
+    ...(e.ultimaRepeticionTs != null ? { ultimaRepeticionTs: e.ultimaRepeticionTs } : {}),
     ...(e.nombreAp ? { nombreAp: e.nombreAp } : {}),
   };
 }
@@ -337,6 +339,7 @@ export function alarmaDeIncidente(i) {
     estado: i.estado, inicioTs: i.inicioTs,
     ...(i.finTs != null ? { finTs: i.finTs } : {}),
     cantidadAps: macs.size, repeticiones: i.repeticiones,
+    ...(i.ultimaRepeticionTs != null ? { ultimaRepeticionTs: i.ultimaRepeticionTs } : {}),
     eventoIds: i.eventoIds ?? [],
   };
 }

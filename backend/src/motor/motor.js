@@ -211,7 +211,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
   }
 
   // Regla de avisos: abrir, cerrar y a lo sumo un aviso de reapertura. La alarma es del incidente si lo hay.
-  async function alarmasDeEfectos(efectos, previo, nuevo) {
+  async function alarmasDeEfectos(efectos, previo, nuevo, ts) {
     const salida = [];
     for (const ef of efectos) {
       if (!ef.efectivo || ef.tipo === "reclasifica") continue;
@@ -219,7 +219,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
         const inc = incidenteDeEvento(nuevo, ef.id) ?? (ef.tipo === "cierra" ? incidenteDeEvento(previo, ef.id) : null);
         if (ef.tipo === "reabre") {
           if (inc) {
-            const alarma = await incidentes.recaida(inc.id);
+            const alarma = await incidentes.recaida(inc.id, ts);
             if (alarma) salida.push(alarma);
             continue;
           }
@@ -328,7 +328,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
     const { estado: nuevo, cambios } = agrupar(previo, paraAgrupar, ts, conocidos || aps.length, umbrales, dudaTs != null ? { rotulo: ROTULO_DUDA } : {});
     agrupador = nuevo;
     const alarmasIncidente = await incidentes.aplicar(cambios, ts, previo, nuevo);
-    const alarmas = [...alarmasIncidente, ...(await alarmasDeEfectos(efectos, previo, nuevo))];
+    const alarmas = [...alarmasIncidente, ...(await alarmasDeEfectos(efectos, previo, nuevo, ts))];
 
     const confirmo = await eventos.revisarConfirmaciones(evaluables, ts);
     await guardarEstado(ts, paraAgrupar.length > 0 || cambios.length > 0 || confirmo);

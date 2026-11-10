@@ -5,7 +5,7 @@ import {
   resumenClientes, textoRepeticiones, TEXTO_CONFIRMA_CIERRE, puedeReconocer,
   accionar, antiguedadDato, episodioConEvidencia, eventosPorInicio, fechaLocal, filasEvidencia, filasSm, itemsEpisodios,
   nombreCampo, textoAfirmar, textoBanda, textoInicio, urlCsv,
-  episodiosConEvidencia, filasApsIncidente, lineaIncidente, textoClientesIncidente, textoFueraDeLoNormal,
+  textoRepite, episodiosConEvidencia, filasApsIncidente, lineaIncidente, textoClientesIncidente, textoFueraDeLoNormal,
 } from "./evento.js";
 
 test("textos de qué se puede afirmar", () => {
@@ -224,4 +224,11 @@ test("I9: línea de tiempo fusionada, una fila por tanda de caídas en 60 s", ()
   assert.equal(items[0].finTs, 400000);
   assert.equal(items[1].titulo, "2 AP: A, C");
   assert.equal(items[1].finTs, null, "uno sigue abierto");
+});
+
+test("M5: cuántas veces en total y en cuánto tiempo", () => {
+  assert.equal(textoRepite(1, 0, 0), null, "una sola vez no se repitió");
+  assert.equal(textoRepite(2, 0, 20 * 60000), "2 veces en 20 min");
+  assert.equal(textoRepite(3, 0, null), "3 veces");
+  assert.equal(textoRepite(undefined, 0, 1), null);
 });

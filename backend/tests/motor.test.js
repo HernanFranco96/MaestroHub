@@ -1460,4 +1460,31 @@ describe("motor", { skip: motivoSalto }, () => {
       assert.deepEqual(ctx.rondas().at(-1).deltaGrilla.find((d) => d.mac === "A2"), { mac: "A2", valor: null, estado: "sin_datos" });
     });
   });
+
+  describe("M5: cuántas veces y en cuánto tiempo", () => {
+    it("la_reapertura_guarda_cuando_fue_y_la_alarma_lo_lleva", async () => {
+      const ctx = nuevo();
+      const t = await caer(ctx, "A1");
+      const fin = await recuperar(ctx, "A1", t + S);
+      const t2 = fin + S;
+      await ronda(ctx, t2, [apM("A1", 5)]);
+      const [ev] = await eventos();
+      assert.equal(ev.repeticiones, 2);
+      assert.equal(ev.ultimaRepeticionTs, t2);
+      const a = ctx.alarmas().at(-1);
+      assert.equal(a.repeticiones, 2);
+      assert.equal(a.ultimaRepeticionTs, t2);
+      assert.equal(a.inicioTs, t);
+      await ctx.motor.esperarTareas();
+    });
+
+    it("la_recaida_en_un_incidente_guarda_cuando_fue", async () => {
+      await db().collection("incidentes").insertOne({ _id: "torre|T1|1", alcance: "torre", clave: "T1", estado: "reconocido", inicioTs: T0, eventoIds: [], repeticiones: 1 });
+      assert.equal(await E.repetirEnIncidente("torre|T1|1", T0 + 5 * MIN), "reconocido");
+      const [i] = await incidentes();
+      assert.equal(i.repeticiones, 2);
+      assert.equal(i.ultimaRepeticionTs, T0 + 5 * MIN);
+      assert.equal(E.alarmaDeIncidente(i).ultimaRepeticionTs, T0 + 5 * MIN);
+    });
+  });
 });

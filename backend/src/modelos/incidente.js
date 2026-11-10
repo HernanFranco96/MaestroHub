@@ -14,6 +14,7 @@ const esquema = new mongoose.Schema(
     finTs: Number,
     eventoIds: [String],
     repeticiones: Number,
+    ultimaRepeticionTs: Number, // inicio de la última repetición: "3 veces en 20 min"
     fecha: Date,
   },
   { collection: "incidentes", versionKey: false },

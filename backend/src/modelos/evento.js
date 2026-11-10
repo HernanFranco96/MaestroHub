@@ -20,6 +20,7 @@ const esquema = new mongoose.Schema(
     confirmada: Boolean,
     motivosConfirmacion: [String],
     repeticiones: Number,
+    ultimaRepeticionTs: Number, // inicio de la última repetición: "3 veces en 20 min"
     avisoReabre: Boolean, // ya se dio el único aviso de reapertura
     episodios: [mongoose.Schema.Types.Mixed], // { inicioTs, finTs, clase, evidencia }
     incidenteId: String,

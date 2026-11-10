@@ -182,6 +182,13 @@ export function textoClientesIncidente(c) {
   return c.parcial ? `${c.total} (parcial)` : String(c.total);
 }
 
+// "3 veces en 20 min": cuántas veces en total (repeticiones cuenta la primera) y en cuánto tiempo. null si fue una.
+export function textoRepite(repeticiones, inicioTs, ultimaTs) {
+  if (!esNum(repeticiones) || repeticiones < 2) return null;
+  const lapso = esNum(inicioTs) && esNum(ultimaTs) && ultimaTs > inicioTs ? ` en ${formatearAntiguedad((ultimaTs - inicioTs) / 1000)}` : "";
+  return `${repeticiones} veces${lapso}`;
+}
+
 const veces = (n) => (n === 1 ? "1 vez" : `${n} veces`);
 
 // Una fila por AP del incidente, en orden de inicio: nombre, clase, repeticiones, clientes y sus episodios.

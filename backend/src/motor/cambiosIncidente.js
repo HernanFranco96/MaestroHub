@@ -64,8 +64,8 @@ export function crearCambiosIncidente({ repos, logger }) {
   }
 
   // Recaída de un evento que sigue en su incidente: solo avisa si el incidente estaba reconocido.
-  async function recaida(incidenteId) {
-    const previo = await repos.repetirEnIncidente(incidenteId);
+  async function recaida(incidenteId, ts) {
+    const previo = await repos.repetirEnIncidente(incidenteId, ts);
     if (previo !== "reconocido") return null;
     return alarmaDeIncidente(await repos.leerIncidente(incidenteId));
   }

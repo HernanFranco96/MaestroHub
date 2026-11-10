@@ -4,8 +4,8 @@ import { CheckCheck, HelpCircle, Loader2 } from "lucide-react";
 import EstadoBadge from "./EstadoBadge.jsx";
 import { agruparAlarmas, esEvento, reconocer, rutaAlarma } from "../utils/ahora.js";
 import { formatearAntiguedad } from "../utils/formato.js";
+import { CLASES, textoRepite } from "../utils/evento.js";
 
-const CLASES = { clientes_en_linea: "Caída de clientes", gradual: "Caída gradual", ap_sin_contacto: "AP sin contacto" };
 const hace = (ts, incierto = false) => `hace ${incierto ? "más de " : ""}${formatearAntiguedad((Date.now() - ts) / 1000)}`;
 
 function BotonReconocer({ alarma, recargar }) {
@@ -44,7 +44,7 @@ function Alarma({ alarma, recargar }) {
         <Link to={rutaAlarma(alarma)} className="font-medium underline underline-offset-2">{titulo}</Link>
         <p className="text-sm text-secundario">
           {alarma.cantidadAps} AP afectadas · {hace(alarma.inicioTs, alarma.inicioIncierto === true)}
-          {alarma.repeticiones > 1 ? ` · se repitió ${alarma.repeticiones} veces` : ""}
+          {textoRepite(alarma.repeticiones, alarma.inicioTs, alarma.ultimaRepeticionTs) ? ` · ${textoRepite(alarma.repeticiones, alarma.inicioTs, alarma.ultimaRepeticionTs)}` : ""}
         </p>
         {alarma.rotulo && (
           <p className="mt-1 inline-flex items-center gap-1.5 text-sm text-atencion">

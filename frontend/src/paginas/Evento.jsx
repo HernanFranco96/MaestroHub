@@ -9,7 +9,7 @@ import TablaEvidencia from "../componentes/TablaEvidencia.jsx";
 import { useApi } from "../hooks/useApi.js";
 import {
   CLASES, episodiosConEvidencia, fechaLocal, itemsEpisodios, resumenClientes, textoAfirmar, textoFueraDeLoNormal, textoInicio,
-  textoRepeticiones, urlCsv,
+  textoRepeticiones, textoRepite, urlCsv,
 } from "../utils/evento.js";
 
 const CIERRES = { recuperado: "recuperado", sin_recuperacion: "sin recuperación", operador: "cerrado por un operador", excluido: "excluido" };
@@ -25,7 +25,7 @@ export default function Evento() {
   const opciones = episodiosConEvidencia(e.episodios);
   const actual = opciones.find((o) => o.episodio.inicioTs === elegido) ?? opciones.at(-1) ?? null;
   const episodio = actual?.episodio ?? null;
-  const repite = e.repeticiones > 1 ? `se repitió ${e.repeticiones} veces` : null;
+  const repite = textoRepite(e.repeticiones, e.inicioTs, e.ultimaRepeticionTs ?? e.episodios?.at(-1)?.inicioTs);
   return (
     <div>
       <h1 className="text-xl font-semibold">{CLASES[e.clase] ?? "Evento"}: {e.nombreAp ?? e.mac}</h1>

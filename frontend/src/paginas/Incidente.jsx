@@ -6,7 +6,7 @@ import CargaApi from "../componentes/CargaApi.jsx";
 import EstadoBadge from "../componentes/EstadoBadge.jsx";
 import LineaTiempo from "../componentes/LineaTiempo.jsx";
 import { useApi } from "../hooks/useApi.js";
-import { fechaLocal, filasApsIncidente, lineaIncidente, textoClientesIncidente, textoRepeticiones, urlCsv } from "../utils/evento.js";
+import { fechaLocal, filasApsIncidente, lineaIncidente, textoClientesIncidente, textoRepeticiones, textoRepite, urlCsv } from "../utils/evento.js";
 
 // Pantalla de un incidente: alcance, clientes afectados, cada AP con sus episodios y una línea de tiempo fusionada.
 export default function Incidente() {
@@ -17,7 +17,7 @@ export default function Incidente() {
   const i = api.datos;
   const aps = filasApsIncidente(i.eventos);
   const alcance = i.alcance === "red" ? "red" : "torre";
-  const repite = i.repeticiones > 1 ? `se repitió ${i.repeticiones} veces` : null;
+  const repite = textoRepite(i.repeticiones, i.inicioTs, i.ultimaRepeticionTs);
   return (
     <div>
       <h1 className="text-xl font-semibold">Incidente de {alcance}: {i.clave}</h1>

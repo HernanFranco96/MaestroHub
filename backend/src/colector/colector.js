@@ -88,9 +88,8 @@ export function crearColector({
     est.ultimaRondaTs = Math.max(est.ultimaRondaTs ?? ts, ts);
     if (tipo) est.ultimoError = { tipo, mensaje, ts };
     contar(ts, true);
-    const huecoMs = est.ultimaExitosaTs == null ? 0 : ts - est.ultimaExitosaTs;
     await seguro("guardarRonda", () => repos.guardarRonda({ ts, ms, bytesRed: 0, equipos: 0, error, hueco: true }));
-    await notificar({ ts, hueco: true, error, aps: [], sms: [], transiciones: [], huecoMs, ...extra });
+    await notificar({ ts, hueco: true, error, aps: [], sms: [], transiciones: [], ...extra });
   }
 
   function detectarTransiciones(ts, sms) {
@@ -165,11 +164,10 @@ export function crearColector({
     }
     if (detenido) return;
 
-    const { aps, sms } = normalizarRonda(r.equipos, ts);
+    const { aps, sms } = normalizarRonda(r.equipos);
     for (const ap of aps) ap.ts = ts;
     for (const sm of sms) { sm.ts = ts; anillo.agregar(sm); }
     const transiciones = detectarTransiciones(ts, sms);
-    const huecoMs = est.ultimaExitosaTs == null ? 0 : ts - est.ultimaExitosaTs;
 
     await seguro("guardarEstados", () => repos.guardarEstados(ts, aps));
     await seguro("guardarMetricasNuevas", () => repos.guardarMetricasNuevas(aps, anillo.agregadosPorAp()));
@@ -186,7 +184,7 @@ export function crearColector({
     est.apsEnLinea = aps.filter((a) => a.enLinea === true).length;
     contar(ts, false);
 
-    const resultado = await notificar({ ts, hueco: false, error: null, aps, sms, transiciones, huecoMs });
+    const resultado = await notificar({ ts, hueco: false, error: null, aps, sms, transiciones });
     // Lista corta: la consulta anduvo pero el motor no pudo usarla. En salud y en la base cuenta como hueco.
     if (resultado?.salud === "ceguera") {
       const mensaje = `cnMaestro devolvió ${aps.length} AP, muy pocos para evaluar`;

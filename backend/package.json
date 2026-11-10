@@ -1,8 +1,8 @@
 {
-  "name": "rescate",
+  "name": "maestrohub-backend",
   "version": "1.0.0",
   "description": "",
-  "main": "capturar_100.js",
+  "main": "app.js",
   "scripts": {
     "start": "node app.js",
     "dev": "node --watch app.js",

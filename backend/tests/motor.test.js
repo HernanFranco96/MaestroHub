@@ -41,7 +41,7 @@ function nuevo({ over = {}, anillo = crearAnilloSm(10), logger = mudo, publicar 
 // Como el colector: primero guarda las muestras y después avisa al motor.
 async function ronda(ctx, ts, aps, extra = {}) {
   await R.guardarEstados(ts, aps);
-  await ctx.motor.procesarRonda({ ts, hueco: false, error: null, aps, sms: [], transiciones: [], huecoMs: 0, ...extra });
+  await ctx.motor.procesarRonda({ ts, hueco: false, error: null, aps, sms: [], transiciones: [], ...extra });
 }
 async function estable(ctx, mac, desde, n = 6, c = 20, o = {}) {
   for (let i = 0; i < n; i++) await ronda(ctx, desde + i * S, [apM(mac, c, o)]);
@@ -172,7 +172,7 @@ describe("motor", { skip: motivoSalto }, () => {
     }
     // Consulta fallida.
     const tsE = tsC + S;
-    await ctx.motor.procesarRonda({ ts: tsE, hueco: true, error: "timeout: x", aps: [], sms: [], transiciones: [], huecoMs: S });
+    await ctx.motor.procesarRonda({ ts: tsE, hueco: true, error: "timeout: x", aps: [], sms: [], transiciones: [] });
     assert.equal(ctx.rondas().at(-1).ceguera, true);
     assert.deepEqual(ctx.rondas().at(-1).error, { tipo: "timeout" }, "la ronda ciega informa el tipo de error");
     assert.equal(ctx.rondas().at(-1).resumen.aps, 6);
@@ -480,7 +480,7 @@ describe("motor", { skip: motivoSalto }, () => {
     const id = `A1|${tsCaida}`;
     let t = await recuperar(ctx, "A1", tsCaida + S) + S;
     assert.deepEqual(ctx.alarmas().map((a) => a.estado), ["abierto", "cerrado"]);
-    await E.reconocerEvento(id);
+    await L.reconocerEventoAbierto(id);
     await ronda(ctx, t, [apM("A1", 5)]); t += S;
     let [ev] = await eventos();
     assert.equal(ev.estado, "abierto");
@@ -506,7 +506,7 @@ describe("motor", { skip: motivoSalto }, () => {
     const ctx = nuevo();
     const tsCaida = await caer(ctx, "A1");
     const id = `A1|${tsCaida}`;
-    await E.reconocerEvento(id);
+    await L.reconocerEventoAbierto(id);
     let t = await recuperar(ctx, "A1", tsCaida + S) + S;
     assert.equal((await eventos())[0].estado, "cerrado");
     assert.equal(ctx.alarmas().length, 2);
@@ -514,7 +514,7 @@ describe("motor", { skip: motivoSalto }, () => {
     assert.equal(ctx.alarmas().length, 3);
     t = await recuperar(ctx, "A1", t) + S;
     assert.equal(ctx.alarmas().length, 4);
-    await E.reconocerEvento(id);
+    await L.reconocerEventoAbierto(id);
     await ronda(ctx, t, [apM("A1", 5)]);
     assert.equal(ctx.alarmas().length, 5);
     assert.equal(ctx.alarmas().at(-1).estado, "abierto");
@@ -535,7 +535,7 @@ describe("motor", { skip: motivoSalto }, () => {
     await ronda(ctx, t, todos(5)); t += S;
     for (let i = 0; i < 4; i++, t += S) await ronda(ctx, t, todos(20));
     const [inc] = await incidentes();
-    await E.reconocerIncidente(inc._id);
+    await L.reconocerIncidenteAbierto(inc._id);
     const n = ctx.alarmas().length;
     await ronda(ctx, t, soloA1(5)); t += S;
     const [inc2] = await incidentes();
@@ -802,8 +802,8 @@ describe("motor", { skip: motivoSalto }, () => {
     bloquear = true;
     const enCurso = ronda(ctx, t, [apM("A1", 5)]);
     await adentro;
-    await ctx.motor.procesarRonda({ ts: t + S, hueco: true, salteada: true, error: "La ronda anterior sigue en curso", aps: [], sms: [], transiciones: [], huecoMs: S });
-    await ctx.motor.procesarRonda({ ts: t + S, hueco: false, error: null, aps: [apM("A1", 5)], sms: [], transiciones: [], huecoMs: S });
+    await ctx.motor.procesarRonda({ ts: t + S, hueco: true, salteada: true, error: "La ronda anterior sigue en curso", aps: [], sms: [], transiciones: [] });
+    await ctx.motor.procesarRonda({ ts: t + S, hueco: false, error: null, aps: [apM("A1", 5)], sms: [], transiciones: [] });
     assert.equal(ctx.rondas().length, rondasAntes, "nada publicado mientras la ronda sigue");
     assert.equal(estados, estadosAntes, "nada guardado mientras la ronda sigue");
     soltar();
@@ -814,7 +814,7 @@ describe("motor", { skip: motivoSalto }, () => {
     assert.equal(estados, estadosAntes + 1);
     assert.equal((await eventos()).length, 1);
     // Libre otra vez: un salteado suelto tampoco es ceguera ni publica.
-    await ctx.motor.procesarRonda({ ts: t + 2 * S, hueco: true, salteada: true, error: "x", aps: [], sms: [], transiciones: [], huecoMs: S });
+    await ctx.motor.procesarRonda({ ts: t + 2 * S, hueco: true, salteada: true, error: "x", aps: [], sms: [], transiciones: [] });
     assert.equal(ctx.rondas().length, rondasAntes + 1);
     await ronda(ctx, t + 3 * S, [apM("A1", 5)]);
     assert.equal(ctx.rondas().at(-1).ts, t + 3 * S, "sigue procesando");

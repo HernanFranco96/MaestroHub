@@ -51,7 +51,7 @@ function nuevoMotor() {
 }
 async function ronda(ts, aps) {
   await R.guardarEstados(ts, aps);
-  await motor.procesarRonda({ ts, hueco: false, error: null, aps, sms: [], transiciones: [], huecoMs: 0 });
+  await motor.procesarRonda({ ts, hueco: false, error: null, aps, sms: [], transiciones: [] });
 }
 async function estable(mac, desde, n = 6, c = 20, o = {}) {
   for (let i = 0; i < n; i++) await ronda(desde + i * S, [apM(mac, c, o)]);

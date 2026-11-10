@@ -261,11 +261,6 @@ export async function quitarIncidente(id) {
   await Evento.collection.updateOne({ _id: id }, { $unset: { incidenteId: "" } });
 }
 
-// Reconocer rearma el único aviso de reapertura. El resto del flujo del operador es de la Tarea 11.
-export async function reconocerEvento(id) {
-  await Evento.collection.updateOne({ _id: id }, { $set: { estado: "reconocido" }, $unset: { avisoReabre: "" } });
-}
-
 // --- Incidentes ---
 
 export async function leerIncidente(id) {
@@ -302,10 +297,6 @@ export async function repetirEnIncidente(id, ts) {
     { returnDocument: "before", projection: { estado: 1 }, maxTimeMS: MAX_TIME_MS },
   );
   return previo?.estado ?? null;
-}
-
-export async function reconocerIncidente(id) {
-  await Incidente.collection.updateOne({ _id: id, estado: { $ne: "cerrado" } }, { $set: { estado: "reconocido" } });
 }
 
 // --- Estado del motor (un documento) ---

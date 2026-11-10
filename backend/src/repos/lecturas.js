@@ -58,14 +58,6 @@ export async function listarEventosCsv(filtro) {
     .toArray();
 }
 
-export async function leerEventosPorIds(ids) {
-  const lista = ids.slice(0, MAX_IDS);
-  if (!lista.length) return [];
-  return Evento.collection
-    .find({ _id: { $in: lista } }, { projection: SIN_EPISODIOS, limit: lista.length, maxTimeMS: MAX_TIME_MS })
-    .toArray();
-}
-
 // Eventos de un incidente con sus episodios, sin la evidencia pesada (solo si el detalle de clientes es parcial).
 export async function leerEventosIncidente(ids) {
   const lista = ids.slice(0, MAX_IDS);

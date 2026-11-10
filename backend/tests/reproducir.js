@@ -55,7 +55,7 @@ export async function reproducir(nombre, { umbralesPrueba = umbrales } = {}) {
   const rondas = [];
   let previoTs = null;
   for (const [i, { ts, equipos }] of fixture.rondas.entries()) {
-    const { aps, sms } = normalizarRonda(equipos, ts);
+    const { aps, sms } = normalizarRonda(equipos);
     for (const ap of aps) ap.ts = ts;
     for (const sm of sms) { sm.ts = ts; anillo.agregar(sm); }
     const transiciones = detectarTransiciones(ts, sms);
@@ -65,7 +65,7 @@ export async function reproducir(nombre, { umbralesPrueba = umbrales } = {}) {
     await repos.guardarRonda({ ts, ms: 0, bytesRed: 0, equipos: equipos.length, error: null, hueco: false });
 
     const l0 = llamadas, o0 = operaciones, t0 = performance.now();
-    await motor.procesarRonda({ ts, hueco: false, error: null, aps, sms, transiciones, huecoMs: previoTs == null ? 0 : ts - previoTs });
+    await motor.procesarRonda({ ts, hueco: false, error: null, aps, sms, transiciones });
     rondas.push({ i, ts, ms: performance.now() - t0, llamadas: llamadas - l0, operaciones: operaciones - o0, aps: aps.length, sms: sms.length, transiciones: transiciones.length });
     previoTs = ts;
     if (i === 0) await repos.guardarIdentidades(normalizarIdentidad(equipos));

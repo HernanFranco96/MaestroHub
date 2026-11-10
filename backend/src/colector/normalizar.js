@@ -76,8 +76,7 @@ function normalizarSm(e, mac) {
   };
 }
 
-// `_ts` se recibe por contrato con quien llama; las muestras no lo copian.
-export function normalizarRonda(crudos, _ts) {
+export function normalizarRonda(crudos) {
   const aps = [], sms = [];
   let descartados = 0;
   for (const e of Array.isArray(crudos) ? crudos : []) {

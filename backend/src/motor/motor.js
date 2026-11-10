@@ -170,7 +170,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
       if (esExcluido(ap.mac)) continue;
       try {
         const { estado, cambios } = evaluar(detectores[ap.mac] ?? estadoInicial(), {
-          ts, clientes: ap.clientesOnline, offline: ap.clientesOffline, nosta: ap.nosta, enLinea: ap.enLinea, lstUpd: ap.lstUpd, dnTime: ap.dnTime, hueco: false,
+          ts, clientes: ap.clientesOnline, enLinea: ap.enLinea, dnTime: ap.dnTime, hueco: false,
         }, umbralesDe(ap));
         const hechos = [];
         for (const cambio of cambios) hechos.push(await eventos.aplicar(ap, cambio, ts));

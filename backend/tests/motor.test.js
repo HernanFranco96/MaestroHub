@@ -1488,4 +1488,35 @@ describe("motor", { skip: motivoSalto }, () => {
       assert.equal(E.alarmaDeIncidente(i).ultimaRepeticionTs, T0 + 5 * MIN);
     });
   });
+
+  describe("spec 10: AP nuevo y cambio de IP", () => {
+    it("ap_nuevo_sin_referencia_no_abre_evento_de_clientes_pero_si_de_contacto", async () => {
+      const ctx = nuevo();
+      await ronda(ctx, T0, [apM("A1", 20), apM("NUEVO", 20)]);
+      await ronda(ctx, T0 + S, [apM("A1", 20), apM("NUEVO", 20)]);
+      await ronda(ctx, T0 + 2 * S, [apM("A1", 20), apM("NUEVO", 0)]);
+      assert.deepEqual(await eventos(), [], "con menos de 5 muestras no hay referencia");
+      await ronda(ctx, T0 + 3 * S, [apM("A1", 20), apM("NUEVO", 0, { enLinea: false })]);
+      await ronda(ctx, T0 + 4 * S, [apM("A1", 20), apM("NUEVO", 0, { enLinea: false })]);
+      const [ev] = await eventos();
+      assert.equal(ev.mac, "NUEVO");
+      assert.equal(ev.clase, "ap_sin_contacto");
+      assert.equal(ev.referencia, null);
+      assert.equal(ev.inicioIncierto, undefined, "se lo vio en línea antes de caer");
+      await ctx.motor.esperarTareas();
+    });
+
+    it("cambio_de_ip_durante_un_evento_no_lo_duplica_ni_lo_cierra", async () => {
+      const ctx = nuevo();
+      const t = await caer(ctx, "A1");
+      await R.guardarIdentidades([{ ...identidad("A1"), ip: "10.9.9.9" }]);
+      await ronda(ctx, t + S, [apM("A1", 5)]);
+      const fin = await recuperar(ctx, "A1", t + 2 * S);
+      const evs = await eventos();
+      assert.equal(evs.length, 1);
+      assert.equal(evs[0].finTs, fin);
+      assert.equal((await db().collection("aps").findOne({ _id: "A1" })).ip, "10.9.9.9");
+      await ctx.motor.esperarTareas();
+    });
+  });
 });

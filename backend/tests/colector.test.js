@@ -372,6 +372,36 @@ describe("colector", () => {
     assert.deepEqual(LIMITES_GRABACION, { ms: 48 * 3600000, bytes: 3 * 1024 ** 3 });
   });
 
+  it("spec 10, AP nuevo: una MAC que aparece pide la identidad en esa misma ronda, sin esperar la hora", async () => {
+    let equipos = [crudoAp("A1")];
+    const { reloj, repos, cliente, colector } = montar({
+      ronda: async () => ({ equipos }),
+      ident: async () => ({ equipos: equipos.map((e) => identidad(e.mac, "10.0.0.1")) }),
+    });
+    colector.iniciar();
+    await reloj.avanzar(primerSlot() - T0);
+    assert.equal(cliente.llamadasIdent, 1);
+    await reloj.avanzar(SLOT);
+    assert.equal(cliente.llamadasIdent, 1, "sin MAC nueva no se vuelve a pedir antes de la hora");
+    equipos = [crudoAp("A1"), crudoAp("A9")];
+    await reloj.avanzar(SLOT);
+    assert.equal(cliente.llamadasIdent, 2);
+    assert.equal(repos.aps.get("A9").nombre, "ap-A9");
+    await colector.detener();
+  });
+
+  it("spec 10, cambio de IP: la identidad de cada hora actualiza la IP del AP", async () => {
+    let ip = "10.0.0.1";
+    const { reloj, repos, colector } = montar({ ident: async () => ({ equipos: [identidad("A1", ip)] }) });
+    colector.iniciar();
+    await reloj.avanzar(primerSlot() - T0);
+    assert.equal(repos.aps.get("A1").ip, "10.0.0.1");
+    ip = "10.0.0.99";
+    await reloj.avanzar(3600000);
+    assert.equal(repos.aps.get("A1").ip, "10.0.0.99");
+    await colector.detener();
+  });
+
   it("identidad lenta o colgada no genera huecos y no se solapan dos identidades", async () => {
     let equipos = [crudoAp("A1")];
     let maxIdent = 0, enIdent = 0;

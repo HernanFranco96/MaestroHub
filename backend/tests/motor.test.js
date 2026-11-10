@@ -512,9 +512,10 @@ describe("motor", { skip: motivoSalto }, () => {
     assert.equal(ctx.alarmas().length, 2);
     await ronda(ctx, t, [apM("A1", 5)]); t += S;
     assert.equal(ctx.alarmas().length, 3);
+    // Reconocer mientras está abierto (lo único que permite la ruta) rearma el aviso de la próxima reapertura.
+    await L.reconocerEventoAbierto(id);
     t = await recuperar(ctx, "A1", t) + S;
     assert.equal(ctx.alarmas().length, 4);
-    await L.reconocerEventoAbierto(id);
     await ronda(ctx, t, [apM("A1", 5)]);
     assert.equal(ctx.alarmas().length, 5);
     assert.equal(ctx.alarmas().at(-1).estado, "abierto");

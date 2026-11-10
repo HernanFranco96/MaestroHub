@@ -6,50 +6,61 @@ import CargaApi from "../componentes/CargaApi.jsx";
 import EstadoBadge from "../componentes/EstadoBadge.jsx";
 import LineaTiempo from "../componentes/LineaTiempo.jsx";
 import { useApi } from "../hooks/useApi.js";
-import { CLASES, eventosPorInicio, fechaLocal, itemsIncidente, textoRepeticiones, urlCsv } from "../utils/evento.js";
+import { fechaLocal, filasApsIncidente, lineaIncidente, textoClientesIncidente, textoRepeticiones, urlCsv } from "../utils/evento.js";
 
-// Pantalla de un incidente: alcance, cuántos eventos reúne y a qué AP afectó, en orden de inicio.
+// Pantalla de un incidente: alcance, clientes afectados, cada AP con sus episodios y una línea de tiempo fusionada.
 export default function Incidente() {
   const { id } = useParams();
   const api = useApi(`/api/incidentes/${encodeURIComponent(id)}`);
   if (api.error || !api.datos) return <CargaApi {...api} queEs="Incidente" />;
 
   const i = api.datos;
-  const eventos = eventosPorInicio(i.eventos);
+  const aps = filasApsIncidente(i.eventos);
   const alcance = i.alcance === "red" ? "red" : "torre";
+  const repite = i.repeticiones > 1 ? `se repitió ${i.repeticiones} veces` : null;
   return (
     <div>
       <h1 className="text-xl font-semibold">Incidente de {alcance}: {i.clave}</h1>
       <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-secundario">
         <EstadoBadge estado={i.estado} />
-        <span>{eventos.length} {eventos.length === 1 ? "evento" : "eventos"}</span>
+        <span>{aps.length} AP</span>
         <span className="numero">{fechaLocal(i.inicioTs)} a {i.finTs ? fechaLocal(i.finTs) : "sigue abierto"}</span>
-        {i.repeticiones > 1 && <span>se repitió {i.repeticiones} veces</span>}
+        {repite && <span>{repite}</span>}
       </p>
       {i.rotulo && (
         <p className="mt-3 flex items-center gap-2 rounded border border-atencion bg-tarjeta p-3 text-atencion">
           <HelpCircle aria-hidden="true" size={18} />{i.rotulo}
         </p>
       )}
+      <dl className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
+        <div className="rounded border border-borde bg-tarjeta px-3 py-2"><dt className="text-sm text-secundario">Clientes afectados (todos los AP)</dt><dd className="numero">{textoClientesIncidente(i.clientesAfectados)}</dd></div>
+        <div className="rounded border border-borde bg-tarjeta px-3 py-2"><dt className="text-sm text-secundario">AP afectados</dt><dd className="numero">{aps.length}</dd></div>
+      </dl>
       <AccionesEvento base={`/api/incidentes/${encodeURIComponent(i.id)}`} estado={i.estado} puedeCerrar={false} csv={urlCsv({ incidenteId: i.id })} alHecho={api.reintentar} />
       {alcance === "torre" && (
         <BloqueRepite filas={[{ etiqueta: `Incidentes de la torre ${i.clave} en 30 días (incluye este)`, valor: textoRepeticiones(i.repeticionesPrevias?.torre30d), enlace: "Ver en Reportes", to: `/reportes?torre=${encodeURIComponent(i.clave)}` }]} />
       )}
-      <section aria-labelledby="titulo-eventos" className="mt-6">
-        <h2 id="titulo-eventos" className="mb-2 text-lg font-semibold">Eventos del incidente</h2>
+      <section aria-labelledby="titulo-tiempo" className="mt-6">
+        <h2 id="titulo-tiempo" className="mb-2 text-lg font-semibold">Línea de tiempo</h2>
+        <p className="mb-2 text-sm text-secundario">Una fila por tanda de caídas: los AP que empezaron con menos de 60 s de diferencia.</p>
+        <LineaTiempo etiqueta="Caídas del incidente en orden de inicio" items={lineaIncidente(i.eventos)} />
+      </section>
+      <section aria-labelledby="titulo-aps" className="mt-6">
+        <h2 id="titulo-aps" className="mb-2 text-lg font-semibold">AP del incidente</h2>
         <ul className="rounded border border-borde bg-tarjeta">
-          {eventos.map((e) => (
-            <li key={e.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-borde px-3 py-2 first:border-t-0">
-              <Link to={`/eventos/${encodeURIComponent(e.id)}`} className="font-medium underline underline-offset-2">{e.nombreAp ?? e.mac}</Link>
-              <span className="text-sm text-secundario">{CLASES[e.clase] ?? "Evento"} · {e.torre ?? "sin torre"} · <span className="numero">{fechaLocal(e.inicioTs)}</span></span>
-              <EstadoBadge estado={e.estado} />
+          {aps.map((a) => (
+            <li key={a.id} className="border-t border-borde px-3 py-2 first:border-t-0">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <Link to={a.to} className="font-medium underline underline-offset-2">{a.nombre}</Link>
+                <span className="text-sm text-secundario">{a.clase} · {a.veces} · clientes: <span className="numero">{a.clientes}</span></span>
+                <EstadoBadge estado={a.estado} />
+              </div>
+              <ol className="mt-1 text-sm text-secundario">
+                {a.episodios.map((ep) => <li key={ep.clave} className="numero">{ep.inicio} a {ep.fin}</li>)}
+              </ol>
             </li>
           ))}
         </ul>
-      </section>
-      <section aria-labelledby="titulo-tiempo" className="mt-6">
-        <h2 id="titulo-tiempo" className="mb-2 text-lg font-semibold">Línea de tiempo</h2>
-        <LineaTiempo etiqueta="Eventos del incidente en orden de inicio" items={itemsIncidente(eventos)} />
       </section>
     </div>
   );

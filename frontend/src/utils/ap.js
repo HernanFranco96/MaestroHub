@@ -65,6 +65,7 @@ export function eventosAMarcas(eventos, { desde, hasta }) {
       clase: e.clase,
       inicioTs: e.inicioTs,
       finTs: e.finTs ?? null,
+      ...(e.inicioIncierto === true ? { inicioIncierto: true } : {}),
     }));
 }
 

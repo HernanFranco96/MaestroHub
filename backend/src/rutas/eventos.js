@@ -4,8 +4,8 @@ import { Router } from "express";
 import {
   CLASES, ESTADOS, ID_EVENTO_RE, ID_INCIDENTE_RE, MAC_RE, ErrorHttp, conId, crearManejar, entero, enLista, leerQuery, malPedido, texto, validarParam,
 } from "./comun.js";
-import { filtroEventos, MAX_CSV } from "../repos/lecturas.js";
-import { clientesAlCerrar, clientesAlLeer } from "../motor/clientesEvento.js";
+import { filtroEventos, MAX_CAIDAS_SM, MAX_CSV } from "../repos/lecturas.js";
+import { VENTANA_INICIO_MS, clientesAlCerrar, clientesAlLeer } from "../motor/clientesEvento.js";
 import loggerPorDefecto from "../config/logger.js";
 
 const LIMITE_MAXIMO = 200;
@@ -123,8 +123,9 @@ export function crearRutaEventos({ repos, motor, anillo, ahora = () => Date.now(
     const id = validarParam(req.params.id, ID_INCIDENTE_RE);
     const incidente = await repos.leerIncidente(id);
     if (!incidente) throw new ErrorHttp(404, "incidente_no_encontrado");
-    const eventos = await repos.leerEventosPorIds(incidente.eventoIds ?? []);
+    const eventos = await repos.leerEventosIncidente(incidente.eventoIds ?? []);
     eventos.sort((a, b) => b.inicioTs - a.inicioTs);
+    const clientesAfectados = await contarClientes(eventos);
     let repeticionesPrevias = null;
     if (incidente.alcance === "torre" && incidente.clave) {
       try {
@@ -133,8 +134,34 @@ export function crearRutaEventos({ repos, motor, anillo, ahora = () => Date.now(
         logger.warn({ err, ruta: "incidentes/:id" }, "Incidentes: no se pudo contar las repeticiones");
       }
     }
-    res.json({ ...conId(incidente), eventos: eventos.map(conId), repeticionesPrevias });
+    res.json({ ...conId(incidente), eventos: eventos.map(conId), repeticionesPrevias, clientesAfectados });
   }));
+
+  // SM caídos por evento, desde transiciones_sm (5 min antes del inicio hasta el fin o ahora), con una sola consulta.
+  // Parcial si el evento sigue abierto, no se lo vio empezar o la consulta se cortó. Si falla, null y el resto sigue.
+  async function contarClientes(eventos) {
+    if (!eventos.length) return { total: 0, parcial: false };
+    try {
+      const fin = ahora();
+      const caidas = await repos.leerCaidasSmDeAps(
+        [...new Set(eventos.map((e) => e.mac))], Math.min(...eventos.map((e) => e.inicioTs)) - VENTANA_INICIO_MS, fin,
+      );
+      const cortada = caidas.length > MAX_CAIDAS_SM;
+      let total = 0, parcial = cortada;
+      for (const e of eventos) {
+        const hasta = e.finTs ?? fin;
+        const sms = new Set(caidas.filter((c) => c.apMac === e.mac && c.ts >= e.inicioTs - VENTANA_INICIO_MS && c.ts <= hasta).map((c) => c.smMac));
+        e.clientesAfectados = sms.size;
+        e.clientesParcial = cortada || e.estado !== "cerrado" || e.inicioIncierto === true;
+        total += sms.size;
+        parcial ||= e.clientesParcial;
+      }
+      return { total, parcial };
+    } catch (err) {
+      logger.warn({ err, ruta: "incidentes/:id" }, "Incidentes: no se pudo contar los clientes");
+      return null;
+    }
+  }
 
   router.post("/eventos/:id/reconocer", manejar(async (req, res) => {
     const id = validarParam(req.params.id, ID_EVENTO_RE);

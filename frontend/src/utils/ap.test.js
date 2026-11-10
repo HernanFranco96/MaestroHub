@@ -125,3 +125,8 @@ test("tabla: últimas 200 filas e indica si recortó", () => {
   assert.equal(r.recortada, true);
   assert.equal(filasTabla(filas.slice(0, 5)).recortada, false);
 });
+
+test("I9: la marca de un evento incierto lo dice", () => {
+  const [m] = eventosAMarcas([{ id: "x|1", inicioTs: 10, finTs: 20, clase: "ap_sin_contacto", inicioIncierto: true }], { desde: 0, hasta: 100 });
+  assert.equal(m.inicioIncierto, true);
+});

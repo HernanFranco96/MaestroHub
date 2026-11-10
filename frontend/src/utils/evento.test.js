@@ -5,6 +5,7 @@ import {
   resumenClientes, textoRepeticiones, TEXTO_CONFIRMA_CIERRE, puedeReconocer,
   accionar, antiguedadDato, episodioConEvidencia, eventosPorInicio, fechaLocal, filasEvidencia, filasSm, itemsEpisodios,
   nombreCampo, textoAfirmar, textoBanda, textoInicio, urlCsv,
+  episodiosConEvidencia, filasApsIncidente, lineaIncidente, textoClientesIncidente, textoFueraDeLoNormal,
 } from "./evento.js";
 
 test("textos de qué se puede afirmar", () => {
@@ -174,4 +175,53 @@ test("I1: con lista y parcial dice cuántos y que es parcial", () => {
   assert.equal(resumenClientes({ clientes: [{ mac: "a" }, { mac: "b" }], parcial: true }), "2 (parcial)");
   assert.equal(resumenClientes({ clientes: [{ mac: "a" }], parcial: false }), "1");
   assert.equal(resumenClientes({ clientes: [], parcial: true }), "sin dato (parcial)");
+});
+
+test("I9: texto de fuera de lo normal", () => {
+  const ev = evidenciaReal();
+  assert.equal(textoFueraDeLoNormal(ev), "Ningún valor con referencia fuera de lo normal.");
+  const cpu = ev.valores.find((v) => v.campo === "cpu");
+  Object.assign(cpu, { estado: "fuera", banda: { mediana: 10, q1: 9, q3: 11, n: 30 } });
+  assert.equal(textoFueraDeLoNormal(ev), "Fuera de lo normal: Uso de CPU 12 (lo normal es 10, entre 9 y 11).");
+  assert.doesNotMatch(textoFueraDeLoNormal(ev), /causa/i);
+  assert.equal(textoFueraDeLoNormal(null), "Sin detalle conservado de este episodio.");
+});
+
+test("I9: episodios con evidencia para elegir", () => {
+  const eps = [{ inicioTs: 1, evidencia: {} }, { inicioTs: 2 }, { inicioTs: 3, finTs: null, evidencia: {} }];
+  assert.deepEqual(episodiosConEvidencia(eps).map((e) => [e.numero, e.episodio.inicioTs]), [[1, 1], [3, 3]]);
+});
+
+test("I9: clientes del incidente", () => {
+  assert.equal(textoClientesIncidente({ total: 12, parcial: false }), "12");
+  assert.equal(textoClientesIncidente({ total: 12, parcial: true }), "12 (parcial)");
+  assert.equal(textoClientesIncidente({ total: 0, parcial: true }), "sin dato (parcial)");
+  assert.equal(textoClientesIncidente(null), "sin dato");
+});
+
+test("I9: AP del incidente con clase, repeticiones y episodios", () => {
+  const evs = [
+    { id: "b|5", mac: "b", nombreAp: null, clase: "ap_sin_contacto", repeticiones: 2, inicioTs: 5, clientesAfectados: 3, clientesParcial: true, episodios: [{ inicioTs: 5, finTs: 9 }, { inicioTs: 20, finTs: null }] },
+    { id: "a|1", mac: "a", nombreAp: "AP a", clase: "clientes_en_linea", repeticiones: 1, inicioTs: 1, inicioIncierto: true, episodios: [{ inicioTs: 1, finTs: 2, inicioIncierto: true }] },
+  ];
+  const f = filasApsIncidente(evs);
+  assert.deepEqual(f.map((x) => x.nombre), ["AP a", "b"]);
+  assert.equal(f[1].clase, "AP sin contacto");
+  assert.equal(f[1].veces, "2 veces");
+  assert.equal(f[1].clientes, "3 (parcial)");
+  assert.equal(f[1].episodios.length, 2);
+  assert.equal(f[1].episodios[1].fin, "sigue");
+  assert.match(f[0].episodios[0].inicio, /^antes de /);
+});
+
+test("I9: línea de tiempo fusionada, una fila por tanda de caídas en 60 s", () => {
+  const ev = (mac, eps) => ({ id: `${mac}|1`, mac, nombreAp: mac, episodios: eps.map(([i, f]) => ({ inicioTs: i, finTs: f })) });
+  const items = lineaIncidente([
+    ev("A", [[0, 300000], [600000, null]]), ev("B", [[20000, 400000]]), ev("C", [[610000, 700000]]),
+  ]);
+  assert.equal(items.length, 2);
+  assert.equal(items[0].titulo, "2 AP: A, B");
+  assert.equal(items[0].finTs, 400000);
+  assert.equal(items[1].titulo, "2 AP: A, C");
+  assert.equal(items[1].finTs, null, "uno sigue abierto");
 });

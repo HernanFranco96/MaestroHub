@@ -4,6 +4,7 @@ import EstadoAp from "../modelos/estadoAp.js";
 import MetricaAp from "../modelos/metricaAp.js";
 import Evento from "../modelos/evento.js";
 import Incidente from "../modelos/incidente.js";
+import TransicionSm from "../modelos/transicionSm.js";
 
 const MAX_TIME_MS = 8000;
 const HORA_MS = 3600000;
@@ -62,6 +63,28 @@ export async function leerEventosPorIds(ids) {
   if (!lista.length) return [];
   return Evento.collection
     .find({ _id: { $in: lista } }, { projection: SIN_EPISODIOS, limit: lista.length, maxTimeMS: MAX_TIME_MS })
+    .toArray();
+}
+
+// Eventos de un incidente con sus episodios, sin la evidencia pesada (solo si el detalle de clientes es parcial).
+export async function leerEventosIncidente(ids) {
+  const lista = ids.slice(0, MAX_IDS);
+  if (!lista.length) return [];
+  const sinPeso = ["valores", "clientes", "cambiosDiscretos", "ultimosDiscretos", "posterior", "firmware"];
+  return Evento.collection
+    .find({ _id: { $in: lista } }, { projection: Object.fromEntries(sinPeso.map((c) => [`episodios.evidencia.${c}`, 0])), limit: lista.length, maxTimeMS: MAX_TIME_MS })
+    .toArray();
+}
+
+export const MAX_CAIDAS_SM = 5000;
+// Caídas de SM de varios AP en un rango, por el índice (apMac, ts). Pide una más para saber si se cortó.
+export async function leerCaidasSmDeAps(apMacs, desde, hasta) {
+  if (!apMacs?.length) return [];
+  return TransicionSm.collection
+    .find(
+      { apMac: { $in: apMacs }, ts: { $gte: desde, $lte: hasta }, a: false },
+      { projection: { _id: 0, smMac: 1, apMac: 1, ts: 1 }, sort: { apMac: 1, ts: 1 }, limit: MAX_CAIDAS_SM + 1, maxTimeMS: MAX_TIME_MS },
+    )
     .toArray();
 }
 

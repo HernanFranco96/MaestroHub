@@ -370,7 +370,8 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
     const i = await (await get(`/incidentes/${q(inc._id)}`)).json();
     assert.equal(i.clave, "T 1");
     assert.equal(i.eventos.length, 1);
-    assert.equal(i.eventos[0].episodios, undefined);
+    assert.equal(i.eventos[0].episodios.length, 1, "I9: el incidente trae los episodios de cada AP");
+    assert.equal(i.eventos[0].episodios[0].evidencia.valores, undefined, "sin la evidencia pesada");
     assert.equal((await get(`/incidentes/${q("malo")}`)).status, 400);
     assert.equal((await get(`/incidentes/${q("torre|X|1")}`)).status, 404);
   });
@@ -659,6 +660,53 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
         const r = await fetch(`${b}/eventos/${q(`${M(1)}|${ini}`)}`);
         assert.equal(r.status, 200);
         assert.equal((await r.json()).episodios[0].evidencia.clientes[0].mac, "S1");
+      } finally { await new Promise((r) => s.close(r)); }
+    });
+  });
+
+  describe("I9: el incidente trae clientes y episodios por AP", () => {
+    const tr = (ts, smMac, apMac, a = false) => ({ ts, fecha: new Date(ts), smMac, apMac, de: !a, a, motivo: null, dnTime: null });
+    beforeEach(async () => { await db().collection("transiciones_sm").deleteMany({}); });
+
+    it("suma_clientes_por_ap_desde_transiciones_y_marca_parcial_el_abierto_o_incierto", async () => {
+      const ini = NOW - 30 * MIN;
+      const cerrado = evento(M(1), ini, {
+        estado: "cerrado", finTs: ini + 10 * MIN, repeticiones: 2,
+        episodios: [
+          { inicioTs: ini, finTs: ini + 2 * MIN, clase: "ap_sin_contacto", evidencia: { valores: [{ campo: "cpu", serie: [] }], clientes: [{ mac: "X" }], parcial: false } },
+          { inicioTs: ini + 5 * MIN, finTs: ini + 10 * MIN, clase: "ap_sin_contacto" },
+        ],
+      });
+      const abierto = evento(M(2), ini + MIN);
+      const incierto = evento(M(3), ini - 60 * MIN, { estado: "cerrado", finTs: ini + 5 * MIN, inicioIncierto: true });
+      await db().collection("eventos").insertMany([cerrado, abierto, incierto]);
+      await db().collection("incidentes").insertOne({ _id: "torre|T1|9", alcance: "torre", clave: "T1", estado: "abierto", inicioTs: ini, eventoIds: [cerrado._id, abierto._id, incierto._id], repeticiones: 1, fecha: new Date() });
+      await db().collection("transiciones_sm").insertMany([
+        tr(ini + 30000, "S1", M(1)), tr(ini + 6 * MIN, "S2", M(1)), tr(ini + 6 * MIN, "S1", M(1)), tr(ini + 30 * MIN, "TARDE", M(1)),
+        tr(ini + 2 * MIN, "S3", M(2)), tr(ini + 3 * MIN, "S3", M(2), true),
+        tr(ini - 10 * MIN, "S4", M(3)),
+      ]);
+      const b = await (await get(`/incidentes/${q("torre|T1|9")}`)).json();
+      const por = Object.fromEntries(b.eventos.map((e) => [e.mac, e]));
+      assert.equal(por[M(1)].clientesAfectados, 2);
+      assert.equal(por[M(1)].clientesParcial, false);
+      assert.equal(por[M(2)].clientesAfectados, 1);
+      assert.equal(por[M(2)].clientesParcial, true, "sigue abierto");
+      assert.equal(por[M(3)].clientesParcial, true, "inicio incierto");
+      assert.deepEqual(b.clientesAfectados, { total: 4, parcial: true });
+      assert.deepEqual(por[M(1)].episodios.map((e) => [e.inicioTs, e.finTs]), [[ini, ini + 2 * MIN], [ini + 5 * MIN, ini + 10 * MIN]]);
+      assert.equal(por[M(1)].episodios[0].evidencia?.valores, undefined, "sin la evidencia pesada");
+      assert.equal(por[M(1)].repeticiones, 2);
+    });
+
+    it("si_falla_el_conteo_el_resto_sigue", async () => {
+      await db().collection("eventos").insertOne(evento(M(1), NOW - MIN));
+      await db().collection("incidentes").insertOne({ _id: "torre|T1|8", alcance: "torre", clave: "T1", estado: "abierto", inicioTs: NOW - MIN, eventoIds: [`${M(1)}|${NOW - MIN}`], repeticiones: 1, fecha: new Date() });
+      const { s, base: b } = await levantar({ leerCaidasSmDeAps: async () => { throw new Error("x"); } });
+      try {
+        const r = await (await fetch(`${b}/incidentes/${q("torre|T1|8")}`)).json();
+        assert.equal(r.eventos.length, 1);
+        assert.equal(r.clientesAfectados, null);
       } finally { await new Promise((r) => s.close(r)); }
     });
   });

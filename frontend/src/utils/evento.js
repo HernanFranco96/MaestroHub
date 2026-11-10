@@ -143,7 +143,8 @@ export const duracion = (inicioTs, finTs) => (esNum(finTs) ? formatearAntiguedad
 export function itemsEpisodios(episodios) {
   const lista = episodios ?? [];
   return lista.map((e, i) => ({
-    clave: `${e.inicioTs}`, inicioTs: e.inicioTs, finTs: e.finTs ?? null, titulo: CLASES[e.clase] ?? "Evento",
+    clave: `${e.inicioTs}`, inicioTs: e.inicioTs, finTs: e.finTs ?? null, titulo: `${i + 1}. ${CLASES[e.clase] ?? "Evento"}`,
+    ...(e.inicioIncierto === true ? { inicioIncierto: true } : {}),
     nota: e.evidencia ? null : i < lista.length - 1 ? "detalle no conservado" : null,
   }));
 }
@@ -156,6 +157,72 @@ export function itemsIncidente(eventos) {
     clave: e.id, inicioTs: e.inicioTs, finTs: e.finTs ?? null,
     titulo: `${e.nombreAp ?? e.mac} · ${CLASES[e.clase] ?? "Evento"}`, to: `/eventos/${encodeURIComponent(e.id)}`, nota: null,
   }));
+}
+
+// Episodios que todavía tienen evidencia, numerados como en la línea de tiempo, para elegir cuál ver.
+export function episodiosConEvidencia(episodios) {
+  return (episodios ?? []).map((episodio, i) => ({ numero: i + 1, episodio })).filter((x) => x.episodio?.evidencia);
+}
+
+// Resumen en palabras de los valores fuera de su rango normal. Solo dice lo que coincide, nunca por qué.
+export function textoFueraDeLoNormal(evidencia) {
+  if (!evidencia) return "Sin detalle conservado de este episodio.";
+  const fuera = filasEvidencia(evidencia).filter((f) => f.estado === "fuera");
+  if (!fuera.length) return "Ningún valor con referencia fuera de lo normal.";
+  const v = (campo) => evidencia.valores.find((x) => x.campo === campo)?.banda;
+  return `Fuera de lo normal: ${fuera.map((f) => {
+    const b = v(f.campo);
+    return `${f.nombre} ${f.inicio} (lo normal es ${redondear(b.mediana)}, entre ${redondear(b.q1)} y ${redondear(b.q3)})`;
+  }).join("; ")}.`;
+}
+
+export function textoClientesIncidente(c) {
+  if (!c || !esNum(c.total)) return "sin dato";
+  if (c.total === 0) return c.parcial ? "sin dato (parcial)" : "0";
+  return c.parcial ? `${c.total} (parcial)` : String(c.total);
+}
+
+const veces = (n) => (n === 1 ? "1 vez" : `${n} veces`);
+
+// Una fila por AP del incidente, en orden de inicio: nombre, clase, repeticiones, clientes y sus episodios.
+export function filasApsIncidente(eventos) {
+  return eventosPorInicio(eventos).map((e) => ({
+    id: e.id, mac: e.mac, nombre: e.nombreAp ?? e.mac, to: `/eventos/${encodeURIComponent(e.id)}`,
+    clase: CLASES[e.clase] ?? "Evento", veces: veces(e.repeticiones ?? 1), estado: e.estado,
+    clientes: esNum(e.clientesAfectados) ? textoClientesIncidente({ total: e.clientesAfectados, parcial: e.clientesParcial === true }) : "sin dato",
+    episodios: (e.episodios ?? []).map((ep, i) => ({
+      clave: `${ep.inicioTs}`,
+      inicio: textoInicio(ep.inicioTs, ep.inicioIncierto === true || (i === 0 && e.inicioIncierto === true)),
+      fin: esNum(ep.finTs) ? fechaLocal(ep.finTs) : "sigue",
+    })),
+  }));
+}
+
+const TANDA_MS = 60000; // la misma ventana con que se agrupan los AP en un incidente
+const NOMBRES_TANDA = 4;
+
+// Línea de tiempo compacta del incidente: los episodios de todos sus AP, juntando los que empiezan a menos de 60 s.
+export function lineaIncidente(eventos) {
+  const eps = (eventos ?? []).flatMap((e) => (e.episodios ?? []).map((ep, i) => ({
+    nombre: e.nombreAp ?? e.mac, inicioTs: ep.inicioTs, finTs: ep.finTs ?? null,
+    incierto: ep.inicioIncierto === true || (i === 0 && e.inicioIncierto === true),
+  }))).filter((x) => esNum(x.inicioTs)).sort((a, b) => a.inicioTs - b.inicioTs);
+  const tandas = [];
+  for (const ep of eps) {
+    const t = tandas.at(-1);
+    if (t && ep.inicioTs - t.inicioTs <= TANDA_MS) t.eps.push(ep);
+    else tandas.push({ inicioTs: ep.inicioTs, eps: [ep] });
+  }
+  return tandas.map((t) => {
+    const nombres = [...new Set(t.eps.map((x) => x.nombre))];
+    const lista = nombres.slice(0, NOMBRES_TANDA).join(", ") + (nombres.length > NOMBRES_TANDA ? ` y ${nombres.length - NOMBRES_TANDA} más` : "");
+    return {
+      clave: `${t.inicioTs}`, inicioTs: t.inicioTs,
+      finTs: t.eps.some((x) => x.finTs == null) ? null : Math.max(...t.eps.map((x) => x.finTs)),
+      titulo: `${nombres.length} AP: ${lista}`, nota: null,
+      ...(t.eps[0].incierto ? { inicioIncierto: true } : {}),
+    };
+  });
 }
 
 // CSV resumen: los eventos de un AP (mac) o de un incidente (incidenteId), sin rango.

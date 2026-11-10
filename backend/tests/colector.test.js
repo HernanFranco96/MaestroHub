@@ -6,7 +6,7 @@ import zlib from "node:zlib";
 import assert from "node:assert/strict";
 import mongoose from "mongoose";
 import { conectarMongoPrueba } from "./conectarMongo.js";
-import { crearColector } from "../src/colector/colector.js";
+import { crearColector, LIMITES_GRABACION } from "../src/colector/colector.js";
 import { crearAnilloSm } from "../src/colector/anilloSm.js";
 import { CAMPOS_IDENTIDAD, CAMPOS_RONDA } from "../src/colector/campos.js";
 import { armarSalud } from "../src/rutas/salud.js";
@@ -96,12 +96,22 @@ const montar = (opciones = {}) => {
   });
   const llamadas = [];
   const colector = crearColector({
-    cliente, repos, reloj, logger: mudo,
+    cliente, repos, reloj, logger: opciones.logger ?? mudo, limitesGrabacion: opciones.limitesGrabacion,
     alRonda: opciones.alRonda ?? ((p) => { llamadas.push(p); }),
     grabarEn: opciones.grabarEn,
   });
   return { reloj, repos, cliente, colector, llamadas };
 };
+
+// Las rondas que graban hacen E/S real de disco: se avanza de a una ronda y se le da tiempo real a escribir.
+async function avanzarGrabando(reloj, rondas, primero = primerSlot() - T0) {
+  await reloj.avanzar(primero);
+  await new Promise((r) => setTimeout(r, 100));
+  for (let i = 1; i < rondas; i++) {
+    await reloj.avanzar(SLOT);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
 
 const primerSlot = () => (Math.floor(T0 / SLOT) + 1) * SLOT;
 
@@ -321,6 +331,45 @@ describe("colector", () => {
       assert.equal(dato.ts, primerSlot());
       assert.equal(dato.equipos[0].mac, "A1");
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it("I6: la grabación se detiene sola por tamaño, lo registra, y sigue detenida tras reiniciar", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rondas-"));
+    try {
+      const avisos = [];
+      const logger = { ...mudo, warn: (o, m) => avisos.push([o, m]) };
+      const { reloj, colector } = montar({ grabarEn: dir, logger, limitesGrabacion: { ms: 48 * 3600000, bytes: 1 } });
+      colector.iniciar();
+      await avanzarGrabando(reloj, 4);
+      await colector.detener();
+      assert.equal(fs.readdirSync(dir).length, 1, "graba la primera y para");
+      const detenida = avisos.filter(([, m]) => /grabación/i.test(m));
+      assert.equal(detenida.length, 1, "lo registra una vez");
+      assert.equal(detenida[0][0].motivo, "tamaño");
+      const otro = montar({ grabarEn: dir, logger, limitesGrabacion: { ms: 48 * 3600000, bytes: 1 } });
+      otro.colector.iniciar();
+      await avanzarGrabando(otro.reloj, 2);
+      await otro.colector.detener();
+      assert.equal(fs.readdirSync(dir).length, 1, "lo ya grabado cuenta tras reiniciar");
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it("I6: la grabación se detiene sola por tiempo, contado desde la primera ronda grabada", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rondas-"));
+    try {
+      const avisos = [];
+      const logger = { ...mudo, warn: (o, m) => avisos.push([o, m]) };
+      const { reloj, colector } = montar({ grabarEn: dir, logger, limitesGrabacion: { ms: 2 * SLOT, bytes: 3 * 1024 ** 3 } });
+      colector.iniciar();
+      await avanzarGrabando(reloj, 5);
+      await colector.detener();
+      assert.equal(fs.readdirSync(dir).length, 2);
+      assert.equal(avisos.filter(([o]) => o?.motivo === "tiempo").length, 1);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it("I6: por defecto el tope es 48 h o 3 GB", () => {
+    assert.deepEqual(LIMITES_GRABACION, { ms: 48 * 3600000, bytes: 3 * 1024 ** 3 });
   });
 
   it("identidad lenta o colgada no genera huecos y no se solapan dos identidades", async () => {

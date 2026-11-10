@@ -175,6 +175,8 @@ Después seguir los pasos 1, 3, 4 y 5 del Despliegue (certificado, `secretos/`, 
 
 Con `GRABAR_RONDAS=/rondas` en `.env`, el colector guarda cada ronda cruda en gzip en el volumen `rondas_epmp` (`ronda-<ts>.json.gz`). Para copiarlas: `docker cp maestrohub-backend:/rondas ./rondas`. Sirven para armar pruebas con datos reales (`backend/scripts/anonimizar-grabacion.js`). Vacío significa que no graba.
 
+La grabación se detiene sola a las 48 h desde la primera ronda grabada o al llegar a 3 GB en el directorio, lo que ocurra primero, y lo deja en el log del backend ("grabación de rondas detenida"). Cuenta lo que ya hay en el volumen, así que reiniciar el backend no la reanuda: para grabar otra vez hay que vaciar el volumen `rondas_epmp` (una ronda pesa unos 0,6 MB, unos 1,6 GB por día).
+
 ## Desarrollo
 
 ```bash

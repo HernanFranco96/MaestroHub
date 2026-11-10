@@ -418,7 +418,15 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
     rachas = guardado.rachas ?? {};
     ultimoEstadoTs = guardado.ts;
     eventos.cargarConfirmaciones(guardado.confirmaciones);
-    for (const r of lectura.rondas) await ejecutarRonda(r, { replay: true });
+    // Una excepción al reproducir se repetiría en cada reinicio (los datos son los mismos): se registra y se sigue.
+    // Solo un fallo de lectura, arriba, hace salir con error.
+    for (const r of lectura.rondas) {
+      try {
+        await ejecutarRonda(r, { replay: true });
+      } catch (err) {
+        logger.error({ err, ts: r.ts }, "Motor: falló reproducir una ronda al arrancar; se sigue con la siguiente");
+      }
+    }
   }
 
   // Lo llama la ruta de cierre del operador: el detector suelta el evento en la ronda siguiente. `id` evita soltar

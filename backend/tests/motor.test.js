@@ -1406,4 +1406,25 @@ describe("motor", { skip: motivoSalto }, () => {
       await ctx.motor.esperarTareas();
     });
   });
+
+  describe("I8: una excepción al reproducir no traba el arranque", () => {
+    it("cada_ronda_reproducida_que_falla_se_registra_y_el_arranque_sigue", async () => {
+      const ctx0 = nuevo();
+      const t = await estable(ctx0, "A1", T0);
+      await R.guardarEstados(t, [apM("A1", 20)]);
+      await R.guardarEstados(t + S, [apM("A1", 20)]);
+      // Un estado guardado que hace fallar al agrupador en todas las rondas, siempre igual: reiniciar no lo arregla.
+      await db().collection("estado_motor").updateOne({ _id: "motor" }, { $set: { "agrupador.pendientes": null } });
+      const errores = [];
+      const logger = { info() {}, warn() {}, debug() {}, error: (o, m) => errores.push([o, m]) };
+      const ctx = nuevo({ logger });
+      await ctx.motor.reconstruir();
+      const deRonda = errores.filter(([, m]) => /reproducir/.test(m));
+      const guardado = await E.leerEstadoMotor();
+      const esperadas = [];
+      for (let ts = guardado.ts + S; ts <= t + S; ts += S) esperadas.push(ts);
+      assert.deepEqual(deRonda.map(([o]) => o.ts), esperadas, "una por cada ronda posterior al estado guardado, hasta la última");
+      await ctx.motor.esperarTareas();
+    });
+  });
 });

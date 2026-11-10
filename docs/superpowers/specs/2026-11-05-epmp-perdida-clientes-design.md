@@ -96,12 +96,12 @@ Colector ──► filtra ePMP ──► normaliza ──► detecta muestras nu
 
 ### 5.1 Lista de campos
 
-- **AP y SM:** `tid,nid,mac,pmac,eType,mode,loc,online,offline,totalDevices,lstUpd,model,name,sw_version,sn`
+- **AP y SM:** `tid,nid,mac,pmac,eType,mode,loc,online,offline,totalDevices,lstUpd,model,sn`
 - **Sistema:** `sys.online,sys.nosta,sys.cpus,sys.upTime,sys.dnTime,sys.rebCnt,sys.lastCls,sys.lastRbt`
 - **Radio:** `radio.dlTPut,radio.ulTPut,radio.dlframeutil,radio.dlRetransPktsPer,radio.ulRetransPktsPer,radio.dropCount,radio.dlRSSI,radio.ulRSSI,radio.dlSNR,radio.ulSNR,radio.dlMCS,radio.ulMCS,radio.txPower,radio.rfFreq,radio.chWidth,radio.dfsSts,radio.txcap,radio.txqul`
 - **GPS y alarmas:** `gps.numTracked,gps.syncState,alarms.critical,alarms.major`
 
-**Identidad:** nombre, IP y firmware no vienen en esa lista (`name` y `sw_version` no existen en la respuesta). Se piden al arrancar, cada hora y al aparecer una MAC nueva, con `mac,eType,mode,tid,nid,model,sn,net,cfg,mgmt` (unos 0,8 MB, unos 20 MB/día).
+**Identidad:** nombre, IP y firmware no vienen en esa lista (`name` y `sw_version` no existen en la respuesta). Se piden al arrancar, cada hora y al aparecer una MAC nueva, con `mac,eType,mode,tid,nid,model,sn,cfg.name,net.ip,mgmt.actSw` (unos 0,8 MB, unos 20 MB/día). Pedir los objetos enteros (`net`, `cfg`, `mgmt`) devuelve HTTP 500 en la API real: van con ruta punteada.
 
 El constructor debe verificar cada campo contra una respuesta real al implementar. Una lista corta sin `eType` llegó a devolver 500. El significado de los campos sin documentar (`txcap`, `txqul`, `dropCount`) es una interpretación hasta validarlo: se muestran con su nombre original junto a la etiqueta.
 
@@ -118,13 +118,13 @@ El constructor debe verificar cada campo contra una respuesta real al implementa
 | `muestras_recolector` | Una por ronda: duración, equipos, errores, huecos | 2.880 docs/día |
 | `config` | Umbrales y exclusiones, con historial de quién cambió qué | Bajo |
 
-**Métricas por SM no se guardan todas:** serían 1,3 M de documentos por día, unos 265 MB. El colector mantiene en memoria las últimas 10 de cada SM (unos 7 MB) y, cuando ocurre un evento, copia las de los clientes afectados dentro del evento. Tras un reinicio esa memoria tarda unos 50 minutos en reconstruirse; si hay un evento antes, se indica que el detalle es parcial.
+**Métricas por SM no se guardan todas:** serían 1,3 M de documentos por día, unos 265 MB. El colector mantiene en memoria las últimas 10 de cada SM (unos 34 MB) y, cuando ocurre un evento, copia las de los clientes afectados dentro del evento. Tras un reinicio esa memoria tarda unos 50 minutos en reconstruirse; si hay un evento antes, se indica que el detalle es parcial.
 
-Las cifras de volumen son cálculos, no mediciones. Se validan con `db.stats()` tras una semana.
+Las cifras de volumen son cálculos, no mediciones. En total, unos 165 MB/día en disco. Se validan con `db.stats()` tras una semana.
 
 ### 5.3 Retención
 
-Decisión de Claude, ajustable: 90 días para `estado_ap` y `metricas_ap`, 30 días para `muestras_recolector`, 1 año para `transiciones_sm`, eventos e incidentes. Se implementa con índice TTL sobre un campo fecha. Estimación a 90 días: unos 5 GB sin comprimir, dentro de los 98 GB libres.
+Decisión de Claude, ajustable: 90 días para `estado_ap` y `metricas_ap`, 30 días para `muestras_recolector`, 1 año para `transiciones_sm`, eventos e incidentes. Se implementa con índice TTL sobre un campo fecha. Estimación a 90 días: unos 15 GB, dentro de los 98 GB libres.
 
 ### 5.4 Protección de la VM
 
@@ -171,8 +171,10 @@ Al abrir un evento se congela esta evidencia:
 |---|---|---|
 | **Clientes caen con AP en línea** | `sys.online` del AP sigue en true | Pérdida en clientes, confirmada por cnMaestro |
 | **AP sin contacto** | `sys.online` del AP pasa a false | "Pérdida aparente": puede ser AP, nodo o camino a cnMaestro |
-| **AP sin contacto, pérdida confirmada** | Al volver, `sys.nosta` queda bajo o `dropCount` salta o `upTime` indica reinicio | Hubo pérdida real de clientes o reinicio |
+| **AP sin contacto, pérdida confirmada** | Al volver, `sys.nosta` queda bajo o `dropCount` salta o `rebCnt` indica reinicio | Hubo pérdida real de clientes o reinicio |
 | **Gradual** | Regla de 6.1 | Degradación sin corte brusco |
+
+Reinicio: se usa `sys.rebCnt` y no `sys.upTime`. Decisión del arreglo final: en la grabación, `upTime` varía ±30 s sin que haya reinicio. Costo: un reinicio que no cambie `rebCnt` no confirma la pérdida.
 
 Agrupación:
 

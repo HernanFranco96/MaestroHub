@@ -162,7 +162,7 @@ Al abrir un evento se congela esta evidencia:
 - Últimas 10 muestras **distintas** de cada valor del AP (unos 50 minutos), y la primera muestra posterior a la recuperación.
 - Referencia normal del AP: mediana y rango intercuartílico de la misma franja horaria en los 7 días anteriores. Si no hay datos suficientes, se indica.
 - Cada valor marcado como normal o fuera de rango, con su **antigüedad respecto del inicio**.
-- Cambios discretos: frecuencia, ancho de canal, potencia, firmware, sincronismo GPS, DFS, `upTime` reiniciado y `rebCnt`.
+- Cambios discretos: frecuencia, ancho de canal, potencia, firmware, sincronismo GPS, DFS y `rebCnt` (reinicios; `upTime` no se usa, ver 6.3).
 - Estado de los SM afectados: lista, últimas 10 métricas, y cuánto tardó cada uno en volver.
 
 ### 6.3 Clasificación

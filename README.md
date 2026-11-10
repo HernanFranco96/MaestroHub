@@ -155,6 +155,7 @@ cp -p .env .env.respaldo                      # copia de seguridad; contiene cla
 ${EDITOR:-nano} .env                          # 1) BACKEND_PORT=3000 (solo el número)
                                               # 2) FRONTEND_PORT=8081
                                               # 3) agregar CNMAESTRO_HOST=181.225.12.100 y CNMAESTRO_CERT_PATH=certs/cnmaestro.pem
+[ -z "$(tail -c1 .env)" ] || echo >> .env     # si la última línea no termina en salto, se agrega uno: si no, se pegaría
 echo "MONGO_APP_USER=app$(openssl rand -hex 4)" >> .env      # solo letras y números
 echo "MONGO_APP_PASSWORD=$(openssl rand -hex 24)" >> .env
 cut -d= -f1 .env                              # solo nombres: deben estar todos los de .env.example

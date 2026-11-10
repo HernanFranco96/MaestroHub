@@ -66,6 +66,8 @@ services:
       - /tmp
     environment:
       NODE_ENV: production
+      # Heap por debajo de mem_limit (400m): ante una fuga, Node falla con un error claro en vez de que lo mate el OOM.
+      NODE_OPTIONS: "--max-old-space-size=280"
       PORT: 3000
       # Dentro del contenedor tiene que escuchar en todas las interfaces; el puerto del host queda en 127.0.0.1 (ver ports).
       HOST: 0.0.0.0
@@ -113,6 +115,7 @@ services:
     container_name: maestrohub-frontend
     restart: unless-stopped
     mem_limit: 64m
+    cpus: 0.25
     # nginx-unprivileged: corre como usuario 101 y escucha en 8080 dentro del contenedor.
     security_opt:
       - no-new-privileges:true

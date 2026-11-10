@@ -275,8 +275,16 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
     return paraAgrupar;
   }
 
+  // Un AP conocido (publicado antes o con detector) que no llegó en la ronda pasa a sin_datos: si no, el navegador
+  // arrastraría su último valor como vigente.
   function deltaGrilla(aps) {
     const delta = [];
+    const llegaron = new Set(aps.map((a) => a.mac));
+    for (const mac of new Set([...ultimaGrilla.keys(), ...Object.keys(detectores)])) {
+      if (llegaron.has(mac) || ultimaGrilla.get(mac)?.estado === "sin_datos") continue;
+      ultimaGrilla.set(mac, { valor: null, estado: "sin_datos" });
+      delta.push({ mac, valor: null, estado: "sin_datos" });
+    }
     for (const a of aps) {
       const estado = esExcluido(a.mac) ? "excluido"
         : a.enLinea === false ? "sin_contacto"

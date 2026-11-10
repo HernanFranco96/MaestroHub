@@ -1438,4 +1438,26 @@ describe("motor", { skip: motivoSalto }, () => {
       assert.deepEqual(await pedir(T0 + S, [apM("A1", 20)]), { salud: "ceguera" });
     });
   });
+
+  describe("I5: AP ausente de la ronda en la grilla en vivo", () => {
+    it("un_ap_conocido_que_no_llega_se_publica_sin_datos_una_vez", async () => {
+      const ctx = nuevo();
+      await ronda(ctx, T0, [apM("A1", 20), apM("A2", 7)]);
+      await ronda(ctx, T0 + S, [apM("A1", 20)]);
+      assert.deepEqual(ctx.rondas().at(-1).deltaGrilla, [{ mac: "A2", valor: null, estado: "sin_datos" }]);
+      await ronda(ctx, T0 + 2 * S, [apM("A1", 20)]);
+      assert.deepEqual(ctx.rondas().at(-1).deltaGrilla, [], "no se repite");
+      await ronda(ctx, T0 + 3 * S, [apM("A1", 20), apM("A2", 7)]);
+      assert.deepEqual(ctx.rondas().at(-1).deltaGrilla, [{ mac: "A2", valor: 7, estado: "normal" }]);
+    });
+
+    it("tras_reiniciar_un_ap_del_estado_guardado_que_no_llega_tambien", async () => {
+      const ctx0 = nuevo();
+      await ronda(ctx0, T0, [apM("A1", 20), apM("A2", 7)]);
+      const ctx = nuevo();
+      await ctx.motor.reconstruir();
+      await ronda(ctx, T0 + S, [apM("A1", 20)]);
+      assert.deepEqual(ctx.rondas().at(-1).deltaGrilla.find((d) => d.mac === "A2"), { mac: "A2", valor: null, estado: "sin_datos" });
+    });
+  });
 });

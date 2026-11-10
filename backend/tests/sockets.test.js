@@ -78,6 +78,18 @@ describe("sockets", () => {
     assert.ok(bytes < 30 * 1024, `la ronda pesa ${bytes} bytes`);
   });
 
+  it("I5: ronda_menor_a_30kb aunque los 324 AP falten (todos sin_datos)", async () => {
+    const s = await nuevoCliente();
+    const deltaGrilla = Array.from({ length: 324 }, (_, i) => ({
+      mac: `AA:BB:CC:DD:${String(i >> 8).padStart(2, "0")}:${(i & 255).toString(16).padStart(2, "0").toUpperCase()}`,
+      valor: null, estado: "sin_datos",
+    }));
+    const p = recibir(s, "ronda");
+    sockets.publicar("ronda", { ts: 1790000000000, hueco: false, ceguera: false, resumen: { aps: 324, apsEnLinea: 0, apsSinContacto: 0, clientes: 0 }, deltaGrilla });
+    const bytes = Buffer.byteLength(JSON.stringify(await p));
+    assert.ok(bytes < 30 * 1024, `la ronda pesa ${bytes} bytes`);
+  });
+
   it("cerrar desconecta a los clientes", async () => {
     const otro = http.createServer();
     const so = crearSockets(otro);

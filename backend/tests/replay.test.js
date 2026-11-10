@@ -11,12 +11,12 @@ const { reproducir } = motivoSalto ? {} : await import("./reproducir.js");
 
 
 // Resultado de revisar a mano el resto de la grabación (Tarea 10, paso 4, revisado otra vez con inicio incierto). Son
-// AP que ya estaban sin contacto en la primera ronda y no se recuperan, salvo dos. Como no se los vio caer no forman
-// incidente, aunque sean 6 por torre. No se conoce su causa: la prueba solo congela lo observado.
+// AP que ya estaban sin contacto en la primera ronda y no se recuperan, salvo dos. Las torres con 3 o más de ellos
+// forman un incidente rotulado "Ya estaban caídos al primer contacto". No se conoce su causa: la prueba solo congela lo observado.
 // revisado: torre -> { eventos, estado, cierre, incidente }
 const REVISADO = {
-  "torre-27e9a1": { eventos: 6, estado: "abierto", incidente: false },
-  "torre-3475ed": { eventos: 6, estado: "abierto", incidente: false },
+  "torre-27e9a1": { eventos: 6, estado: "abierto", incidente: true },
+  "torre-3475ed": { eventos: 6, estado: "abierto", incidente: true },
   "torre-be4d2f": { eventos: 2, estado: "abierto", incidente: false },
   "torre-9b80c7": { eventos: 1, estado: "abierto", incidente: false },
   "torre-e6f051": { eventos: 2, estado: "cerrado", cierre: "recuperado", incidente: false },
@@ -61,10 +61,11 @@ describe("aceptación con grabación real", { skip: motivoSalto }, () => {
     assert.equal(r.eventosDe("torre-Y").filter((e) => e.inicioIncierto === true).length, 7);
   });
 
-  it("C3: el incidente de torre-Y arranca en la caída que se vio, no en el dnTime de los ya caídos", () => {
-    const [inc] = r.incidentes;
-    assert.ok(inc.inicioTs > r.rondasTs[0], "después de la primera ronda");
-    assert.equal(inc.inicioTs, Math.min(...r.eventosDe("torre-Y").filter((e) => e.inicioIncierto !== true).map((e) => e.inicioTs)));
+  it("los incidentes de ya caídos arrancan cuando se formaron (ronda 1), no en el dnTime viejo", () => {
+    for (const inc of r.incidentes) {
+      assert.equal(inc.inicioTs, r.rondasTs[1], inc.clave);
+      assert.equal(inc.rotulo, "Ya estaban caídos al primer contacto", inc.clave);
+    }
   });
 
   it("revisado: el resto de la grabación son 17 AP sin contacto desde la primera ronda", () => {
@@ -82,29 +83,30 @@ describe("aceptación con grabación real", { skip: motivoSalto }, () => {
     }
   });
 
-  it("revisado: un solo incidente de torre, abierto, y ninguno de red", () => {
-    assert.deepEqual(r.incidentes.map((i) => [i.alcance, i.clave, i.estado, i.eventoIds.length]),
-      [["torre", "torre-Y", "abierto", 13]]);
+  it("revisado: tres incidentes de torre, abiertos, y ninguno de red; torre-Y conserva uno con sus 13 AP", () => {
+    assert.deepEqual(r.incidentes.map((i) => [i.alcance, i.clave, i.estado, i.eventoIds.length]).sort(),
+      [["torre", "torre-27e9a1", "abierto", 6], ["torre", "torre-3475ed", "abierto", 6], ["torre", "torre-Y", "abierto", 13]]);
   });
 
-  it("revisado: alarmas, una por incidente y por AP suelto; las de los ya caídos de torre-Y se retiran al abrir el incidente", () => {
-    const cuenta = (alcance, estado) => r.alarmas.filter((a) => a.alcance === alcance && a.estado === estado && a.retirada !== true).length;
-    // Cada suma al incidente republica su alarma con la cantidad de AP al día: 1 apertura y 3 actualizaciones.
+  it("revisado: alarmas, una por incidente y por AP suelto, sin retiradas", () => {
+    const cuenta = (alcance, estado) => r.alarmas.filter((a) => a.alcance === alcance && a.estado === estado).length;
     const delIncidente = r.alarmas.filter((a) => a.alcance === "torre");
-    assert.equal(new Set(delIncidente.map((a) => a.id)).size, 1, "un solo incidente");
-    assert.equal(delIncidente.length, 4);
-    assert.equal(r.alarmas.length, 37);
+    assert.equal(new Set(delIncidente.map((a) => a.id)).size, 3, "tres incidentes distintos");
+    // torre-Y: la apertura y una actualización por cada uno de los 6 AP que se vio caer; las otras dos, solo la apertura.
+    assert.equal(delIncidente.length, 9);
+    assert.equal(r.alarmas.length, 16);
     assert.deepEqual(r.incidentes.map((i) => [i._id, i.eventoIds.length]).sort(),
-      [...new Map(delIncidente.map((a) => [a.id, a.cantidadAps])).entries()].sort(), "la última alarma del incidente trae todos sus AP");
-    assert.equal(cuenta("torre", "abierto"), 4);
-    assert.equal(cuenta("ap", "abierto"), 24); // los 24 ya caídos en la primera ronda: 17 de otras torres y 7 de torre-Y
+      [...new Map(delIncidente.map((a) => [a.id, a.cantidadAps])).entries()].sort(), "la última alarma de cada incidente trae todos sus AP");
+    assert.equal(cuenta("torre", "abierto"), 9);
+    assert.equal(cuenta("ap", "abierto"), 5); // torre-be4d2f 2, torre-9b80c7 1, torre-e6f051 2
     assert.equal(cuenta("ap", "cerrado"), 2); // torre-e6f051 se recupera
-    const deY = r.alarmas.filter((a) => a.alcance === "ap" && r.afectados.includes(a.clave));
-    assert.equal(deY.filter((a) => a.retirada === true).length, 7);
-    assert.equal(deY.filter((a) => a.retirada !== true).length, 7, "cada AP de torre-Y ya caído: una alarma propia y su retiro; los otros seis, ninguna");
-    assert.ok(new Set(deY.map((a) => a.clave)).size === 7);
-    const iRetiro = r.alarmas.findLastIndex((a) => a.retirada === true);
-    assert.equal(r.alarmas.slice(iRetiro).filter((a) => a.alcance === "ap" && r.afectados.includes(a.clave) && a.retirada !== true).length, 0, "tras retirarlas ninguna vuelve");
+    assert.equal(r.alarmas.filter((a) => a.retirada === true).length, 0);
+    assert.equal(r.alarmas.filter((a) => a.alcance === "ap" && r.afectados.includes(a.clave)).length, 0, "ninguna alarma suelta de torre-Y");
+    let n = 0;
+    const ronda1 = [];
+    for (const [ev, d] of r.publicados) { if (ev === "ronda") n++; else if (n === 1) ronda1.push(d); }
+    assert.equal(ronda1.length, 8, "en la ronda 1: 3 incidentes y 5 AP sueltos");
+    assert.equal(ronda1.filter((a) => a.alcance === "torre").length, 3);
   });
 
   it("costo de la ronda más cara, con eventos masivos", (t) => {

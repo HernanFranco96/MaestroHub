@@ -14,6 +14,7 @@ export function estadoInicialAgrupador() {
 }
 
 const CLASE_GRADUAL = "gradual";
+export const ROTULO_YA_CAIDOS = "Ya estaban caídos al primer contacto";
 
 export function agrupar(estadoPrevio, cambiosConAp, ts, total, umbrales = umbralesIniciales, { rotulo } = {}) {
   const u = umbrales;
@@ -130,6 +131,24 @@ export function agrupar(estadoPrevio, cambiosConAp, ts, total, umbrales = umbral
       for (const p of e.inciertos) if (String(p.torre) === k && !ids.includes(p.eventoId)) ids.push(p.eventoId);
       e.torres[k] = { clave: lista[0].torre, eventoIds: ids, ultimoCierreTs: null, aperturaTs: ts };
       salida.push({ tipo: "abre", alcance: "torre", clave: lista[0].torre, eventoIds: [...ids] });
+    }
+
+    // AP que ya estaban caídos (inicio incierto), sin ventana: si una torre sin incidente junta incidenteTorreAps de ellos
+    // abiertos y no prolongados, se agrupan en un incidente rotulado. Salen de `inciertos`: si el incidente cierra porque
+    // pasan a prolongados, no se vuelve a abrir otro con los mismos AP.
+    const porTorreIncierta = new Map();
+    for (const p of e.inciertos) {
+      if (p.torre == null || e.torres[String(p.torre)] || e.prolongados.includes(p.eventoId)) continue;
+      const k = String(p.torre);
+      if (!porTorreIncierta.has(k)) porTorreIncierta.set(k, []);
+      porTorreIncierta.get(k).push(p);
+    }
+    for (const [k, lista] of porTorreIncierta) {
+      if (lista.length < u.incidenteTorreAps) continue;
+      const ids = lista.map((p) => p.eventoId);
+      e.torres[k] = { clave: lista[0].torre, eventoIds: ids, ultimoCierreTs: null, aperturaTs: ts, rotulo: ROTULO_YA_CAIDOS };
+      e.inciertos = e.inciertos.filter((p) => !ids.includes(p.eventoId));
+      salida.push({ tipo: "abre", alcance: "torre", clave: lista[0].torre, eventoIds: [...ids], rotulo: ROTULO_YA_CAIDOS });
     }
   }
 

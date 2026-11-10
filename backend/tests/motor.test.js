@@ -1107,12 +1107,12 @@ describe("motor", { skip: motivoSalto }, () => {
 
     it("primer_contacto: alarma por AP, sin incidente, con inicio del dnTime y marca de incierto", async () => {
       const ctx = nuevo();
-      const lista = (ts) => SEIS.map((m, i) => (i < 3 ? apM(m, 0, { enLinea: false, dnTime: hace2h }) : apM(m, 20)));
+      const lista = (ts) => SEIS.map((m, i) => (i < 2 ? apM(m, 0, { enLinea: false, dnTime: hace2h }) : apM(m, 20)));
       await ronda(ctx, T0, lista(T0));
       await ronda(ctx, T0 + S, lista(T0 + S));
-      assert.equal((await incidentes()).length, 0);
+      assert.equal((await incidentes()).length, 0, "dos ya caídos en la torre no alcanzan para el incidente rotulado");
       const evs = await eventos();
-      assert.equal(evs.length, 3);
+      assert.equal(evs.length, 2);
       for (const e of evs) {
         assert.equal(e.inicioIncierto, true);
         assert.equal(e.inicioTs, hace2h);
@@ -1120,7 +1120,7 @@ describe("motor", { skip: motivoSalto }, () => {
         assert.equal(e.fecha.getTime(), T0, "el TTL cuenta desde que se lo vio, no desde un dnTime que puede ser muy viejo");
         assert.equal(e.episodios[0].evidencia.parcial, true, "los clientes que cayeron antes del primer contacto no se conocen");
       }
-      assert.equal(ctx.alarmas().filter((a) => a.alcance === "ap" && a.estado === "abierto" && a.inicioIncierto === true).length, 3);
+      assert.equal(ctx.alarmas().filter((a) => a.alcance === "ap" && a.estado === "abierto" && a.inicioIncierto === true).length, 2);
       const ahora = await E.leerEventosAbiertos();
       assert.ok(ahora.every((e) => e.inicioIncierto === true));
     });
@@ -1516,6 +1516,39 @@ describe("motor", { skip: motivoSalto }, () => {
       assert.equal(evs.length, 1);
       assert.equal(evs[0].finTs, fin);
       assert.equal((await db().collection("aps").findOne({ _id: "A1" })).ip, "10.9.9.9");
+      await ctx.motor.esperarTareas();
+    });
+  });
+
+  describe("Arreglo 1: cerrar por operador con el AP en línea", () => {
+    it("si_el_ap_estaba_en_linea_una_caida_posterior_abre_evento", async () => {
+      const ctx = nuevo();
+      const t = await caer(ctx, "A1"); // caída de clientes con el AP en línea
+      const id = `A1|${t}`;
+      await L.cerrarEventoOperador(id, t + S);
+      ctx.motor.olvidarEvento("A1", id);
+      // Cae justo en la ronda siguiente al cierre, la misma en que el motor aplica el olvido.
+      for (let i = 1; i < 7; i++) await ronda(ctx, t + i * S, [apM("A1", 0, { enLinea: false })]);
+      const evs = (await eventos()).sort((a, b) => a.inicioTs - b.inicioTs);
+      assert.equal(evs.length, 2, "la caída posterior es un evento nuevo");
+      assert.equal(evs[1].clase, "ap_sin_contacto");
+      assert.equal(evs[1].estado, "abierto");
+      await ctx.motor.esperarTareas();
+    });
+  });
+
+  describe("Arreglo 2: inciertos agrupados por torre", () => {
+    it("tres_ya_caidos_en_una_torre_dan_un_incidente_rotulado_y_ninguna_alarma_suelta", async () => {
+      await R.guardarIdentidades(["A1", "A2", "A3", "A4"].map((m) => identidad(m)));
+      const ctx = nuevo();
+      const lista = () => ["A1", "A2", "A3"].map((m) => apM(m, 0, { enLinea: false, dnTime: T0 - 3600000 })).concat([apM("A4", 20)]);
+      await ronda(ctx, T0, lista());
+      await ronda(ctx, T0 + S, lista());
+      const [inc] = await incidentes();
+      assert.equal(inc.rotulo, "Ya estaban caídos al primer contacto");
+      assert.equal(inc.eventoIds.length, 3);
+      assert.equal(inc.inicioTs, T0 + S, "sin un AP visto caer, el incidente arranca cuando se formó");
+      assert.deepEqual(ctx.alarmas().map((a) => [a.alcance, a.estado]), [["torre", "abierto"]]);
       await ctx.motor.esperarTareas();
     });
   });

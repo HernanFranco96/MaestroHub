@@ -232,3 +232,8 @@ test("M5: cuántas veces en total y en cuánto tiempo", () => {
   assert.equal(textoRepite(3, 0, null), "3 veces");
   assert.equal(textoRepite(undefined, 0, 1), null);
 });
+
+test("un valor fuera sin banda no rompe el resumen", () => {
+  const ev = { valores: [{ campo: "cpu", serie: [{ ts: 1, valor: 90 }], ultimo: 90, antiguedadS: 30, banda: null, estado: "fuera" }] };
+  assert.equal(textoFueraDeLoNormal(ev), "Fuera de lo normal: Uso de CPU 90.");
+});

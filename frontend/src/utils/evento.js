@@ -172,6 +172,7 @@ export function textoFueraDeLoNormal(evidencia) {
   const v = (campo) => evidencia.valores.find((x) => x.campo === campo)?.banda;
   return `Fuera de lo normal: ${fuera.map((f) => {
     const b = v(f.campo);
+    if (![b?.mediana, b?.q1, b?.q3].every(esNum)) return `${f.nombre} ${f.inicio}`;
     return `${f.nombre} ${f.inicio} (lo normal es ${redondear(b.mediana)}, entre ${redondear(b.q1)} y ${redondear(b.q3)})`;
   }).join("; ")}.`;
 }

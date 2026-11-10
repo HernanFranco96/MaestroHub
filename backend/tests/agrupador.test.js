@@ -303,10 +303,37 @@ describe("C1: sin contacto prolongado no retiene el incidente", () => {
 
 describe("C3: eventos con inicio incierto", () => {
   const incierto = (i, torre, ts) => abre(i, torre, ts, { inicioIncierto: true, clase: "ap_sin_contacto" });
-  it("no_cuentan_para_abrir_un_incidente_de_torre", () => {
+  it("tres_inciertos_de_una_torre_abren_un_incidente_rotulado_sin_ventana", () => {
     const s = sim();
-    assert.deepEqual(s.paso(T0, [incierto(1, "T", T0), incierto(2, "T", T0), incierto(3, "T", T0), incierto(4, "T", T0)]), []);
+    s.paso(T0, [incierto(1, "T", T0), incierto(2, "T", T0)]);
+    const c = s.paso(T0 + 30 * MIN, [incierto(3, "T", T0 + 30 * MIN), incierto(4, "T", T0 + 30 * MIN)]);
+    assert.deepEqual(c, [{ tipo: "abre", alcance: "torre", clave: "T", eventoIds: ["E1", "E2", "E3", "E4"], rotulo: "Ya estaban caídos al primer contacto" }]);
+    assert.equal(s.estado.torres.T.rotulo, "Ya estaban caídos al primer contacto");
+    assert.deepEqual(s.estado.inciertos, [], "los agrupados salen de la lista");
+    const d = s.paso(T0 + 31 * MIN, [abre(5, "T", T0 + 31 * MIN)]);
+    assert.deepEqual(d, [{ tipo: "suma", alcance: "torre", clave: "T", eventoIds: ["E5"] }], "una caída posterior se suma");
+  });
+  it("dos_inciertos_de_una_torre_no_abren", () => {
+    const s = sim();
+    assert.deepEqual(s.paso(T0, [incierto(1, "T", T0), incierto(2, "T", T0), incierto(3, "OTRA", T0)]), []);
     assert.deepEqual(s.estado.torres, {});
+  });
+  it("los_prolongados_no_cuentan_para_agrupar_inciertos", () => {
+    const s = sim();
+    const prol = (i) => ({ mac: `AP${i}`, torre: "T", eventoId: `E${i}`, cambio: { tipo: "prolongado", activo: true, inicioTs: T0 } });
+    s.paso(T0, [incierto(1, "T", T0), incierto(2, "T", T0), prol(1), prol(2)]);
+    assert.deepEqual(s.paso(T0 + MIN, [incierto(3, "T", T0 + MIN)]), []);
+  });
+  it("si_el_incidente_cierra_por_prolongados_no_se_reabre_con_los_mismos_ap", () => {
+    const s = sim();
+    s.paso(T0, [incierto(1, "T", T0), incierto(2, "T", T0), incierto(3, "T", T0)]);
+    const prol = (i) => ({ mac: `AP${i}`, torre: "T", eventoId: `E${i}`, cambio: { tipo: "prolongado", activo: true, inicioTs: T0 } });
+    s.paso(T0 + 1441 * MIN, [prol(1), prol(2), prol(3)]);
+    s.paso(T0 + 1457 * MIN, []);
+    assert.equal(s.de("cierra", "torre").length, 1);
+    s.paso(T0 + 1458 * MIN, []);
+    s.paso(T0 + 1459 * MIN, []);
+    assert.equal(s.de("abre", "torre").length, 1, "no se abre otro con los mismos AP");
   });
   it("no_cuentan_para_abrir_un_incidente_de_red", () => {
     const s = sim(4);

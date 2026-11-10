@@ -149,10 +149,11 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
         mac, torre: aps.find((a) => a.mac === mac)?.torre ?? null, eventoId,
         cambio: { tipo: "cierra", clase: st.evento.clase, inicioTs: st.evento.inicioTs, finTs: ts, referencia: st.evento.referencia, cierre: "operador" },
       });
-      // Sigue contando las falsas (no es una caída nueva) y no abre otro evento hasta verlo en línea. Va en el estado guardado.
+      // Si sigue sin contacto: cuenta las falsas (no es una caída nueva) y no abre otro evento hasta verlo en línea.
+      // Si estaba en línea, una caída posterior sí es nueva. Va en el estado guardado.
       detectores[mac] = {
         ...estadoInicial(), ultimoTs: st.ultimoTs, ultimoEnLineaTs: st.ultimoEnLineaTs ?? null,
-        falsas: st.falsas, primeraFalsaTs: st.primeraFalsaTs, cerradoOperador: true,
+        falsas: st.falsas, primeraFalsaTs: st.primeraFalsaTs, cerradoOperador: st.falsas > 0,
       };
       delete rachas[mac];
       prolongados.delete(eventoId);

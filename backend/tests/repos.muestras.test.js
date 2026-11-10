@@ -124,4 +124,12 @@ describe("repos/muestras", { skip: motivoSalto }, () => {
     const idx = await db().collection("metricas_ap").indexes();
     assert.ok(idx.some((i) => i.unique && i.key.mac === 1 && i.key.lstUpd === 1));
   });
+
+  it("I4: marcarRondaHueco corrige la ronda ya guardada", async () => {
+    await R.guardarRonda({ ts: 77, ms: 1, bytesRed: 1, equipos: 3, error: null, hueco: false });
+    await R.marcarRondaHueco(77, "lista_corta: x");
+    const d = await mongoose.connection.db.collection("muestras_recolector").findOne({ ts: 77 });
+    assert.equal(d.hueco, true);
+    assert.equal(d.error, "lista_corta: x");
+  });
 });

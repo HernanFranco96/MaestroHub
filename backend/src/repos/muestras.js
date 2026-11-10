@@ -113,6 +113,11 @@ export async function guardarRonda({ ts, ms, bytesRed, equipos, error, hueco }) 
   });
 }
 
+// La ronda que el colector guardó como buena resultó ciega para el motor (lista corta): queda como hueco.
+export async function marcarRondaHueco(ts, error) {
+  await MuestraRecolector.collection.updateOne({ ts }, { $set: { hueco: true, error } });
+}
+
 // Entradas con ts >= `ts`, ascendentes, agrupadas por MAC. Solo lee documentos de horas >= la de `ts`.
 export async function leerEstadosDesde(ts) {
   const docs = await EstadoAp.collection

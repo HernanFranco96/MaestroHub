@@ -114,6 +114,7 @@ const TEXTO_ERROR = {
   http: `cnMaestro respondió con error. ${SIN_MUESTRAS}`,
   timeout: `cnMaestro no respondió a tiempo. ${SIN_MUESTRAS}`,
   formato: `cnMaestro devolvió datos ilegibles. ${SIN_MUESTRAS}`,
+  lista_corta: `cnMaestro devolvió muy pocos AP. ${SIN_MUESTRAS}`,
 };
 
 // Aviso de ceguera: la ronda lo marca, o el colector tiene un error posterior a la última muestra buena

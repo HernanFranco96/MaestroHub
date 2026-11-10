@@ -4,6 +4,7 @@ import {
   agruparAlarmas, avisoCeguera, estabilizarFilas, filaVista, filtrarYOrdenar, opcionesFiltro, reconocer,
   resumenVista, rutaAlarma, rutaReconocer, textoCelda,
 } from "./ahora.js";
+import { fusionarFoto } from "./fusion.js";
 
 const fila = (mac, gravedad, torre = "T1", red = "r1", nombre = mac) => ({ mac, nombre, torre, red, gravedad, valores: [], estados: [] });
 
@@ -167,4 +168,11 @@ test("filaVista: un AP excluido se marca y cambia la fila estabilizada", () => {
   assert.equal(normal.excluido, undefined);
   assert.equal(excl.excluido, true);
   assert.equal(estabilizarFilas(new Map([["m", normal]]), [excl])[0], excl, "no reutiliza la fila sin marca");
+});
+
+test("I4: aviso de lista corta al recargar", () => {
+  const foto = { salud: { ultimaExitosaTs: 1000, ultimoError: { tipo: "lista_corta", mensaje: "x", ts: 2000 } }, alarmas: [] };
+  const { ronda } = fusionarFoto(foto, []);
+  assert.equal(ronda.ceguera, true);
+  assert.equal(avisoCeguera(ronda, foto.salud).texto, "cnMaestro devolvió muy pocos AP. No se están tomando muestras.");
 });

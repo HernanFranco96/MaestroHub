@@ -72,8 +72,8 @@ export function crearColector({ cliente, repos, reloj = relojReal, alRonda, grab
   }
 
   async function notificar(payload) {
-    if (!alRonda) return;
-    await seguro("alRonda", () => alRonda(payload));
+    if (!alRonda) return undefined;
+    return seguro("alRonda", () => alRonda(payload));
   }
 
   async function registrarHueco(ts, error, tipo, ms, mensaje, extra = {}) {
@@ -149,13 +149,23 @@ export function crearColector({ cliente, repos, reloj = relojReal, alRonda, grab
     }));
     if (grabarEn) await seguro("grabar", () => grabar(ts, r.equipos));
 
+    const previa = { ultimaExitosaTs: est.ultimaExitosaTs, apsEnLinea: est.apsEnLinea };
     est.ultimaRondaTs = Math.max(est.ultimaRondaTs ?? ts, ts);
     est.ultimaExitosaTs = ts;
     est.ultimoError = null;
     est.apsEnLinea = aps.filter((a) => a.enLinea === true).length;
     contar(ts, false);
 
-    await notificar({ ts, hueco: false, error: null, aps, sms, transiciones, huecoMs });
+    const resultado = await notificar({ ts, hueco: false, error: null, aps, sms, transiciones, huecoMs });
+    // Lista corta: la consulta anduvo pero el motor no pudo usarla. En salud y en la base cuenta como hueco.
+    if (resultado?.salud === "ceguera") {
+      const mensaje = `cnMaestro devolvió ${aps.length} AP, muy pocos para evaluar`;
+      est.ultimaExitosaTs = previa.ultimaExitosaTs;
+      est.apsEnLinea = previa.apsEnLinea;
+      est.ultimoError = { tipo: "lista_corta", mensaje, ts };
+      est.huecosHoy++;
+      await seguro("marcarRondaHueco", () => repos.marcarRondaHueco(ts, `lista_corta: ${mensaje}`));
+    }
     // Aparte de la ronda: una identidad lenta o colgada no hace hueco en los turnos siguientes.
     if (!identidadEnCurso) {
       identidadEnCurso = pedirIdentidad(aps)

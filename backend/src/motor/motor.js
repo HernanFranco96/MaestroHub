@@ -133,6 +133,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
     }
     await guardarEstado(ts, false);
     if (!replay) await emitir("ronda", { ts, hueco: true, ceguera: true, error: tipoDeError(ronda.error), resumen: resumir(aps, conocidos), deltaGrilla: [] });
+    return { salud: "ceguera" };
   }
 
   // El operador cerró un evento: el detector lo suelta sin cerrarlo en la base (ya está cerrado) y el agrupador
@@ -326,9 +327,10 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
     await retirarAlarmasDeAp(cambios);
     for (const a of alarmas) await emitirAlarma(a);
     if (!replay) await emitir("ronda", { ts, hueco: false, ceguera: false, resumen: resumir(aps, conocidos), deltaGrilla: deltaGrilla(aps) });
-    return undefined;
+    return { salud };
   }
 
+  // Devuelve { salud } para que el colector corrija su registro si la ronda resultó ciega (lista corta); undefined si no corrió.
   async function procesarRonda(ronda) {
     // Un turno salteado no dice nada de la red: es el propio motor o el colector que tardó.
     if (ronda?.salteada === true || enCurso) {
@@ -337,9 +339,10 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
     }
     enCurso = true;
     try {
-      await ejecutarRonda(ronda, { replay: false });
+      return await ejecutarRonda(ronda, { replay: false });
     } catch (err) {
       logger.error({ err, ts: ronda?.ts }, "Motor: error en la ronda");
+      return undefined;
     } finally {
       enCurso = false;
     }

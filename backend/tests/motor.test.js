@@ -1427,4 +1427,15 @@ describe("motor", { skip: motivoSalto }, () => {
       await ctx.motor.esperarTareas();
     });
   });
+
+  describe("I4: procesarRonda informa la salud", () => {
+    it("devuelve_ceguera_con_lista_corta_y_normal_con_lista_completa", async () => {
+      const macs = ["A1", "A2", "A3", "A4"];
+      await R.guardarIdentidades(macs.map((m) => identidad(m)));
+      const ctx = nuevo();
+      const pedir = (ts, aps) => ctx.motor.procesarRonda({ ts, hueco: false, error: null, aps, sms: [], transiciones: [] });
+      assert.deepEqual(await pedir(T0, macs.map((m) => apM(m, 20))), { salud: "normal" });
+      assert.deepEqual(await pedir(T0 + S, [apM("A1", 20)]), { salud: "ceguera" });
+    });
+  });
 });

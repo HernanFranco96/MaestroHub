@@ -80,6 +80,7 @@ function crearRepos() {
     },
     async guardarTransiciones(l) { r.transiciones.push(...l); },
     async guardarRonda(d) { r.rondas.push(d); },
+    async marcarRondaHueco(ts, error) { const x = r.rondas.find((d) => d.ts === ts); if (x) Object.assign(x, { hueco: true, error }); },
     async guardarIdentidades(l) { for (const i of l) r.aps.set(i.mac, i); },
     async contarAps() { return r.aps.size; },
   };
@@ -105,6 +106,34 @@ const montar = (opciones = {}) => {
 const primerSlot = () => (Math.floor(T0 / SLOT) + 1) * SLOT;
 
 describe("colector", () => {
+  it("I4: si el motor dice ceguera por lista corta, la ronda queda como hueco en salud y en la base", async () => {
+    let salud = "normal";
+    const { reloj, repos, colector } = montar({ alRonda: async () => ({ salud }) });
+    colector.iniciar();
+    await reloj.avanzar(primerSlot() - T0);
+    const buena = colector.estado().ultimaExitosaTs;
+    assert.equal(buena, primerSlot());
+    salud = "ceguera";
+    await reloj.avanzar(SLOT);
+    const e = colector.estado();
+    assert.equal(e.ultimaExitosaTs, buena, "la ronda ciega no es la última exitosa");
+    assert.equal(e.ultimaRondaTs, primerSlot() + SLOT);
+    assert.equal(e.huecosHoy, 1);
+    assert.equal(e.rondasHoy, 2);
+    assert.equal(e.ultimoError.tipo, "lista_corta");
+    assert.equal(e.ultimoError.ts, primerSlot() + SLOT);
+    const r = repos.rondas.at(-1);
+    assert.equal(r.hueco, true);
+    assert.match(r.error, /^lista_corta:/);
+    const s = armarSalud(e, 1, primerSlot() + SLOT + 1000);
+    assert.equal(s.huecosHoy, 1);
+    assert.equal(s.ultimoError.tipo, "lista_corta");
+    salud = "normal";
+    await reloj.avanzar(SLOT);
+    assert.equal(colector.estado().ultimoError, null, "una ronda buena lo limpia");
+    await colector.detener();
+  });
+
   it("anillo inyectado: el colector agrega ahí las muestras de SM", async () => {
     const anillo = crearAnilloSm(10);
     const reloj = crearReloj(T0);

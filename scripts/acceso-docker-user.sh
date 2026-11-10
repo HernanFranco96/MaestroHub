@@ -22,8 +22,9 @@
 #
 # Lo que hace cada regla (el DNAT ya ocurrió cuando el paquete llega a DOCKER-USER, por eso se compara el puerto
 # original del cliente con conntrack y no el puerto interno del contenedor):
-#   1. ACCEPT  desde el rango permitido
-#   2. REJECT  el resto
+#   1. ACCEPT  desde el rango permitido (se inserta primero)
+#   2. REJECT  el resto (se inserta después, debajo del ACCEPT: si falla, el puerto queda abierto, no cerrado para todos)
+# Si al quitar reglas viejas falla un borrado, el script se detiene e informa cuántas quitó.
 # Solo alcanzan conexiones nuevas que llegaron por DNAT al puerto publicado (--ctstate DNAT), no las salientes de
 # otros contenedores que casualmente usen ese puerto de destino. Probar con curl desde la propia VM NO prueba esto:
 # el tráfico local no pasa por DOCKER-USER. Hay que probar desde un equipo dentro del rango y desde uno fuera.
@@ -103,10 +104,10 @@ reglas_propias() {
   iptables -S "$CADENA" | grep -E -- "--comment \"?$MARCA\"?( |\$)" || true
 }
 
-insertar() { # $1 = origen, $2 = acción; queda arriba de todo lo anterior
+insertar() { # $1 = posición, $2 = origen, $3 = acción
   local -a spec
-  mapfile -t spec < <(regla "$1" "$2")
-  iptables -I "$CADENA" 1 "${spec[@]}"
+  mapfile -t spec < <(regla "$2" "$3")
+  iptables -I "$CADENA" "$1" "${spec[@]}"
 }
 
 quitar_reglas() {
@@ -115,7 +116,13 @@ quitar_reglas() {
   while IFS= read -r linea; do
     # "-A DOCKER-USER <spec>" -> "-D DOCKER-USER <spec>"; las palabras no llevan espacios.
     read -r -a spec <<<"${linea#-A "$CADENA" }"
-    iptables -D "$CADENA" "${spec[@]}" && n=$((n + 1))
+    if ! iptables -D "$CADENA" "${spec[@]}"; then
+      # Se para aquí: seguir dejaría un estado a medias (por ejemplo un REJECT sin su ACCEPT).
+      error "no se pudo quitar la regla: $linea"
+      error "reglas quitadas antes del fallo: $n. Revisar con: $0 --estado --puerto $PUERTO"
+      exit 1
+    fi
+    n=$((n + 1))
   done < <(reglas_propias)
   echo "reglas quitadas: $n"
 }
@@ -134,9 +141,9 @@ case $MODO in
   aplicar)
     # Se reemplaza todo lo anterior con la marca: así el resultado no depende de cuántas veces se corrió ni del rango previo.
     quitar_reglas
-    # Se inserta en orden inverso: cada -I 1 deja la regla arriba de las anteriores, y el ACCEPT queda antes del REJECT.
-    insertar 0.0.0.0/0 REJECT
-    insertar "$RANGO" ACCEPT
+    # Primero el ACCEPT arriba de todo y después el REJECT justo debajo: si el REJECT falla, nadie queda afuera.
+    insertar 1 "$RANGO" ACCEPT
+    insertar 2 0.0.0.0/0 REJECT
     echo "Reglas aplicadas en $CADENA para el puerto $PUERTO:"
     echo "  - acepta desde $RANGO"
     echo "  - rechaza el resto"

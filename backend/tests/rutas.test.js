@@ -710,4 +710,19 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
       } finally { await new Promise((r) => s.close(r)); }
     });
   });
+
+  describe("M9: AP sin identidad", () => {
+    it("con_muestras_responde_con_su_mac_y_sin_nombre", async () => {
+      await sembrarEstado(M(7), NOW - 10 * MIN, NOW);
+      const r = await get(`/ap/${q(M(7))}`);
+      assert.equal(r.status, 200);
+      const b = await r.json();
+      assert.equal(b.identidad.mac, M(7));
+      assert.equal(b.identidad.nombre, null);
+      assert.ok(b.clientes.ts.length > 0);
+    });
+    it("sin_nada_sigue_siendo_404", async () => {
+      assert.equal((await get(`/ap/${q(M(8))}`)).status, 404);
+    });
+  });
 });

@@ -56,13 +56,14 @@ export function crearRutaAps({ repos, ahora = () => Date.now(), logger = loggerP
     if (desde >= hasta) throw malPedido("rango_invalido");
     if (hasta - desde > MAX_RANGO_MS) throw malPedido("rango_excesivo");
 
-    const identidad = await repos.leerIdentidad(mac);
-    if (!identidad) throw new ErrorHttp(404, "ap_no_encontrado");
-    const [estados, metricas, eventos] = await Promise.all([
+    // Un AP que aparece en las rondas antes de que llegue su identidad (o que la identidad no trae) se muestra con su MAC.
+    const [identidad, estados, metricas, eventos] = await Promise.all([
+      repos.leerIdentidad(mac),
       repos.leerEstadosDeAp(mac, desde, hasta),
       repos.leerMetricasDeAp(mac, desde, hasta),
       repos.leerEventosDeAp(mac, desde, hasta),
     ]);
+    if (!identidad && !estados.length && !metricas.length && !eventos.length) throw new ErrorHttp(404, "ap_no_encontrado");
 
     // Clientes: se conserva el mínimo de cada cubeta. Las demás series, el promedio.
     const c = serieClientes(estados, desde, hasta);
@@ -74,7 +75,7 @@ export function crearRutaAps({ repos, ahora = () => Date.now(), logger = loggerP
     const mr = reducirSeries(m.ts, m.series, {}, MAX_PUNTOS);
 
     res.json({
-      identidad: publica(identidad),
+      identidad: identidad ? publica(identidad) : { mac, nombre: null, ip: null, modelo: null, firmware: null, torre: null, red: null },
       ultimo,
       clientes: { ts: cr.ts, ...cr.series },
       metricas: { ts: mr.ts, series: mr.series },

@@ -22,7 +22,7 @@ RUN npm run build
 # Sin root: el usuario es el 101 y escucha en 8080. Esta imagen ya trae la rama estable 1.30.
 FROM nginxinc/nginx-unprivileged:1.30.6-alpine AS runner
 
-# nginx.conf pisa el default.conf de la imagen. /etc/nginx/.htpasswd se monta al correr (ver docker-compose.yml).
+# nginx.conf pisa el default.conf de la imagen. El login lo exige el backend.
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 

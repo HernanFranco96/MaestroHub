@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="frontend/public/maestrohub.png" alt="MaestroHub" width="180" />
+  <img src="frontend/public/maestrohub.png" alt="Vigía ePMP" width="180" />
 </p>
 
-<h1 align="center">MaestroHub</h1>
+<h1 align="center">Vigía ePMP</h1>
 
 <p align="center">
   Detecta cuándo empieza una pérdida de clientes en los AP ePMP y muestra qué tenía de distinto ese AP en ese momento.
@@ -12,7 +12,15 @@
 
 ## Qué hace
 
-MaestroHub lee del cnMaestro `181.225.12.100` (solo equipos ePMP) cada 30 segundos, guarda las muestras en MongoDB y compara cada muestra nueva con las anteriores del mismo AP. Cuando los clientes de un AP caen, abre un **evento** con la evidencia congelada de ese momento. Si varios AP de una torre caen a la vez, los agrupa en un **incidente** de torre, y si cae una parte grande de la red, en un incidente de red. Todo se ve en una web que se actualiza por Socket.IO.
+Vigía ePMP (el proyecto, las carpetas, los contenedores, los volúmenes y la base de Mongo siguen llamándose `maestrohub`) lee del cnMaestro `181.225.12.100` (solo equipos ePMP) cada 30 segundos, guarda las muestras en MongoDB y compara cada muestra nueva con las anteriores del mismo AP. Cuando los clientes de un AP caen, abre un **evento** con la evidencia congelada de ese momento. Si varios AP de una torre caen a la vez, los agrupa en un **incidente** de torre, y si cae una parte grande de la red, en un incidente de red. Todo se ve en una web que se actualiza por Socket.IO y que exige entrar con usuario y contraseña.
+
+### Alarmas guardadas
+
+Cada evento genera solo una **alarma guardada**: una copia de lo que pasó alrededor de la caída, que sigue ahí aunque las muestras vencan. Cubre desde 6 h antes del inicio hasta 1 h después de la recuperación; si no hay recuperación, 24 h después del inicio, y nunca más de 48 h (en ese caso queda marcada `recortada`). Tiene la historia del AP y la de cada cliente (sacada de las rondas grabadas), y el operador la clasifica con una causa (corte de luz, enlace, radio/AP, reinicio manual, clientes, desconocida u otra) y una nota. Un proceso (el armador) las arma o actualiza cada 5 minutos, hasta 240 rondas por pasada. Se pueden comparar varias alarmas alineadas en el momento de la caída.
+
+### Usuarios y roles
+
+Los usuarios están en Mongo (contraseña con scrypt) y entran por la web; la sesión es una cookie `vigia_sesion` que vence a las 12 h de entrar (fija, no se renueva). Hay dos roles: `admin` (todo, incluidos ajustes y usuarios) y `operador` (ver, reconocer, cerrar y clasificar). Cada pedido vuelve a leer al usuario: desactivarlo o cambiarle el rol rige de inmediato. Los intentos fallidos se frenan con una espera creciente (por usuario y por IP).
 
 La herramienta solo lee. Contra cnMaestro hace únicamente `POST /cn-srv/login` y `GET /0/cn-srv/stats/devices`.
 
@@ -33,11 +41,17 @@ El reporte de coincidencias compara lo que había en los AP antes de los eventos
 
 | URL | Qué muestra |
 |---|---|
+| `/entrar` | Entrar con usuario y contraseña (`?volver=` regresa a la página pedida) |
 | `/` (Ahora) | Frescura de los datos, resumen, alarmas abiertas agrupadas por incidente y grilla de AP de la última hora |
-| `/eventos/:id`, `/incidentes/:id` | Línea de tiempo, AP y clientes afectados, tabla de evidencia con la antigüedad de cada dato |
-| `/ap/:mac` | Clientes y métricas del AP con los eventos marcados (24 h por defecto, máximo 30 días) |
+| `/aps` | Lista de AP |
+| `/ap/:mac` | Clientes y métricas del AP con los eventos marcados (rangos 6 h, 24 h, 7 d y 10 d) |
+| `/alarmas`, `/alarmas/:id` | Lista con filtros y alarma guardada: línea de tiempo, AP y clientes, evidencia, reconocer con causa y nota (`/eventos/:id` redirige aquí) |
+| `/comparar` | Alarmas elegidas en la lista, alineadas en la caída |
+| `/incidentes/:id` | Incidente de torre o de red |
 | `/reportes` | Reporte de coincidencias y descarga en CSV |
-| `/ajustes` | Umbrales, modelos con umbrales propios y equipos excluidos, con historial de cambios |
+| `/ajustes` | Umbrales, modelos con umbrales propios y equipos excluidos, con historial de cambios (solo admin) |
+| `/ajustes/usuarios` | Alta, cambio de rol, desactivación y reseteo de clave (solo admin) |
+| `/cuenta` | Mi contraseña |
 
 ## Arquitectura
 
@@ -50,7 +64,7 @@ flowchart LR
     Motor --> Mongo
     Motor -->|ronda, alarma| Sock["Socket.IO"]
     Mongo --> API["API REST"]
-    API --> Nginx["Nginx (login para escribir)"]
+    API --> Nginx["Nginx (reenvía; el login es del backend)"]
     Sock --> Nginx
     Nginx --> Web["Interfaz React"]
 ```
@@ -61,6 +75,8 @@ Backend (`backend/src`, Node 22, ESM):
 |---|---|
 | `colector/` | `colector.js` (ronda cada 30 s), `clienteCnMaestro.js` (login y consulta, certificado fijado por huella), `normalizar.js`, `anilloSm.js`, `campos.js` |
 | `comparador/` | Funciones puras: `detector.js` (máquina de estados por AP), `agrupador.js` (incidentes), `evidencia.js`, `salud.js` (ceguera o duda de cnMaestro), `estadistica.js` |
+| `alarmas/` | `armador.js` (cada 5 min), `ventana.js` y `causas.js` (puros), `extraer.js`, `series.js`, `clientes.js`, `relleno.js` |
+| `auth/` | `claves.js` (scrypt), `sesiones.js` (cookie, vencimiento, Origin) |
 | `motor/` | `motor.js` corre detector y agrupador en cada ronda, persiste y publica |
 | `reportes/` | `coincidencias.js`, el reporte de coincidencias |
 | `repos/` | Acceso a Mongo con el driver nativo: `muestras.js`, `eventos.js`, `lecturas.js`, `config.js` |
@@ -81,7 +97,9 @@ La CPU virtual de la VM no tiene instrucciones AVX y MongoDB 5 o más nuevo no a
 | `estado_ap`, `metricas_ap` | 90 días |
 | `muestras_recolector` | 30 días |
 | `transiciones_sm`, `eventos`, `incidentes`, `config_historial` | 1 año |
-| `aps`, `config`, estado del motor | sin vencimiento |
+| `sesiones` | 12 h (hasta que vence la sesión) |
+| `alarmas`, `usuarios`, `aps`, `config`, estado del motor | sin vencimiento |
+| Rondas crudas en `/rondas` (archivos, no Mongo) | rodante: solo las últimas 24 h |
 
 Se aplica con índices TTL sobre el campo `fecha`.
 
@@ -103,17 +121,15 @@ Requisitos: Docker y Docker Compose en la VM. El stack son tres contenedores: `m
 
    `certs/` está fuera de git. Si el servidor renueva su certificado hay que repetir este paso y reiniciar el backend.
 
-2. **Variables de entorno.** `cp .env.example .env` y completar los valores. Nombres: `MONGO_ROOT_USER`, `MONGO_ROOT_PASSWORD`, `MONGO_DATABASE`, `MONGO_APP_USER`, `MONGO_APP_PASSWORD`, `CNMAESTRO_HOST`, `CNMAESTRO_USER`, `CNMAESTRO_PASS`, `CNMAESTRO_CERT_PATH`, `BACKEND_PORT`, `FRONTEND_PORT`, `GRABAR_RONDAS`. Si existe, conviene una cuenta de solo lectura de cnMaestro. `MONGO_APP_USER` y `MONGO_APP_PASSWORD` deben ser solo letras y números (por ejemplo `openssl rand -hex 24`): el valor va literal a `createUser` y decodificado como URL en `MONGO_URI`, y con otros caracteres las dos lecturas no coinciden; `01-usuario.js` falla con un mensaje claro si no se cumple. El usuario `MONGO_APP_USER` (permiso `readWrite` solo sobre su base) lo crea `backend/mongo-init/01-usuario.js` **únicamente al crear el volumen vacío**: cambiar esas variables después no cambia el usuario ya creado.
+2. **Variables de entorno.** `cp .env.example .env` y completar los valores. Nombres: `MONGO_ROOT_USER`, `MONGO_ROOT_PASSWORD`, `MONGO_DATABASE`, `MONGO_APP_USER`, `MONGO_APP_PASSWORD`, `CNMAESTRO_HOST`, `CNMAESTRO_USER`, `CNMAESTRO_PASS`, `CNMAESTRO_CERT_PATH`, `BACKEND_PORT`, `FRONTEND_PORT`, `GRABAR_RONDAS` (dejarlo en `/rondas`: de ahí salen las rondas que usa el armador para la historia por cliente). Si existe, conviene una cuenta de solo lectura de cnMaestro. `MONGO_APP_USER` y `MONGO_APP_PASSWORD` deben ser solo letras y números (por ejemplo `openssl rand -hex 24`): el valor va literal a `createUser` y decodificado como URL en `MONGO_URI`, y con otros caracteres las dos lecturas no coinciden; `01-usuario.js` falla con un mensaje claro si no se cumple. El usuario `MONGO_APP_USER` (permiso `readWrite` solo sobre su base) lo crea `backend/mongo-init/01-usuario.js` **únicamente al crear el volumen vacío**: cambiar esas variables después no cambia el usuario ya creado.
 
-3. **Usuarios que pueden escribir.** Modificar ajustes y reconocer o cerrar alarmas exige login. Nginx lee `./secretos/.htpasswd`. Se monta el directorio `./secretos` (ignorado por git) como solo lectura en `/etc/nginx/secretos`, y no el archivo suelto: un archivo montado individualmente sigue apuntando al inode viejo cuando se lo reemplaza con `mv` o con un editor, y quitar a una persona no tendría efecto.
+3. **Usuarios.** La web exige entrar. Los usuarios están en Mongo, así que el primero se crea después de levantar el stack (paso 4), con el script, desde una terminal (`-it`; el script se niega a correr sin terminal para no mostrar la clave):
 
    ```bash
-   mkdir -p secretos
-   openssl passwd -apr1 | sed 's/^/hernan:/' >> secretos/.htpasswd   # pide la clave dos veces; repetir por cada persona cambiando el nombre
-   chmod 644 secretos/.htpasswd
+   docker compose exec -it backend node scripts/crear-usuario.js hernan admin "Hernán"   # <usuario> <admin|operador> "<Nombre>"; pide la clave dos veces (mínimo 10 caracteres)
    ```
 
-   `frontend/.htpasswd.example` explica el formato. El nombre de usuario queda en el historial de ajustes. **Si la carpeta `secretos/` no existe**, `docker compose up` falla con un error de montaje, a propósito, para no arrancar sin login. Si el archivo falta, está vacío o Nginx no puede leerlo, la web se ve igual y las escrituras responden 401 o 403. Para agregar o quitar personas se edita el archivo (para quitar, mejor escribir uno nuevo y reemplazarlo con `mv`): Nginx lo relee solo, sin reiniciar. Probado: tras reemplazar el archivo con `mv`, el usuario quitado recibe 401 en el siguiente pedido.
+   Usuario: 3 a 32 caracteres entre minúsculas, números, punto, guion y guion bajo. Si el usuario ya existe, el script le resetea la clave. Después el administrador crea y desactiva a los demás desde `/ajustes/usuarios`, y cada uno cambia su clave en `/cuenta`.
 
 4. **Levantar el stack:**
 
@@ -142,8 +158,8 @@ Requisitos: Docker y Docker Compose en la VM. El stack son tres contenedores: `m
 
    ```bash
    curl -s http://127.0.0.1:${BACKEND_PORT:-3000}/api/salud                                 # última ronda, huecos, AP conocidos
-   curl -s -o /dev/null -w '%{http_code}\n' -X PUT http://<ip>:8081/api/config            # 401 sin usuario
-   curl -s -o /dev/null -w '%{http_code}\n' http://<ip>:8081/api/ahora                    # 200 sin usuario
+   curl -s -o /dev/null -w '%{http_code}\n' http://<ip>:8081/api                         # 200 (healthcheck)
+   curl -s -o /dev/null -w '%{http_code}\n' http://<ip>:8081/api/ahora                    # 401 sin sesión
    ```
 
 ### Migrar la VM actual
@@ -162,21 +178,23 @@ cut -d= -f1 .env                              # solo nombres: deben estar todos 
 docker compose config -q && echo "compose OK" # comprobación previa; cualquier error aparece aquí, antes de tocar nada
 ```
 
-Después seguir los pasos 1, 3, 4 y 5 del Despliegue (certificado, `secretos/`, levantar, regla de acceso). El stack nuevo usa el volumen nuevo `mongo_epmp` (vacío, por eso se crea el usuario de la aplicación) y no migra datos: el volumen viejo `maestrohub_mongo_data` no se toca ni se monta.
+Después seguir los pasos 1, 4, 3 y 5 del Despliegue (certificado, levantar, primer usuario, regla de acceso). El stack nuevo usa el volumen nuevo `mongo_epmp` (vacío, por eso se crea el usuario de la aplicación) y no migra datos: el volumen viejo `maestrohub_mongo_data` no se toca ni se monta.
 
 ### Seguridad en pocas líneas
 
-- Escrituras (cualquier método que no sea `GET` o `HEAD` bajo `/api/`: `PUT`, `POST`, etc.): login básico en Nginx. Nginx fija `X-Remote-User` con el usuario autenticado y pisa lo que mande el cliente (en `GET` y `HEAD` va vacío aunque el cliente mande `Authorization`); sin login el pedido de escritura no llega al backend. `Authorization` no se reenvía.
-- El backend confía en `X-Remote-User`, por lo que solo debe ser alcanzable por Nginx y por `127.0.0.1` de la VM. Límites conocidos: una shell del usuario `ngn` en la VM puede leer `.env` (con las claves), llamar al backend directo en `127.0.0.1:${BACKEND_PORT}` y falsificar el autor del historial de ajustes; y los `POST` (reconocer, cerrar) no registran quién actuó, solo el `PUT` de ajustes guarda el usuario.
-- `/socket.io/` no pide login: solo publica datos de lectura.
+- Todo `/api` pide sesión, salvo `GET /api` (healthcheck), `GET /api/salud` y `POST /api/sesion` (entrar). La cookie `vigia_sesion` es `HttpOnly; SameSite=Strict`, con un token aleatorio del que en la base solo queda el hash; vence a las 12 h fijas.
+- Toda escritura (cualquier método que no sea `GET` o `HEAD`) tiene que traer un `Origin` que coincida con el `Host`, o `Sec-Fetch-Site: same-origin`; si no, 403 `origen`. Un script o `curl` que escriba en `/api` debe mandar ese `Origin` (por ejemplo `-H 'Origin: http://<ip>:8081'` contra ese mismo host y puerto) y la cookie. El handshake de Socket.IO exige lo mismo.
+- Nginx no autentica: reenvía y vacía `X-Remote-User`, que el backend ya no usa. Registra quién actuó (usuario de la sesión) al reconocer, cerrar, clasificar y cambiar ajustes.
+- Sin `Secure` en la cookie mientras producción sea HTTP. Otros servicios en el mismo host (otro puerto) comparten sitio: el chequeo de `Origin` lo cubre para escrituras, pero aislar del todo las cookies pide un hostname propio o TLS con prefijo `__Host-`.
+- Pendiente de decisión: limitar el puerto 8081 por rango de red (paso 5, `scripts/acceso-docker-user.sh`).
 - Contenedores con `no-new-privileges` y `cap_drop: ALL` (Mongo conserva solo las capacidades que necesita su entrypoint). Nginx sin root (`nginx-unprivileged`, escucha en 8080 dentro del contenedor) y backend y frontend con el sistema de archivos de solo lectura. No hay `cors()` abierto: el navegador usa un solo origen.
 - Imágenes con versión fija: `node:22.23.4-alpine`, `nginxinc/nginx-unprivileged:1.30.6-alpine` y `mongo:4.4`. Dependencias npm con versión exacta y `npm ci` en las imágenes. Al reconstruir conviene correr `npm audit --omit=dev` en `backend` y en `frontend`.
 
-### Grabar las rondas crudas (opcional)
+### Rondas crudas (24 h rodantes)
 
-Con `GRABAR_RONDAS=/rondas` en `.env`, el colector guarda cada ronda cruda en gzip en el volumen `rondas_epmp` (`ronda-<ts>.json.gz`). Para copiarlas: `docker cp maestrohub-backend:/rondas ./rondas`. Sirven para armar pruebas con datos reales (`backend/scripts/anonimizar-grabacion.js`). Vacío significa que no graba.
+Con `GRABAR_RONDAS=/rondas` en `.env` (valor de `.env.example`), el colector guarda cada ronda cruda en gzip en el volumen `rondas_epmp` (`ronda-<ts>.json.gz`). Para copiarlas: `docker cp maestrohub-backend:/rondas ./rondas`. Sirven para armar pruebas con datos reales (`backend/scripts/anonimizar-grabacion.js`). Vacío significa que no graba y las alarmas quedan sin historia por cliente.
 
-La grabación no se apaga: conserva solo las últimas 24 h de rondas (retención rodante en `/rondas`; una pasada de limpieza como mucho por minuto). Una ronda pesa unos 0,6 MB, unos 1,6 GB por día.
+La grabación no se apaga: conserva solo las últimas 24 h de rondas (retención rodante en `/rondas`, sin tope de grabación; una pasada de limpieza como mucho por minuto). Una ronda pesa unos 0,6 MB, unos 1,6 GB por día.
 
 ## Desarrollo
 
@@ -184,7 +202,7 @@ La grabación no se apaga: conserva solo las últimas 24 h de rondas (retención
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up
 ```
 
-Backend con `node --watch` y Vite con recarga en caliente; sin Nginx ni login. Todo puerto queda en `127.0.0.1`: web en `http://127.0.0.1:5173`, API en `http://127.0.0.1:3000/api` y Mongo en `127.0.0.1:27017`.
+Backend con `node --watch` y Vite con recarga en caliente; sin Nginx (el login lo exige el backend igual: crear un usuario con `crear-usuario.js`). Todo puerto queda en `127.0.0.1`: web en `http://127.0.0.1:5173`, API en `http://127.0.0.1:3000/api` y Mongo en `127.0.0.1:27017`.
 
 Sin Docker: `cd backend && npm ci && npm run dev` (necesita `MONGO_URI` y las variables de cnMaestro; sin `HOST` escucha solo en `127.0.0.1`) y `cd frontend && npm ci && npm run dev` (Vite en `:5173`, con proxy a `/api` y `/socket.io`).
 
@@ -210,21 +228,29 @@ npm test && npm run lint && npm run build
 
 ## API
 
-Todo bajo `/api`. Los tiempos son milisegundos epoch.
+Todo bajo `/api` y con sesión, salvo `GET /api`, `GET /salud` y `POST /sesion`. Las escrituras exigen `Origin` igual a `Host`. Los tiempos son milisegundos epoch.
 
 | Método | Ruta | Descripción |
 |---|---|---|
 | `GET` | `/api` | Chequeo de Docker (`{"status":"ok"}`) |
 | `GET` | `/salud` | Última ronda, última exitosa, error, rondas y huecos de hoy, AP conocidos y en línea |
+| `POST` | `/sesion` | Entrar (`usuario`, `clave`); fija la cookie. Sin sesión; con freno de intentos |
+| `GET` | `/sesion` | Quién soy (usuario, nombre, rol) |
+| `DELETE` | `/sesion` | Salir |
+| `PUT` | `/sesion/clave` | Cambiar la propia clave |
+| `GET` `POST` `PUT` | `/usuarios`, `/usuarios/:usuario` | Listar, crear y editar (rol, activo, clave) usuarios (solo admin) |
 | `GET` | `/ahora` | Salud, resumen, alarmas y grilla de la última hora (se recalcula una vez por ronda) |
 | `GET` | `/aps` | Identidades de AP |
 | `GET` | `/ap/:mac?desde=&hasta=` | Clientes, métricas y eventos de un AP (24 h por defecto, máximo 30 días, series reducidas a 1.000 puntos) |
 | `GET` | `/eventos?desde=&hasta=&torre=&clase=&estado=&mac=&incidenteId=&page=&limit=` | Eventos paginados (`limit` por defecto 50, máximo 200) |
 | `GET` | `/eventos.csv` | Mismos filtros, en CSV |
 | `GET` | `/eventos/:id`, `/incidentes/:id` | Detalle con evidencia |
-| `POST` | `/eventos/:id/reconocer`, `/eventos/:id/cerrar`, `/incidentes/:id/reconocer` | Acciones del operador (con login) |
+| `GET` | `/alarmas?desde=&hasta=&red=&torre=&mac=&clase=&causa=&estado=&pagina=` | Alarmas guardadas paginadas (50 por página) |
+| `GET` | `/alarmas/:id` | Alarma guardada con la historia del AP y de sus clientes |
+| `PUT` | `/alarmas/:id/clasificacion` | Causa y nota (500 caracteres como máximo) |
+| `POST` | `/eventos/:id/reconocer`, `/eventos/:id/cerrar`, `/incidentes/:id/reconocer` | Acciones del operador (reconocer lleva causa y nota) |
 | `GET` | `/config` | Umbrales, modelos con umbrales propios, excluidos e historial |
-| `PUT` | `/config` | Guarda los ajustes con validación estricta (con login) |
+| `PUT` | `/config` | Guarda los ajustes con validación estricta (solo admin) |
 | `GET` | `/reportes/coincidencias?desde=&hasta=&torre=` | Reporte de coincidencias (30 días por defecto, máximo 90; caché de 10 minutos; un solo cálculo a la vez, si hay otro responde 503) |
 | `GET` | `/reportes/coincidencias.csv` | Lo mismo en CSV (UTF-8 con BOM) |
 
@@ -232,6 +258,7 @@ Socket.IO emite `ronda` y `alarma`. No manda el estado al conectar: la interfaz 
 
 ## Documentación
 
+- `docs/superpowers/specs/2026-11-12-vigia-epmp-design.md`: diseño del rediseño Vigía ePMP (login, alarmas guardadas, comparar).
 - `docs/superpowers/specs/2026-11-05-epmp-perdida-clientes-design.md`: diseño de esta versión.
 - `docs/superpowers/plans/2026-11-05-epmp-perdida-clientes.md`: plan de implementación.
 - `docs/MEJORAS_IMPLEMENTADAS_2026-09-02.md` y `docs/REVISION_CODIGO_2026-09-02.md`: historia de la versión anterior (multiservidor). No describen el código actual.

@@ -6,4 +6,3 @@
 !.env.example
 *.md
 certs/
-secretos/

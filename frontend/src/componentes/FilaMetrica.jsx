@@ -3,7 +3,7 @@ import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "rec
 import { useMovimientoReducido } from "../hooks/useMovimientoReducido.js";
 import { formatoValor } from "../utils/metricas.js";
 import Etiqueta from "./Etiqueta.jsx";
-import { marcasAlarma, puntoSolo } from "./GraficoArea.jsx";
+import { marcasAlarma, puntoSolo } from "./ayudasGrafico.jsx";
 import TooltipGrafico from "./TooltipGrafico.jsx";
 
 // Fila fina: nombre | gráfico | valor actual. `metrica` es un elemento de METRICAS_AP; `filas` trae sus claves de serie.

@@ -1,0 +1,169 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  CAUSAS, MOTIVOS, clienteSeries, cuerpoReconocer, etiquetasCambio, filasClientes, guardarClasificacion, reconocerConClasificacion,
+  seriesAlarma, textoMotivo, textoParcial,
+} from "./alarma.js";
+import { METRICAS_AP } from "./metricas.js";
+
+const T0 = 1_700_000_000_000;
+const MIN = 60000;
+const HORA = 60 * MIN;
+
+const radio = (ts, extra = {}) => ({ ts, lstUpd: ts, dlRSSI: ts.map(() => -60), ulRSSI: ts.map(() => -62), dlSNR: ts.map(() => 28), ulSNR: ts.map(() => 26), ...extra });
+
+function alarmaBase(clientes = []) {
+  return {
+    id: "e1", mac: "AA", inicioTs: T0, finTs: T0 + 90 * MIN, desde: T0 - 6 * HORA, hasta: T0 + 2.5 * HORA, clase: "clientes_en_linea",
+    ap: { ts: [T0 - 60000, T0, T0 + 30000], clientes: [10, 0, 0], offline: [0, 10, 10], nosta: [], enLinea: [], hueco: [] },
+    metricas: { ts: [T0 - 60000, T0], cpu: [10, 95], dlTPut: [1000, 0], ulTPut: [500, 0] },
+    clientes, completo: { ap: true, clientes: true }, rondasDesde: T0 - 6 * HORA, rondasHasta: T0 + 30000,
+  };
+}
+
+test("CAUSAS y MOTIVOS: claves y textos acordados", () => {
+  assert.deepEqual(CAUSAS.map((c) => c.clave), ["corte_luz", "enlace", "radio_ap", "reinicio_manual", "clientes", "desconocida", "otra"]);
+  assert.equal(CAUSAS.find((c) => c.clave === "enlace").etiqueta, "Enlace / backhaul");
+  assert.equal(MOTIVOS.DEV_PING_TIMEOUT, "Comunicación perdida");
+  assert.equal(textoMotivo("DEV_CFG_UPDATE"), "Cambio de configuración");
+  assert.equal(textoMotivo("DEV_SW_REBOOT"), "Reinicio del cliente");
+  assert.equal(textoMotivo("OTRO_X"), "OTRO_X");
+  assert.equal(textoMotivo(null), "sin dato");
+});
+
+test("filasClientes: volvió con upTime posterior al inicio -> reiniciado y 'a los 74 min'", () => {
+  const cli = {
+    mac: "C1", cambios: [[T0 - 60000, true, null], [T0, false, "DEV_PING_TIMEOUT"], [T0 + 74 * MIN, true, null]],
+    radio: radio([T0 - 30000, T0 + 75 * MIN]), upTime: [864000, 120],
+  };
+  const [f] = filasClientes(alarmaBase([cli]), null);
+  assert.equal(f.mac, "C1");
+  assert.equal(f.volvio, "a los 74 min");
+  assert.equal(f.reiniciado, true);
+  assert.equal(f.motivo, "Comunicación perdida");
+  assert.equal(f.rssiAntes, -60);
+  assert.equal(f.snrAntes, 28);
+});
+
+test("filasClientes: sin cambio de vuelta -> 'no'; upTime continuo -> no reiniciado; cliente caído antes del inicio no cuenta", () => {
+  const sinVuelta = { mac: "C2", cambios: [[T0, false, "DEV_CFG_UPDATE"]], radio: radio([T0 - 30000]), upTime: [864000] };
+  const volvioSinReinicio = {
+    mac: "C3", cambios: [[T0, false, null], [T0 + 10 * MIN, true, null]], radio: radio([T0 - 30000, T0 + 11 * MIN]), upTime: [864000, 864000 + 41 * 60],
+  };
+  const previo = { mac: "C4", cambios: [[T0 - 3 * HORA, false, "DEV_PING_TIMEOUT"]], radio: radio([T0 - 4 * HORA]), upTime: [10] };
+  const filas = filasClientes(alarmaBase([sinVuelta, volvioSinReinicio, previo]), null);
+  assert.deepEqual(filas.map((f) => f.mac), ["C2", "C3"]);
+  assert.equal(filas[0].volvio, "no");
+  assert.equal(filas[0].reiniciado, false);
+  assert.equal(filas[1].volvio, "a los 10 min");
+  assert.equal(filas[1].reiniciado, false);
+});
+
+test("filasClientes: sin datos de clientes en la alarma usa la evidencia del evento", () => {
+  const evento = { episodios: [{ inicioTs: T0, evidencia: { clientes: [{ mac: "C9", motivoCaida: "DEV_CFG_UPDATE", volvioS: 300 }, { mac: "C8", motivoCaida: null, volvioS: null }] } }] };
+  const filas = filasClientes(alarmaBase([]), evento);
+  assert.deepEqual(filas.map((f) => [f.mac, f.motivo, f.volvio, f.rssiAntes, f.reiniciado]), [
+    ["C9", "Cambio de configuración", "a los 5 min", null, false],
+    ["C8", "sin dato", "no", null, false],
+  ]);
+  assert.deepEqual(filasClientes(null, null), []);
+});
+
+test("seriesAlarma: mediana de SNR de los clientes en línea por instante", () => {
+  const a = { mac: "A", cambios: [[T0 - 60000, true, null], [T0, false, null]], radio: radio([T0 - 60000], { dlSNR: [30] }), upTime: [1] };
+  const b = { mac: "B", cambios: [[T0 - 60000, true, null]], radio: radio([T0 - 60000], { dlSNR: [20] }), upTime: [1] };
+  const s = seriesAlarma(alarmaBase([a, b]));
+  assert.equal(s.clientes.length, 3);
+  assert.deepEqual(s.snrMediana.map((f) => f.dlSNR), [25, 20, 20]);
+  assert.equal(s.metricas.length, METRICAS_AP.length + 1);
+  const cpu = s.metricas.find((m) => m.metrica.id === "cpu");
+  assert.equal(cpu.actual, "95 %");
+});
+
+test("seriesAlarma: clientes sin radio -> snrMediana todo null, sin lanzar", () => {
+  const sinRadio = { mac: "X", cambios: [[T0, false, null]] };
+  for (const clientes of [[sinRadio], [], undefined]) {
+    const s = seriesAlarma({ ...alarmaBase(clientes) });
+    assert.equal(s.snrMediana.length, 3);
+    assert.ok(s.snrMediana.every((f) => f.dlSNR === null && f.ulSNR === null));
+  }
+  const vacia = seriesAlarma({ id: "z", inicioTs: T0, ap: { ts: [] }, metricas: { ts: [] }, clientes: [] });
+  assert.deepEqual(vacia.clientes, []);
+});
+
+test("seriesAlarma: un hueco en la serie del AP corta la línea, no es cero", () => {
+  const a = alarmaBase([]);
+  a.ap = { ts: [T0, T0 + 10 * MIN], clientes: [5, 5], offline: [0, 0] };
+  const s = seriesAlarma(a);
+  assert.equal(s.clientes.length, 3);
+  assert.equal(s.clientes[1].valores, null);
+});
+
+test("clienteSeries: curvas de señal; cliente sin radio o inexistente -> filas vacías", () => {
+  const cli = { mac: "C1", cambios: [], radio: radio([T0, T0 + 5 * MIN], { dlRSSI: [-60, -61] }), upTime: [1, 2] };
+  const sinRadio = { mac: "C2", cambios: [[T0, false, null]] };
+  const a = alarmaBase([cli, sinRadio]);
+  const filas = clienteSeries(a, "C1");
+  assert.equal(filas.length, 2);
+  assert.deepEqual(filas.map((f) => f.dlRSSI), [-60, -61]);
+  assert.deepEqual(clienteSeries(a, "C2"), []);
+  assert.deepEqual(clienteSeries(a, "nadie"), []);
+  assert.deepEqual(clienteSeries(null, "C1"), []);
+});
+
+test("textoParcial", () => {
+  assert.equal(textoParcial({ completo: { clientes: false }, rondasDesde: null }), "Sin señal de clientes");
+  assert.match(textoParcial({ completo: { clientes: false }, rondasDesde: T0, desde: T0 - 6 * HORA }), /^Datos de clientes desde \d\d:\d\d$/);
+  assert.equal(textoParcial({ completo: { clientes: false }, rondasDesde: T0 - 6 * HORA + 30000, desde: T0 - 6 * HORA }), null);
+  assert.equal(textoParcial({ completo: { clientes: true }, rondasDesde: T0 }), null);
+  assert.equal(textoParcial(null), null);
+});
+
+test("cuerpoReconocer: sin causa elegida NO manda la clave causa", () => {
+  assert.deepEqual(cuerpoReconocer({ causa: "", nota: "  " }), {});
+  assert.deepEqual(cuerpoReconocer({ causa: "", nota: " hola " }), { nota: "hola" });
+  assert.ok(!("causa" in cuerpoReconocer({ causa: "", nota: "x" })));
+  assert.deepEqual(cuerpoReconocer({ causa: "enlace", nota: "" }), { causa: "enlace" });
+  assert.deepEqual(cuerpoReconocer({ causa: "enlace", nota: "n" }), { causa: "enlace", nota: "n" });
+});
+
+test("reconocerConClasificacion y guardarClasificacion: cuerpo, método y traducción de errores", async () => {
+  const llamadas = [];
+  const respuesta = (status, json) => ({ ok: status < 400, status, json: async () => json });
+  const pedir = (r) => async (url, op) => { llamadas.push([url, op.method, op.body]); return r; };
+  let r = await reconocerConClasificacion("/api/eventos/e1/reconocer", { causa: "", nota: "" }, pedir(respuesta(200, {})));
+  assert.deepEqual(r, { ok: true, mensaje: null, recargar: false });
+  assert.deepEqual(llamadas[0], ["/api/eventos/e1/reconocer", "POST", "{}"]);
+  r = await reconocerConClasificacion("/api/eventos/e1/reconocer", { causa: "enlace", nota: "" }, pedir(respuesta(409, { error: "evento_cerrado" })));
+  assert.equal(r.ok, false);
+  assert.equal(r.recargar, true);
+  assert.match(r.mensaje, /cerrado/);
+  r = await guardarClasificacion("e1", { causa: null, nota: "" }, pedir(respuesta(200, {})));
+  assert.equal(r.ok, true);
+  assert.deepEqual(llamadas.at(-1), ["/api/alarmas/e1/clasificacion", "PUT", JSON.stringify({ causa: null, nota: null })]);
+  r = await guardarClasificacion("e1", { causa: "enlace", nota: "n" }, async () => { throw new Error("red"); });
+  assert.equal(r.ok, false);
+  assert.match(r.mensaje, /conectar/);
+});
+
+test("etiquetasCambio: fuera de lo normal, reinicio del AP, sin contacto; sin datos no lanza", () => {
+  const evidencia = {
+    valores: [{ campo: "cpu", serie: [{ ts: T0 - 1000, valor: 90 }], ultimo: 90, antiguedadS: 5, banda: { mediana: 20, q1: 15, q3: 25 }, estado: "fuera" }],
+    cambiosDiscretos: [{ campo: "rebCnt", antes: 3, despues: 4, ts: T0 }, { campo: "rfFreq", antes: 5180, despues: 5200, ts: T0 - 5 * MIN }],
+  };
+  const e = etiquetasCambio(evidencia, { ...alarmaBase([]), clase: "ap_sin_contacto" });
+  assert.ok(e.some((x) => x.tono === "critico" && /reinici/i.test(x.texto)));
+  assert.ok(e.some((x) => x.tono === "critico" && /sin contacto/i.test(x.texto)));
+  assert.ok(e.some((x) => x.tono === "atencion" && /CPU/.test(x.texto)));
+  assert.ok(e.some((x) => /Frecuencia/.test(x.texto)));
+  assert.deepEqual(etiquetasCambio(null, null), []);
+  assert.deepEqual(etiquetasCambio(null, alarmaBase([])), []);
+});
+
+test("etiquetasCambio: toma también los cambios discretos de las métricas guardadas", () => {
+  const a = alarmaBase([]);
+  a.metricas = { ts: [T0 - 2 * MIN, T0 - MIN, T0], rfFreq: [5180, 5180, 5200], rebCnt: [1, 1, 1] };
+  const e = etiquetasCambio(null, a);
+  assert.equal(e.length, 1);
+  assert.match(e[0].texto, /Frecuencia.*5180.*5200/);
+});

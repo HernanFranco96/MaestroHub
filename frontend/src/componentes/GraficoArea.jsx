@@ -9,7 +9,7 @@ const TEXTO = "var(--color-secundario)";
 
 // Gráfico grande de áreas con eje de tiempo real. `series`: [{ clave, nombre, color, trazo? }]. `filas` ya trae los
 // huecos como null (connectNulls en false: se ven cortes, nunca ceros). Comparte `syncId` con los demás gráficos.
-export default function GraficoArea({ filas, series, rango, marcas = [], syncId, alto = 260, titulo, unidad, formato = (_, v) => textoValor(v), decimales = false }) {
+export default function GraficoArea({ filas, series, rango, marcas = [], syncId, alto = 260, titulo, unidad, formato = (_, v) => textoValor(v), decimales = false, dominio = [0, "auto"] }) {
   const reducido = useMovimientoReducido();
   const rangoMs = rango.hasta - rango.desde;
   const hayDatos = filas.some((f) => series.some((s) => f[s.clave] !== null));
@@ -29,7 +29,7 @@ export default function GraficoArea({ filas, series, rango, marcas = [], syncId,
           <CartesianGrid vertical={false} stroke="var(--color-borde)" strokeOpacity={0.6} />
           <XAxis dataKey="ts" type="number" scale="time" domain={[rango.desde, rango.hasta]} allowDataOverflow tickCount={6}
             tickFormatter={(t) => etiquetaEje(t, rangoMs)} stroke="var(--color-borde)" tick={{ fill: TEXTO, fontSize: 12 }} />
-          <YAxis width={40} axisLine={false} tickLine={false} tick={{ fill: TEXTO, fontSize: 12 }} domain={[0, "auto"]} allowDecimals={decimales}
+          <YAxis width={40} axisLine={false} tickLine={false} tick={{ fill: TEXTO, fontSize: 12 }} domain={dominio} allowDecimals={decimales}
             label={unidad ? { value: unidad, angle: -90, position: "insideLeft", fill: TEXTO, fontSize: 12 } : undefined} />
           <Tooltip cursor={{ stroke: "var(--color-secundario)", strokeDasharray: "3 3" }} isAnimationActive={false}
             content={<TooltipGrafico series={series} formato={formato} />} />

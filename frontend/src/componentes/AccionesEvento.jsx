@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { CheckCheck, Download, Loader2, RefreshCw, XCircle } from "lucide-react";
+import { CheckCheck, Download, Loader2, RefreshCw, Tag, XCircle } from "lucide-react";
+import DialogoReconocer from "./DialogoReconocer.jsx";
 import { TEXTO_CONFIRMA_CIERRE, accionar, puedeActuar, puedeReconocer } from "../utils/evento.js";
 
 const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-fondo disabled:opacity-60 sm:min-h-9";
 
-// Reconocer, Cerrar (con confirmación en la página), Descargar CSV y Actualizar.
+// Reconocer (abre el diálogo con causa y nota opcionales), Cerrar (con confirmación en la página), Descargar CSV y Actualizar.
 // base: "/api/eventos/<id>" o "/api/incidentes/<id>". Un incidente no se cierra a mano: puedeCerrar = false.
-export default function AccionesEvento({ base, estado, puedeCerrar, csv, alHecho }) {
+// alarmaId (solo eventos): con el evento ya reconocido, el mismo botón pasa a "Causa" y guarda la clasificación de la alarma.
+// clasificacion: { actual: { causa, nota }, historial }. children: más botones de la misma fila.
+export default function AccionesEvento({ base, estado, puedeCerrar, csv, alHecho, alarmaId = null, clasificacion = null, children }) {
+  const [dialogo, setDialogo] = useState(false);
   const [trabajando, setTrabajando] = useState(null);
   const [confirmando, setConfirmando] = useState(false);
   const [error, setError] = useState(null);
@@ -32,9 +36,13 @@ export default function AccionesEvento({ base, estado, puedeCerrar, csv, alHecho
     <div className="mt-3">
       <div className="flex flex-wrap items-center gap-2">
         {puedeReconocer(estado) && (
-          <button type="button" className={BOTON} disabled={ocupado} onClick={() => ejecutar("reconocer")}>
-            {trabajando === "reconocer" ? <Loader2 aria-hidden="true" size={16} className="animate-spin" /> : <CheckCheck aria-hidden="true" size={16} />}
-            Reconocer
+          <button type="button" className={BOTON} disabled={ocupado} onClick={() => setDialogo(true)}>
+            <CheckCheck aria-hidden="true" size={16} />Reconocer
+          </button>
+        )}
+        {alarmaId && !puedeReconocer(estado) && (
+          <button type="button" className={BOTON} disabled={ocupado} onClick={() => setDialogo(true)}>
+            <Tag aria-hidden="true" size={16} />Causa
           </button>
         )}
         {puedeCerrar && puedeActuar(estado) && !confirmando && (
@@ -43,9 +51,14 @@ export default function AccionesEvento({ base, estado, puedeCerrar, csv, alHecho
           </button>
         )}
         <a href={csv} download className={BOTON}><Download aria-hidden="true" size={16} />Descargar CSV (resumen)</a>
+        {children}
         <button type="button" className={BOTON} disabled={ocupado} onClick={alHecho}><RefreshCw aria-hidden="true" size={16} />Actualizar</button>
         {error && <span role="alert" className="text-sm text-critico-texto">{error}</span>}
       </div>
+      {dialogo && (
+        <DialogoReconocer base={base} alarmaId={alarmaId} reconocida={!puedeReconocer(estado)} actual={clasificacion?.actual ?? null}
+          historial={clasificacion?.historial ?? []} alCerrar={() => setDialogo(false)} alHecho={alHecho} />
+      )}
       {confirmando && (
         <div role="group" aria-label="Confirmar cierre" className="mt-3 rounded border border-atencion bg-tarjeta p-3">
           <p className="text-sm">{TEXTO_CONFIRMA_CIERRE}</p>

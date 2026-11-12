@@ -25,6 +25,10 @@ const FORMATOS = {
   frameDl: (v) => `${coma(v, 1)} %`,
   retransDl: (v) => `${coma(v, 1)} %`,
   gpsSats: (v) => `${coma(v, 0)} sat.`,
+  dlSNR: (v) => `${coma(v, 0)} dB`,
+  ulSNR: (v) => `${coma(v, 0)} dB`,
+  dlRSSI: (v) => `${coma(v, 0)} dBm`,
+  ulRSSI: (v) => `${coma(v, 0)} dBm`,
 };
 
 export function formatoValor(id, valor) {

@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import ErrorBoundary from "./componentes/ErrorBoundary.jsx";
 import Marco from "./componentes/Marco.jsx";
 import { SesionProvider, useSesion } from "./hooks/useSesion.js";
@@ -7,11 +7,11 @@ import { urlEntrar } from "./utils/sesion.js";
 import Ahora from "./paginas/Ahora.jsx";
 import Ajustes from "./paginas/Ajustes.jsx";
 import Entrar from "./paginas/Entrar.jsx";
-import Evento from "./paginas/Evento.jsx";
 import Incidente from "./paginas/Incidente.jsx";
 import NoEncontrada from "./paginas/NoEncontrada.jsx";
 
 // Las pantallas con gráficos traen recharts: se cargan solo al abrirlas.
+const Alarma = lazy(() => import("./paginas/Alarma.jsx"));
 const Ap = lazy(() => import("./paginas/Ap.jsx"));
 const Reportes = lazy(() => import("./paginas/Reportes.jsx"));
 
@@ -23,6 +23,13 @@ function RutaProtegida() {
   if (cargando) return <p role="status" className="p-8 text-center text-secundario">Cargando</p>;
   if (!usuario) return <Navigate to={urlEntrar(pathname + search + hash)} replace />;
   return <Marco />;
+}
+
+// La ruta vieja de un evento: una alarma guardada tiene el mismo id.
+function RedirigirEvento() {
+  const { id } = useParams();
+  const { search, hash } = useLocation();
+  return <Navigate to={`/alarmas/${encodeURIComponent(id)}${search}${hash}`} replace />;
 }
 
 // Pantallas solo de administrador: el operador ve "no encontrada" (el backend igual responde 403).
@@ -40,7 +47,8 @@ export default function App() {
             <Route path="/entrar" element={<Entrar />} />
             <Route element={<RutaProtegida />}>
               <Route path="/" element={<Ahora />} />
-              <Route path="/eventos/:id" element={<Evento />} />
+              <Route path="/alarmas/:id" element={<Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Alarma /></Suspense>} />
+              <Route path="/eventos/:id" element={<RedirigirEvento />} />
               <Route path="/incidentes/:id" element={<Incidente />} />
               <Route path="/ap/:mac" element={<Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Ap /></Suspense>} />
               <Route path="/reportes" element={<Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Reportes /></Suspense>} />

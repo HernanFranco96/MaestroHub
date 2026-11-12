@@ -25,6 +25,12 @@ function RutaProtegida() {
   return <Marco />;
 }
 
+// Pantallas solo de administrador: el operador ve "no encontrada" (el backend igual responde 403).
+function SoloAdmin({ children }) {
+  const { rol } = useSesion();
+  return rol === "admin" ? children : <NoEncontrada />;
+}
+
 export default function App() {
   return (
     <ErrorBoundary>
@@ -38,7 +44,7 @@ export default function App() {
               <Route path="/incidentes/:id" element={<Incidente />} />
               <Route path="/ap/:mac" element={<Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Ap /></Suspense>} />
               <Route path="/reportes" element={<Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Reportes /></Suspense>} />
-              <Route path="/ajustes" element={<Ajustes />} />
+              <Route path="/ajustes" element={<SoloAdmin><Ajustes /></SoloAdmin>} />
               {/* /aps, /alarmas y /comparar los crean tareas posteriores; hasta entonces caen en NoEncontrada. */}
               <Route path="*" element={<NoEncontrada />} />
             </Route>

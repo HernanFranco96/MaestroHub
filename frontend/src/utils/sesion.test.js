@@ -37,3 +37,13 @@ test("segundosDeEspera lee el cuerpo, luego la cabecera, y acota", () => {
   assert.equal(segundosDeEspera(null, "abc"), 30);
   assert.equal(segundosDeEspera({ segundos: 99999 }, null), 900);
 });
+
+test("volverSeguro rechaza caracteres de control, barra invertida y /entrar en cualquier caja", () => {
+  assert.equal(volverSeguro("/\t/evil.com"), "/");
+  assert.equal(volverSeguro("/\n/evil.com"), "/");
+  assert.equal(volverSeguro("/a\u0000b"), "/");
+  assert.equal(volverSeguro("/a\\b"), "/");
+  assert.equal(volverSeguro("/ENTRAR"), "/");
+  assert.equal(volverSeguro("/Entrar?volver=/x"), "/");
+  assert.equal(volverSeguro("/entrarx"), "/entrarx");
+});

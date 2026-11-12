@@ -4,14 +4,14 @@ import CargaApi from "../componentes/CargaApi.jsx";
 import CampoAjuste, { MensajeError } from "../componentes/CampoAjuste.jsx";
 import HistorialAjustes from "../componentes/HistorialAjustes.jsx";
 import { CajaExcluidos, TablaModelos } from "../componentes/ListasAjustes.jsx";
-import { useApi } from "../hooks/useApi.js";
+import { pedirEscritura, useApi } from "../hooks/useApi.js";
 import { aFormulario, erroresDeServidor, GRUPOS, validarFormulario } from "../utils/ajustes.js";
 
 // PUT de los ajustes. Devuelve { config } si se guardó o { mensaje, errores? } si no.
 async function guardarAjustes(cuerpo, form) {
   let res;
   try {
-    res = await fetch("/api/config", { method: "PUT", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(cuerpo) });
+    res = await pedirEscritura("/api/config", { method: "PUT", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(cuerpo) });
   } catch {
     return { mensaje: "No se pudo conectar con el servidor. No se guardó nada." };
   }

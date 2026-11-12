@@ -1,5 +1,6 @@
 // Funciones puras de la pantalla de evento e incidente: texto de "qué se puede afirmar", filas de la tabla de
 // evidencia, antigüedad, líneas de tiempo y acciones. Nada aquí dice "causa": solo lo que coincide.
+import { pedirEscritura } from "../hooks/useApi.js";
 import { formatearAntiguedad } from "./formato.js";
 
 export const CLASES = { clientes_en_linea: "Caída de clientes", gradual: "Caída gradual", ap_sin_contacto: "AP sin contacto" };
@@ -247,7 +248,7 @@ const ERRORES = {
 };
 
 // POST de una acción. Nunca lanza: { ok, mensaje, recargar }. Un 409 pide recargar: el estado ya cambió.
-export async function accionar(url, pedir = (...a) => fetch(...a)) {
+export async function accionar(url, pedir = pedirEscritura) {
   let res;
   try {
     res = await pedir(url, { method: "POST", headers: { Accept: "application/json" } });

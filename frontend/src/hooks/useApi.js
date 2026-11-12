@@ -5,6 +5,14 @@ import { useCallback, useEffect, useState } from "react";
 export const EVENTO_SIN_SESION = "vigia:sin_sesion";
 export const avisarSinSesion = () => window.dispatchEvent(new Event(EVENTO_SIN_SESION));
 
+// Escritura (POST/PUT/DELETE) con fetch directo: igual que pedirJson, un 401 avisa que no hay sesión; la respuesta se
+// devuelve tal cual para que quien llama traduzca sus mensajes.
+export async function pedirEscritura(url, opciones) {
+  const res = await fetch(url, opciones);
+  if (res.status === 401) avisarSinSesion();
+  return res;
+}
+
 export class ErrorApi extends Error {
   constructor(tipo, mensaje, status = null) {
     super(mensaje);

@@ -1,4 +1,5 @@
 // Funciones puras de la pantalla Ahora: filas de la grilla, texto de celdas, alarmas y acciones.
+import { pedirEscritura } from "../hooks/useApi.js";
 const BUCKET_MS = 300000; // columnas de 5 minutos
 const GRAVEDAD_ESTADO = { normal: 0, sin_datos: 1, evento: 2, sin_contacto: 3 };
 const comparar = (a, b) => String(a).localeCompare(String(b), "es");
@@ -95,7 +96,7 @@ export const rutaAlarma = (a) => `/${esEvento(a) ? "eventos" : "incidentes"}/${e
 export const rutaReconocer = (a) => `/api${rutaAlarma(a)}/reconocer`;
 
 // POST de reconocer. Nunca lanza: devuelve { ok, mensaje } para mostrarlo junto al botón.
-export async function reconocer(alarma, pedir = (...args) => fetch(...args)) {
+export async function reconocer(alarma, pedir = pedirEscritura) {
   let res;
   try {
     res = await pedir(rutaReconocer(alarma), { method: "POST", headers: { Accept: "application/json" } });

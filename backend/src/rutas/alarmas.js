@@ -40,7 +40,9 @@ export function leerClasificacion(cuerpo, { causaObligatoria = true } = {}) {
 export function leerClasificacionReconocer(cuerpo) {
   if (cuerpo === undefined || (cuerpo && typeof cuerpo === "object" && !Array.isArray(cuerpo) && !Object.keys(cuerpo).length)) return null;
   const c = leerClasificacion(cuerpo, { causaObligatoria: false });
-  return c.causa === null && c.nota === null ? null : c;
+  if (c.causa === null && c.nota === null) return null;
+  // Sin la clave `causa` (solo nota) queda undefined: la alarma conserva la que tenga.
+  return "causa" in cuerpo ? c : { ...c, causa: undefined };
 }
 
 // La alarma del evento existe o se crea ahora con el mismo armado que usa el armador (que completa las series después).

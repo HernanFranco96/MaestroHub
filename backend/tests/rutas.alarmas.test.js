@@ -225,6 +225,29 @@ describe("api de alarmas", { skip: motivoSalto }, () => {
     assert.equal(al.historialClasificacion.length, 1);
   });
 
+  it("reconocer solo con nota conserva la causa que ya tenía la alarma", async () => {
+    const e = evento(M(1), NOW - 5 * MIN);
+    await db().collection("eventos").insertOne(e);
+    await db().collection("alarmas").insertOne(alarma(M(1), NOW - 5 * MIN));
+    assert.equal((await pedir(`/alarmas/${q(e._id)}/clasificacion`, { metodo: "PUT", cuerpo: { causa: "corte_luz" } })).status, 200);
+    ahoraMs = NOW + MIN;
+    assert.equal((await pedir(`/eventos/${q(e._id)}/reconocer`, { metodo: "POST", cuerpo: { nota: "x" } })).status, 200);
+    const al = await db().collection("alarmas").findOne({ _id: e._id });
+    assert.deepEqual(al.clasificacion, { causa: "corte_luz", nota: "x", usuario: "ana", ts: NOW + MIN });
+    assert.deepEqual(al.historialClasificacion.map((h) => [h.causa, h.nota]), [["corte_luz", null], ["corte_luz", "x"]]);
+  });
+
+  it("incidente con solo nota conserva la causa de cada alarma", async () => {
+    const a = evento(M(1), NOW - 10 * MIN, { incidenteId: "torre|T1|1" });
+    const b = evento(M(2), NOW - 9 * MIN, { incidenteId: "torre|T1|1" });
+    await db().collection("eventos").insertMany([a, b]);
+    await db().collection("incidentes").insertOne({ _id: "torre|T1|1", alcance: "torre", clave: "T1", estado: "abierto", inicioTs: NOW - 10 * MIN, eventoIds: [a._id, b._id], repeticiones: 1, fecha: new Date() });
+    await db().collection("alarmas").insertOne(alarma(M(1), NOW - 10 * MIN, { clasificacion: { causa: "enlace", nota: null, usuario: "x", ts: 1 } }));
+    assert.equal((await pedir(`/incidentes/${q("torre|T1|1")}/reconocer`, { metodo: "POST", cuerpo: { nota: "n" } })).status, 200);
+    const als = await db().collection("alarmas").find({}).sort({ _id: 1 }).toArray();
+    assert.deepEqual(als.map((x) => [x.clasificacion.causa, x.clasificacion.nota]), [["enlace", "n"], [null, "n"]]);
+  });
+
   it("reconocer solo con nota en un incidente: la nota va a todas sus alarmas", async () => {
     const a = evento(M(1), NOW - 10 * MIN, { incidenteId: "torre|T1|1" });
     const b = evento(M(2), NOW - 9 * MIN, { incidenteId: "torre|T1|1" });

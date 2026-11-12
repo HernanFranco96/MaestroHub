@@ -126,7 +126,12 @@ export async function listarAlarmas(filtro, { skip, limit }) {
 }
 
 // La clasificación que eligió un operador (causa); queda también en el historial. true si la alarma existe.
+// Con `causa` undefined (no se tocó) se conserva la causa actual de la alarma.
 export async function clasificarAlarma(id, { causa, nota, usuario, ts }) {
+  if (causa === undefined) {
+    const actual = await Alarma.collection.findOne({ _id: id }, { projection: { "clasificacion.causa": 1 }, maxTimeMS: MAX_TIME_MS });
+    causa = actual?.clasificacion?.causa;
+  }
   const clasificacion = { causa: causa ?? null, nota: nota ?? null, usuario: usuario ?? null, ts };
   const r = await Alarma.collection.updateOne(
     { _id: id },

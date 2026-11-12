@@ -12,6 +12,8 @@ const PERIODO_METRICAS_MS = 5 * MIN;
 const PERIODO_RADIO_MS = 5 * MIN;
 const MARGEN_INICIO_MS = 30000; // una ronda: el cambio de un cliente se ve en la ronda siguiente a su caída real
 const MARGEN_PARCIAL_MS = 2 * MIN;
+const MARGEN_FIN_MS = MIN; // una ronda y algo más después del fin del episodio
+const VENTANA_REINICIO_MS = 5 * MIN; // filas de radio que se miran después del regreso del cliente
 
 // Mismas claves y textos que backend/src/alarmas/causas.js.
 export const CAUSAS = [
@@ -55,7 +57,7 @@ export function rangoAlarma(alarma) {
 }
 
 // La franja de la alarma sobre los gráficos.
-export const marcasAlarma = (alarma) => (esNum(alarma?.inicioTs)
+export const marcasDeAlarma = (alarma) => (esNum(alarma?.inicioTs)
   ? eventosAMarcas([{ id: alarma.id, inicioTs: alarma.inicioTs, finTs: alarma.finTs ?? null, clase: alarma.clase }], rangoAlarma(alarma))
   : []);
 
@@ -112,44 +114,64 @@ export function seriesAlarma(alarma) {
   });
   const gridAntes = grilla.filter((t) => t <= inicio).length;
   const snr = resumenMetrica(METRICA_SNR, { dlSNR: columnasSnr.dlSNR.slice(0, gridAntes), ulSNR: columnasSnr.ulSNR.slice(0, gridAntes) });
-  const sinSnr = snr.texto.split("sin dato").length === 3;
+  const sinSnr = [...columnasSnr.dlSNR.slice(0, gridAntes), ...columnasSnr.ulSNR.slice(0, gridAntes)].every((v) => v === null);
   metricas.push({ metrica: METRICA_SNR, filas: snrMediana, actual: sinSnr ? "sin dato" : snr.texto, fuera: snr.fuera });
   return { clientes, metricas, snrMediana };
 }
 
-// Una fila por cliente que cayó con la alarma. Con detalle en la alarma: señal antes, motivo, si volvió y si volvió reiniciado
-// (el arranque que se deduce de upTime es posterior a la caída). Los clientes que solo figuran en la evidencia del evento
-// (alarma sin datos de clientes) entran con lo que esa evidencia dice.
-export function filasClientes(alarma, evento) {
-  const inicio = alarma?.inicioTs ?? evento?.inicioTs;
+// Una fila por cliente que cayó en el episodio elegido (o en la alarma, sin episodio): su caída cae entre el inicio del episodio
+// (menos una ronda) y su fin (más un margen); un cliente que se cae de nuevo mucho después de recuperarse no cuenta.
+// Con detalle en la alarma: señal antes, motivo, si volvió y si volvió reiniciado (el arranque que se deduce de upTime en una
+// fila poco después del regreso es posterior a la caída). Los clientes que solo figuran en la evidencia del evento entran con lo
+// que esa evidencia dice. "volvió": "a los N min", "todavía no" (sigue abierto), "no" (cerrado sin regreso), "sin dato" (no se sabe).
+export function filasClientes(alarma, evento, episodio = null) {
+  const inicio = episodio?.inicioTs ?? alarma?.inicioTs ?? evento?.inicioTs;
+  const fin = esNum(episodio?.finTs) ? episodio.finTs : episodio ? null : alarma?.finTs ?? null;
+  const abierto = !esNum(fin);
+  const tope = abierto ? Infinity : fin + MARGEN_FIN_MS;
   const filas = [];
   const vistos = new Set();
   for (const c of alarma?.clientes ?? []) {
     const cambios = c.cambios ?? [];
-    const caida = cambios.find((x) => x[1] === false && esNum(inicio) && x[0] >= inicio - MARGEN_INICIO_MS);
+    const caida = cambios.find((x) => x[1] === false && esNum(inicio) && x[0] >= inicio - MARGEN_INICIO_MS && x[0] <= tope);
     if (!caida) continue;
     const vuelta = cambios.find((x) => x[0] > caida[0] && x[1] === true);
     const radio = c.radio ?? {};
     let i = -1;
     for (let k = 0; k < (radio.ts?.length ?? 0); k++) if (radio.ts[k] <= caida[0]) i = k;
     const valor = (campo) => (i >= 0 && esNum(radio[campo]?.[i]) ? radio[campo][i] : null);
-    const reiniciado = Boolean(vuelta) && (radio.ts ?? []).some((ts, k) => ts > caida[0] && esNum(c.upTime?.[k]) && ts - c.upTime[k] * 1000 >= caida[0] - MARGEN_INICIO_MS);
+    const reiniciado = Boolean(vuelta) && (radio.ts ?? []).some((ts, k) => ts >= vuelta[0] && ts <= vuelta[0] + VENTANA_REINICIO_MS
+      && esNum(c.upTime?.[k]) && ts - c.upTime[k] * 1000 >= caida[0] - MARGEN_INICIO_MS);
+    let volvio = "no";
+    if (vuelta) volvio = minutos(vuelta[0] - caida[0]);
+    else if (abierto) volvio = "todavía no";
+    else if (alarma.completo?.clientes === false) volvio = "sin dato";
     vistos.add(c.mac);
-    filas.push({ mac: c.mac, rssiAntes: valor("dlRSSI"), snrAntes: valor("dlSNR"), motivo: textoMotivo(caida[2]), volvio: vuelta ? minutos(vuelta[0] - caida[0]) : "no", reiniciado });
+    filas.push({ mac: c.mac, rssiAntes: valor("dlRSSI"), snrAntes: valor("dlSNR"), motivo: textoMotivo(caida[2]), volvio, reiniciado });
   }
-  for (const c of episodioConEvidencia(evento?.episodios)?.evidencia?.clientes ?? []) {
+  const ev = episodio ?? episodioConEvidencia(evento?.episodios);
+  for (const c of ev?.evidencia?.clientes ?? []) {
     if (vistos.has(c.mac)) continue;
     vistos.add(c.mac);
-    filas.push({ mac: c.mac, rssiAntes: null, snrAntes: null, motivo: textoMotivo(c.motivoCaida), volvio: esNum(c.volvioS) ? minutos(c.volvioS * 1000) : "no", reiniciado: false });
+    let volvio = "sin dato";
+    if (esNum(c.volvioS)) volvio = minutos(c.volvioS * 1000);
+    else if (abierto) volvio = "todavía no";
+    else if (c.volvioS === null) volvio = "no";
+    filas.push({ mac: c.mac, rssiAntes: null, snrAntes: null, motivo: textoMotivo(c.motivoCaida), volvio, reiniciado: false });
   }
   return filas;
 }
 
 // Señal de un cliente en la ventana guardada, para el gráfico que se abre al elegirlo. Sin datos de radio: [].
 export function clienteSeries(alarma, mac) {
-  const radio = (alarma?.clientes ?? []).find((c) => c.mac === mac)?.radio;
+  const cliente = (alarma?.clientes ?? []).find((c) => c.mac === mac);
+  const radio = cliente?.radio;
   if (!radio?.ts?.length) return [];
-  return puntosSerie(radio.ts, { dlRSSI: radio.dlRSSI, ulRSSI: radio.ulRSSI, dlSNR: radio.dlSNR, ulSNR: radio.ulSNR }, PERIODO_RADIO_MS);
+  // Mientras el cliente está fuera de línea el equipo repite su último valor: no se dibuja (hueco, no dato).
+  const cambios = cliente.cambios ?? [];
+  const fuera = radio.ts.map((ts) => cambios.findLast((x) => x[0] <= ts)?.[1] === false);
+  const col = (campo) => (radio[campo] ?? []).map((v, i) => (fuera[i] ? null : v));
+  return puntosSerie(radio.ts, { dlRSSI: col("dlRSSI"), ulRSSI: col("ulRSSI"), dlSNR: col("dlSNR"), ulSNR: col("ulSNR") }, PERIODO_RADIO_MS);
 }
 
 // Cambios discretos guardados con las métricas del AP: valores que pasaron de uno a otro.
@@ -170,9 +192,9 @@ function cambiosGuardados(alarma) {
 
 // Etiquetas cortas de "qué cambió" a partir de la evidencia del evento y de lo guardado en la alarma. Cada una es
 // { tono, texto }; solo dice lo que coincide en el tiempo.
-export function etiquetasCambio(evidencia, alarma) {
+export function etiquetasCambio(evidencia, alarma, claseEvento = null) {
   const out = [];
-  if (alarma?.clase === "ap_sin_contacto") out.push({ tono: "critico", texto: "AP sin contacto" });
+  if ((alarma?.clase ?? claseEvento) === "ap_sin_contacto") out.push({ tono: "critico", texto: "AP sin contacto" });
   const cambios = [...(evidencia?.cambiosDiscretos ?? [])];
   for (const c of cambiosGuardados(alarma)) {
     if (!cambios.some((x) => x.campo === c.campo && x.antes === c.antes && x.despues === c.despues)) cambios.push(c);

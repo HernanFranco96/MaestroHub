@@ -59,13 +59,17 @@ test("filasClientes: sin cambio de vuelta -> 'no'; upTime continuo -> no reinici
   assert.equal(filas[1].reiniciado, false);
 });
 
-test("filasClientes: sin datos de clientes en la alarma usa la evidencia del evento", () => {
-  const evento = { episodios: [{ inicioTs: T0, evidencia: { clientes: [{ mac: "C9", motivoCaida: "DEV_CFG_UPDATE", volvioS: 300 }, { mac: "C8", motivoCaida: null, volvioS: null }] } }] };
-  const filas = filasClientes(alarmaBase([]), evento);
-  assert.deepEqual(filas.map((f) => [f.mac, f.motivo, f.volvio, f.rssiAntes, f.reiniciado]), [
+test("filasClientes: sin datos de clientes en la alarma usa la evidencia; 'no' solo si el episodio cerró sin regreso", () => {
+  const clientes = [{ mac: "C9", motivoCaida: "DEV_CFG_UPDATE", volvioS: 300 }, { mac: "C8", motivoCaida: null, volvioS: null }, { mac: "C7", motivoCaida: null }];
+  const cerrado = { episodios: [{ inicioTs: T0, finTs: T0 + HORA, evidencia: { clientes } }] };
+  assert.deepEqual(filasClientes(alarmaBase([]), cerrado).map((f) => [f.mac, f.motivo, f.volvio, f.rssiAntes, f.reiniciado]), [
     ["C9", "Cambio de configuración", "a los 5 min", null, false],
     ["C8", "sin dato", "no", null, false],
+    ["C7", "sin dato", "sin dato", null, false],
   ]);
+  const abierto = { episodios: [{ inicioTs: T0, evidencia: { clientes } }] };
+  const a = { ...alarmaBase([]), finTs: null };
+  assert.deepEqual(filasClientes(a, abierto).map((f) => f.volvio), ["a los 5 min", "todavía no", "todavía no"]);
   assert.deepEqual(filasClientes(null, null), []);
 });
 
@@ -166,4 +170,43 @@ test("etiquetasCambio: toma también los cambios discretos de las métricas guar
   const e = etiquetasCambio(null, a);
   assert.equal(e.length, 1);
   assert.match(e[0].texto, /Frecuencia.*5180.*5200/);
+});
+
+test("filasClientes: un cliente que cae 50 min después de la recuperación no figura; con episodio elegido solo los de ese episodio", () => {
+  const e1 = { inicioTs: T0, finTs: T0 + 10 * MIN };
+  const e2 = { inicioTs: T0 + 60 * MIN, finTs: T0 + 70 * MIN };
+  const a = { ...alarmaBase([
+    { mac: "A", cambios: [[T0, false, null], [T0 + 5 * MIN, true, null]] },
+    { mac: "B", cambios: [[T0 + 60 * MIN, false, null]] },
+    { mac: "F", cambios: [[T0 + 50 * MIN, false, null]] },
+  ]), finTs: T0 + 70 * MIN };
+  assert.deepEqual(filasClientes(a, null, e1).map((f) => f.mac), ["A"]);
+  assert.deepEqual(filasClientes(a, null, e2).map((f) => f.mac), ["B"]);
+});
+
+test("filasClientes: 'todavía no' con la alarma abierta y 'sin dato' si cerró con clientes incompletos", () => {
+  const cli = { mac: "A", cambios: [[T0, false, null]] };
+  assert.equal(filasClientes({ ...alarmaBase([cli]), finTs: null }, null)[0].volvio, "todavía no");
+  assert.equal(filasClientes({ ...alarmaBase([cli]), completo: { ap: true, clientes: false } }, null)[0].volvio, "sin dato");
+});
+
+test("filasClientes: reiniciado solo mira filas cercanas al regreso", () => {
+  const cli = {
+    mac: "R", cambios: [[T0, false, null], [T0 + 10 * MIN, true, null]], radio: radio([T0 - 30000, T0 + 200 * MIN]), upTime: [864000, 60],
+  };
+  assert.equal(filasClientes(alarmaBase([cli]), null)[0].reiniciado, false);
+});
+
+test("etiquetasCambio: sin alarma usa la clase del evento", () => {
+  assert.ok(etiquetasCambio(null, null, "ap_sin_contacto").some((x) => /sin contacto/i.test(x.texto)));
+});
+
+test("clienteSeries: sin dato de señal mientras el cliente está fuera de línea", () => {
+  const cli = { mac: "C1", cambios: [[T0 - MIN, true, null], [T0, false, null], [T0 + 6 * MIN, true, null]], radio: radio([T0 - MIN, T0 + 3 * MIN, T0 + 6 * MIN]), upTime: [1, 1, 1] };
+  assert.deepEqual(clienteSeries(alarmaBase([cli]), "C1").map((f) => f.dlRSSI), [-60, null, -60]);
+});
+
+test("seriesAlarma: la fila de SNR dice 'sin dato' si no hay medianas antes del inicio", () => {
+  const s = seriesAlarma(alarmaBase([]));
+  assert.equal(s.metricas.at(-1).actual, "sin dato");
 });

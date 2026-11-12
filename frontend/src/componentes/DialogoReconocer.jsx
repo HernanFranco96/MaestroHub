@@ -40,8 +40,10 @@ export default function DialogoReconocer({ base, alarmaId = null, reconocida = f
       : await reconocerConClasificacion(`${base}/reconocer`, { causa, nota });
     if (!vivo.current) return;
     setEnviando(false);
-    if (r.ok || r.recargar) { alHecho(); alCerrar(); return; }
+    if (r.ok) { alHecho(); alCerrar(); return; }
+    // Un 409 (el evento cambió): se recarga la página pero el diálogo queda abierto con el error, para que se sepa que no se guardó.
     setError(r.mensaje);
+    if (r.recargar) alHecho();
   }
 
   const filas = historialVista(historial);

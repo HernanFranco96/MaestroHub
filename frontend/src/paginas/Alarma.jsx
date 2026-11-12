@@ -13,7 +13,7 @@ import QueCambio from "../componentes/QueCambio.jsx";
 import TablaClientes from "../componentes/TablaClientes.jsx";
 import TablaSerie from "../componentes/TablaSerie.jsx";
 import { useApi } from "../hooks/useApi.js";
-import { etiquetaCausa, etiquetasCambio, filasClientes, marcasAlarma, rangoAlarma, seriesAlarma, textoParcial } from "../utils/alarma.js";
+import { etiquetaCausa, etiquetasCambio, filasClientes, marcasDeAlarma, rangoAlarma, seriesAlarma, textoParcial } from "../utils/alarma.js";
 import {
   CLASES, episodiosConEvidencia, fechaLocal, itemsEpisodios, resumenClientes, textoAfirmar, textoInicio, textoRepeticiones, textoRepite, urlCsv, duracion,
 } from "../utils/evento.js";
@@ -49,7 +49,7 @@ export default function Alarma() {
   const [elegido, setElegido] = useState(null); // inicioTs del episodio a ver; null = el último con evidencia
   const al = alarma.datos;
   const e = evento.datos;
-  const vistas = useMemo(() => (al ? { series: seriesAlarma(al), rango: rangoAlarma(al), marcas: marcasAlarma(al) } : null), [al]);
+  const vistas = useMemo(() => (al ? { series: seriesAlarma(al), rango: rangoAlarma(al), marcas: marcasDeAlarma(al) } : null), [al]);
 
   if (evento.error || !e) return <CargaApi {...evento} queEs="Alarma" />;
 
@@ -58,7 +58,7 @@ export default function Alarma() {
   const actual = opciones.find((o) => o.episodio.inicioTs === elegido) ?? opciones.at(-1) ?? null;
   const episodio = actual?.episodio ?? null;
   const evidencia = episodio?.evidencia ?? null;
-  const filas = filasClientes(al, { inicioTs: e.inicioTs, episodios: episodio ? [episodio] : [] });
+  const filas = filasClientes(al, { inicioTs: e.inicioTs, episodios: episodio ? [episodio] : [] }, episodio);
   const parcial = textoParcial(al);
   const repite = textoRepite(e.repeticiones, e.inicioTs, e.ultimaRepeticionTs ?? e.episodios?.at(-1)?.inicioTs);
   const nombre = e.nombreAp ?? al?.nombre ?? e.mac;
@@ -169,7 +169,7 @@ export default function Alarma() {
           : <p className="text-sm text-secundario">Sin detalle de clientes en esta alarma.</p>}
       </section>
 
-      <QueCambio etiquetas={etiquetasCambio(evidencia, al)} evidencia={evidencia} episodios={opciones} elegido={actual?.episodio.inicioTs} alElegir={setElegido}
+      <QueCambio etiquetas={etiquetasCambio(evidencia, al, e.clase)} evidencia={evidencia} episodios={opciones} elegido={actual?.episodio.inicioTs} alElegir={setElegido}
         ocultos={(e.episodios?.length ?? 0) > opciones.length} />
 
       {(e.episodios?.length ?? 0) > 1 && (

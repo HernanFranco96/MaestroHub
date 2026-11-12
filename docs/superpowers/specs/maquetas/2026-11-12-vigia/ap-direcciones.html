@@ -1,0 +1,160 @@
+<h2>Página del AP: ¿qué dirección te gusta más?</h2>
+<p class="subtitle">Las tres usan datos reales de AP25-Batallon (últimas 24 h, caída de las 10:05). Hacé clic en la que prefieras; podés combinar ideas en la terminal.</p>
+
+<style>
+  .mk { font-family: Inter, "Segoe UI", system-ui, sans-serif; font-size: 12px; border-radius: 10px; overflow: hidden; }
+  .mk .num { font-variant-numeric: tabular-nums; font-family: "JetBrains Mono", Consolas, monospace; }
+  /* A: oscuro NOC */
+  .a { background: #0b1220; color: #e2e8f0; padding: 14px; }
+  .a .top { display: flex; align-items: center; gap: 10px; }
+  .a .pill { background: #3b0d0d; color: #fca5a5; border: 1px solid #7f1d1d; border-radius: 999px; padding: 2px 8px; font-weight: 600; font-size: 11px; }
+  .a .meta { color: #94a3b8; font-size: 11px; }
+  .a .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0; }
+  .a .kpi { background: #111a2e; border: 1px solid #1e293b; border-radius: 8px; padding: 8px; }
+  .a .kpi .l { color: #94a3b8; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
+  .a .kpi .v { font-size: 20px; font-weight: 600; }
+  .a .kpi .d { font-size: 10px; color: #f87171; }
+  .a .panel { background: #111a2e; border: 1px solid #1e293b; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+  .a .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .a .ttl { display: flex; justify-content: space-between; color: #cbd5e1; font-weight: 600; font-size: 11px; margin-bottom: 4px; }
+  .a .ttl span { color: #64748b; font-weight: 400; }
+  /* B: claro con barra lateral */
+  .b { background: #f8fafc; color: #0f172a; display: grid; grid-template-columns: 130px 1fr; min-height: 420px; }
+  .b .side { background: #0f172a; color: #cbd5e1; padding: 12px 10px; font-size: 11px; }
+  .b .side .brand { color: #fff; font-weight: 700; margin-bottom: 14px; }
+  .b .side div.it { padding: 6px 8px; border-radius: 6px; margin-bottom: 2px; }
+  .b .side div.on { background: #1e293b; color: #fff; }
+  .b .main { padding: 14px; }
+  .b .hdr { display: flex; justify-content: space-between; align-items: start; }
+  .b .hdr h4 { margin: 0; font-size: 15px; }
+  .b .chip { display: inline-block; background: #fee2e2; color: #991b1b; border-radius: 6px; padding: 2px 8px; font-weight: 600; font-size: 11px; }
+  .b .facts { display: flex; gap: 14px; color: #475569; font-size: 11px; margin: 6px 0 12px; flex-wrap: wrap; }
+  .b .facts b { color: #0f172a; font-weight: 600; }
+  .b .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px; margin-bottom: 10px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+  .b .row { display: grid; grid-template-columns: 110px 1fr 60px; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px solid #f1f5f9; }
+  .b .row:first-child { border-top: 0; }
+  .b .row .n { color: #475569; }
+  .b .row .v { text-align: right; font-weight: 600; }
+  /* C: línea de tiempo protagonista */
+  .c { background: #ffffff; color: #0f172a; padding: 14px; }
+  .c .hdr { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px; }
+  .c .dot { width: 10px; height: 10px; border-radius: 50%; background: #dc2626; box-shadow: 0 0 0 4px #fee2e2; }
+  .c .hdr h4 { margin: 0; font-size: 15px; }
+  .c .tabs { display: flex; gap: 4px; margin: 10px 0; }
+  .c .tab { padding: 4px 10px; border-radius: 6px; color: #475569; border: 1px solid #e2e8f0; }
+  .c .tab.on { background: #0f172a; color: #fff; border-color: #0f172a; }
+  .c .story { display: grid; grid-template-columns: 1fr 190px; gap: 10px; }
+  .c .lane { display: grid; grid-template-columns: 90px 1fr; align-items: center; border-top: 1px solid #f1f5f9; padding: 3px 0; }
+  .c .lane .n { color: #475569; font-size: 11px; }
+  .c .aside { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px; font-size: 11px; }
+  .c .aside h5 { margin: 0 0 6px; font-size: 12px; }
+  .c .ev { border-left: 3px solid #dc2626; padding: 4px 8px; margin: 6px 0; background: #fff; border-radius: 0 6px 6px 0; }
+  .c .ev.ok { border-color: #16a34a; }
+  .c .k { display: flex; justify-content: space-between; padding: 3px 0; color: #475569; }
+  .c .k b { color: #0f172a; }
+</style>
+
+<div class="cards">
+  <div class="card" data-choice="a" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div class="mk a">
+        <div class="top"><b style="font-size:15px">AP25-Batallon</b><span class="pill">● Sin clientes · 23 min</span><span class="meta">Neuquén › Batallón · ePMP3000 · 4920 MHz</span></div>
+        <div class="kpis">
+          <div class="kpi"><div class="l">Clientes</div><div class="v num">0<span style="font-size:12px;color:#64748b"> / 5</span></div><div class="d">−100 % vs. habitual</div><svg class="spark" data-s="cli" data-c="#38bdf8" width="100%" height="22"></svg></div>
+          <div class="kpi"><div class="l">CPU</div><div class="v num">13 %</div><div class="d" style="color:#94a3b8">habitual 21 %</div><svg class="spark" data-s="cpu" data-c="#a78bfa" width="100%" height="22"></svg></div>
+          <div class="kpi"><div class="l">Tráfico ↓</div><div class="v num">0 <span style="font-size:12px">Mb/s</span></div><div class="d">habitual 6 Mb/s</div><svg class="spark" data-s="dl" data-c="#34d399" width="100%" height="22"></svg></div>
+          <div class="kpi"><div class="l">Retransmisión</div><div class="v num">10,2 %</div><div class="d">habitual 1 %</div><svg class="spark" data-s="ret" data-c="#fbbf24" width="100%" height="22"></svg></div>
+        </div>
+        <div class="panel"><div class="ttl">Clientes en línea <span>24 h · ▼ caída 10:05</span></div><svg class="big" data-s="cli" data-c="#38bdf8" data-ev="1" width="100%" height="90" data-dark="1"></svg></div>
+        <div class="grid2">
+          <div class="panel"><div class="ttl">CPU <span>%</span></div><svg class="big" data-s="cpu" data-c="#a78bfa" data-ev="1" width="100%" height="55" data-dark="1"></svg></div>
+          <div class="panel"><div class="ttl">Tráfico <span>Mb/s</span></div><svg class="big" data-s="dl" data-c="#34d399" data-ev="1" width="100%" height="55" data-dark="1"></svg></div>
+          <div class="panel"><div class="ttl">Uso del canal <span>%</span></div><svg class="big" data-s="util" data-c="#f472b6" data-ev="1" width="100%" height="55" data-dark="1"></svg></div>
+          <div class="panel"><div class="ttl">Retransmisión <span>%</span></div><svg class="big" data-s="ret" data-c="#fbbf24" data-ev="1" width="100%" height="55" data-dark="1"></svg></div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body"><h3>A · Panel oscuro de operaciones</h3><p>Tarjetas con el valor actual y su comparación con lo habitual, gráfico grande de clientes y el resto en grilla. Pensado para tenerlo abierto en una pantalla de NOC.</p></div>
+  </div>
+
+  <div class="card" data-choice="b" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div class="mk b">
+        <div class="side"><div class="brand">◆ RadioWatch</div><div class="it">Ahora</div><div class="it on">AP</div><div class="it">Eventos</div><div class="it">Reportes</div><div class="it">Ajustes</div></div>
+        <div class="main">
+          <div class="hdr"><div><h4>AP25-Batallon</h4><div class="facts"><span>Red <b>Neuquén</b></span><span>Torre <b>Batallón</b></span><span>Modelo <b>ePMP3000</b></span><span>Frecuencia <b class="num">4920</b></span><span>IP <b class="num">10.50.120.25</b></span></div></div><span class="chip">Sin clientes desde 10:05</span></div>
+          <div class="card"><div style="display:flex;justify-content:space-between;font-weight:600">Clientes en línea <span style="color:#64748b;font-weight:400">24 h</span></div><svg class="big" data-s="cli" data-c="#2563eb" data-ev="1" width="100%" height="100"></svg></div>
+          <div class="card">
+            <div class="row"><span class="n">CPU</span><svg class="big" data-s="cpu" data-c="#7c3aed" data-ev="1" width="100%" height="26"></svg><span class="v num">13 %</span></div>
+            <div class="row"><span class="n">Tráfico ↓</span><svg class="big" data-s="dl" data-c="#059669" data-ev="1" width="100%" height="26"></svg><span class="v num">0 Mb/s</span></div>
+            <div class="row"><span class="n">Uso del canal</span><svg class="big" data-s="util" data-c="#db2777" data-ev="1" width="100%" height="26"></svg><span class="v num">2 %</span></div>
+            <div class="row"><span class="n">Retransmisión</span><svg class="big" data-s="ret" data-c="#d97706" data-ev="1" width="100%" height="26"></svg><span class="v num" style="color:#b91c1c">10,2 %</span></div>
+            <div class="row"><span class="n">GPS</span><svg class="big" data-s="gps" data-c="#0891b2" width="100%" height="26"></svg><span class="v num">19 sat.</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body"><h3>B · Claro con menú lateral</h3><p>Ficha del AP en una línea, gráfico grande de clientes y cada métrica como una fila fina con su valor actual a la derecha. Muy compacto: todo entra en una pantalla.</p></div>
+  </div>
+
+  <div class="card" data-choice="c" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div class="mk c">
+        <div class="hdr"><span class="dot"></span><h4>AP25-Batallon</h4><span style="color:#64748b">Neuquén › Batallón · ePMP3000 · 4920 MHz</span></div>
+        <div class="tabs"><span class="tab">6 h</span><span class="tab on">24 h</span><span class="tab">7 d</span><span class="tab">10 d</span></div>
+        <div class="story">
+          <div>
+            <div class="lane"><span class="n">Clientes</span><svg class="big" data-s="cli" data-c="#2563eb" data-ev="1" width="100%" height="56"></svg></div>
+            <div class="lane"><span class="n">CPU</span><svg class="big" data-s="cpu" data-c="#7c3aed" data-ev="1" width="100%" height="34"></svg></div>
+            <div class="lane"><span class="n">Tráfico</span><svg class="big" data-s="dl" data-c="#059669" data-ev="1" width="100%" height="34"></svg></div>
+            <div class="lane"><span class="n">Uso canal</span><svg class="big" data-s="util" data-c="#db2777" data-ev="1" width="100%" height="34"></svg></div>
+            <div class="lane"><span class="n">Retransm.</span><svg class="big" data-s="ret" data-c="#d97706" data-ev="1" width="100%" height="34"></svg></div>
+            <div class="lane"><span class="n"></span><svg class="axis" width="100%" height="14"></svg></div>
+          </div>
+          <div class="aside">
+            <h5>Ahora</h5>
+            <div class="k">Clientes <b class="num">0 / 5</b></div>
+            <div class="k">En línea desde <b class="num">10:23</b></div>
+            <div class="k">GPS <b>sincronizado</b></div>
+            <h5 style="margin-top:10px">Eventos</h5>
+            <div class="ev"><b>Pérdida total</b><br><span class="num">10:05</span> · 5 → 0 · abierto</div>
+            <div class="ev ok"><b>Reinicio manual</b><br><span class="num">10:22</span> · hfranco</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body"><h3>C · Línea de tiempo como protagonista</h3><p>Todas las métricas apiladas sobre el mismo eje de tiempo, con la franja del evento cruzándolas. A la derecha, el estado actual y los eventos. Ideal para ver "qué cambió a la vez".</p></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const N = 96, ev = 82; // 24 h en pasos de 15 min; caída en la muestra 82 (~10:05)
+  const r = (s) => { let x = Math.sin(s) * 10000; return x - Math.floor(x); };
+  const S = {
+    cli: Array.from({ length: N }, (_, i) => (i < ev ? 5 : 0)),
+    cpu: Array.from({ length: N }, (_, i) => (i < ev ? 18 + r(i) * 8 : 13)),
+    dl: Array.from({ length: N }, (_, i) => (i < ev ? (i > 8 && i < 30 ? 0.3 + r(i) : 3 + r(i + 3) * 12) : 0)),
+    util: Array.from({ length: N }, (_, i) => (i < ev ? 5 + r(i + 7) * 15 : 2)),
+    ret: Array.from({ length: N }, (_, i) => (i < ev ? 0.5 + r(i + 11) * 1.2 : 10.2)),
+    gps: Array.from({ length: N }, (_, i) => 18 + (r(i + 5) > 0.7 ? 1 : 0)),
+  };
+  document.querySelectorAll("svg.spark, svg.big").forEach((svg) => {
+    const d = S[svg.dataset.s]; const w = svg.getBoundingClientRect().width || 300; const h = +svg.getAttribute("height");
+    const max = Math.max(...d) * 1.15 || 1; const pad = 2;
+    const x = (i) => (i / (N - 1)) * w; const y = (v) => h - pad - (v / max) * (h - pad * 2);
+    const line = d.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
+    const c = svg.dataset.c; const dark = svg.dataset.dark;
+    let html = "";
+    if (svg.dataset.ev) html += `<rect x="${x(ev)}" y="0" width="${w - x(ev)}" height="${h}" fill="${dark ? "rgba(239,68,68,.14)" : "rgba(220,38,38,.08)"}"/><line x1="${x(ev)}" x2="${x(ev)}" y1="0" y2="${h}" stroke="#ef4444" stroke-dasharray="3 2"/>`;
+    if (svg.classList.contains("big") && h > 50) for (let k = 1; k < 4; k++) html += `<line x1="0" x2="${w}" y1="${(h * k) / 4}" y2="${(h * k) / 4}" stroke="${dark ? "#1e293b" : "#f1f5f9"}"/>`;
+    html += `<path d="${line}L${w},${h}L0,${h}Z" fill="${c}" opacity="${dark ? 0.18 : 0.1}"/><path d="${line}" fill="none" stroke="${c}" stroke-width="1.6"/>`;
+    svg.innerHTML = html;
+  });
+  document.querySelectorAll("svg.axis").forEach((svg) => {
+    const w = svg.getBoundingClientRect().width || 300; let h = "";
+    ["10:00", "16:00", "22:00", "04:00", "10:00"].forEach((t, k) => { h += `<text x="${(k / 4) * (w - 26)}" y="11" font-size="9" fill="#94a3b8">${t}</text>`; });
+    svg.innerHTML = h;
+  });
+})();
+</script>

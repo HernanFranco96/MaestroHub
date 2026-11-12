@@ -1,0 +1,175 @@
+<h2>Vigía ePMP · Página de alarma y comparativa</h2>
+<p class="subtitle">Estilo B. Arriba, la alarma de AP25-Batallon de hoy; abajo, la comparativa de varias alarmas guardadas. Decime en la terminal qué cambiarías.</p>
+
+<style>
+  .vg { font-family: Inter, "Segoe UI", system-ui, sans-serif; font-size: 12px; color: #0f172a; background: #f8fafc; display: grid; grid-template-columns: 140px 1fr; border-radius: 10px; overflow: hidden; border: 1px solid #e2e8f0; margin-bottom: 22px; }
+  .vg .num { font-variant-numeric: tabular-nums; font-family: "JetBrains Mono", Consolas, monospace; }
+  .vg .side { background: #0f172a; color: #cbd5e1; padding: 14px 10px; font-size: 12px; }
+  .vg .brand { color: #fff; font-weight: 700; margin-bottom: 16px; display: flex; gap: 6px; align-items: center; }
+  .vg .brand i { width: 18px; height: 18px; border-radius: 5px; background: linear-gradient(135deg, #38bdf8, #2563eb); display: inline-block; }
+  .vg .it { padding: 7px 9px; border-radius: 6px; margin-bottom: 2px; }
+  .vg .it.on { background: #1e293b; color: #fff; }
+  .vg .main { padding: 16px; min-width: 0; }
+  .vg .bc { color: #64748b; font-size: 11px; margin-bottom: 4px; }
+  .vg .hdr { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+  .vg h4 { margin: 0; font-size: 17px; }
+  .vg .chip { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 2px 9px; font-weight: 600; font-size: 11px; }
+  .vg .rojo { background: #fee2e2; color: #991b1b; } .vg .gris { background: #f1f5f9; color: #334155; } .vg .verde { background: #dcfce7; color: #166534; } .vg .ambar { background: #fef3c7; color: #92400e; }
+  .vg .facts { display: flex; gap: 16px; color: #475569; font-size: 11px; margin-top: 6px; flex-wrap: wrap; }
+  .vg .facts b { color: #0f172a; }
+  .vg .btn { border: 1px solid #cbd5e1; background: #fff; border-radius: 7px; padding: 6px 10px; font-weight: 500; }
+  .vg .btn.pri { background: #2563eb; color: #fff; border-color: #2563eb; }
+  .vg .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0; }
+  .vg .kpi { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 10px; }
+  .vg .kpi .l { color: #64748b; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; }
+  .vg .kpi .v { font-size: 18px; font-weight: 650; }
+  .vg .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+  .vg .ct { display: flex; justify-content: space-between; align-items: center; font-weight: 600; margin-bottom: 6px; }
+  .vg .ct span { color: #64748b; font-weight: 400; font-size: 11px; }
+  .vg .row { display: grid; grid-template-columns: 100px 1fr 70px; align-items: center; gap: 8px; padding: 4px 0; border-top: 1px solid #f1f5f9; }
+  .vg .row .n { color: #475569; }
+  .vg .row .v { text-align: right; font-weight: 600; }
+  .vg .two { display: grid; grid-template-columns: 1.3fr 1fr; gap: 10px; }
+  .vg table { width: 100%; border-collapse: collapse; }
+  .vg td, .vg th { padding: 5px 6px; text-align: left; border-top: 1px solid #f1f5f9; }
+  .vg th { color: #64748b; font-weight: 500; font-size: 11px; border-top: 0; }
+  .vg .tag { display: inline-block; padding: 1px 7px; border-radius: 5px; font-size: 11px; background: #f1f5f9; }
+  .vg .seg { display: inline-flex; border: 1px solid #cbd5e1; border-radius: 7px; overflow: hidden; }
+  .vg .seg span { padding: 5px 9px; border-left: 1px solid #cbd5e1; } .vg .seg span:first-child { border-left: 0; } .vg .seg .on { background: #0f172a; color: #fff; }
+  .vg .leg { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: #334155; }
+  .vg .leg i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+  .vg .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .vg .ok { color: #166534; } .vg .bad { color: #b91c1c; }
+</style>
+
+<!-- ===================== ALARMA ===================== -->
+<div class="vg">
+  <div class="side"><div class="brand"><i></i>Vigía ePMP</div><div class="it">Ahora</div><div class="it">APs</div><div class="it on">Alarmas</div><div class="it">Comparar</div><div class="it">Reportes</div><div class="it">Ajustes</div></div>
+  <div class="main">
+    <div class="bc">Alarmas › AP25-Batallon › 12/11 10:05</div>
+    <div class="hdr">
+      <div>
+        <h4>Pérdida total de clientes · AP25-Batallon</h4>
+        <div class="facts"><span class="chip rojo">● Abierta · 43 min</span><span>Torre <b>Batallón</b></span><span>Red <b>Neuquén</b></span><span>ePMP3000 · <b class="num">4920 MHz</b></span><span class="chip gris">Sin clasificar</span></div>
+      </div>
+      <div style="display:flex;gap:6px"><span class="btn pri">Clasificar…</span><span class="btn">Comparar</span><span class="btn">CSV</span></div>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi"><div class="l">Clientes</div><div class="v num">5 → 0</div></div>
+      <div class="kpi"><div class="l">Inicio</div><div class="v num">10:05:36</div></div>
+      <div class="kpi"><div class="l">Duración</div><div class="v num">43 min</div></div>
+      <div class="kpi"><div class="l">Repite (30 d)</div><div class="v num">1 <span style="font-size:11px;color:#64748b">AP · 3 torre</span></div></div>
+    </div>
+
+    <div class="card">
+      <div class="ct">Línea de tiempo guardada <span>−6 h … ahora (se completa hasta 1 h después de recuperarse)</span></div>
+      <svg class="g" data-s="cli" data-c="#2563eb" width="100%" height="90"></svg>
+      <div class="row"><span class="n">CPU</span><svg class="g" data-s="cpu" data-c="#7c3aed" width="100%" height="24"></svg><span class="v num">13 %</span></div>
+      <div class="row"><span class="n">Tráfico ↓</span><svg class="g" data-s="dl" data-c="#059669" width="100%" height="24"></svg><span class="v num">0 Mb/s</span></div>
+      <div class="row"><span class="n">Uso del canal</span><svg class="g" data-s="util" data-c="#db2777" width="100%" height="24"></svg><span class="v num">2 %</span></div>
+      <div class="row"><span class="n">Retransmisión</span><svg class="g" data-s="ret" data-c="#d97706" width="100%" height="24"></svg><span class="v num bad">10,2 %</span></div>
+      <div class="row"><span class="n">SNR clientes</span><svg class="g" data-s="snr" data-c="#0891b2" width="100%" height="24"></svg><span class="v num">36 dB</span></div>
+      <div class="row"><span class="n"></span><svg class="axis" width="100%" height="14"></svg><span></span></div>
+    </div>
+
+    <div class="two">
+      <div class="card">
+        <div class="ct">Clientes afectados <span>5 · se cayeron en 11 s</span></div>
+        <table>
+          <tr><th>Cliente</th><th>Señal antes</th><th>Motivo</th><th>Volvió</th></tr>
+          <tr><td class="num">00:04:56:25:87:45</td><td><span class="num">−67 dBm · 23 dB</span></td><td><span class="tag">Comunicación perdida</span></td><td class="bad">no</td></tr>
+          <tr><td class="num">58:C1:7A:71:3E:AF</td><td><span class="num">−55 dBm · 36 dB</span></td><td><span class="tag">Comunicación perdida</span></td><td class="bad">no</td></tr>
+          <tr><td class="num">00:04:56:27:1D:35</td><td><span class="num">−57 dBm · 32 dB</span></td><td><span class="tag">Comunicación perdida</span></td><td class="bad">no</td></tr>
+          <tr><td class="num">58:C1:7A:71:34:BC</td><td><span class="num">−45 dBm · 45 dB</span></td><td><span class="tag">Comunicación perdida</span></td><td class="bad">no</td></tr>
+          <tr><td class="num">00:04:56:26:00:DC</td><td><span class="num">−47 dBm · 43 dB</span></td><td><span class="tag">Comunicación perdida</span></td><td class="bad">no</td></tr>
+        </table>
+      </div>
+      <div class="card">
+        <div class="ct">Qué cambió <span>vs. sus últimas 24 h</span></div>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <div><span class="chip ambar">▲ Retransmisión</span> <span class="num">1 % → 10,2 %</span> <span style="color:#64748b">después de caer</span></div>
+          <div><span class="chip gris">= Frecuencia, potencia, ancho</span></div>
+          <div><span class="chip gris">= GPS sincronizado · 19 sat.</span></div>
+          <div><span class="chip verde">Sin reinicio del AP</span></div>
+          <div style="margin-top:6px;color:#475569;border-top:1px solid #f1f5f9;padding-top:6px">10:22 · reinicio manual (hfranco) · clientes no volvieron</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== COMPARATIVA ===================== -->
+<div class="vg">
+  <div class="side"><div class="brand"><i></i>Vigía ePMP</div><div class="it">Ahora</div><div class="it">APs</div><div class="it">Alarmas</div><div class="it on">Comparar</div><div class="it">Reportes</div><div class="it">Ajustes</div></div>
+  <div class="main">
+    <div class="hdr">
+      <div><h4>Comparar alarmas</h4><div class="facts"><span>Curvas alineadas en la caída (minuto 0)</span></div></div>
+      <div style="display:flex;gap:6px;align-items:center"><span class="seg"><span>Valores reales</span><span class="on">% de lo habitual</span></span><span class="btn">+ Agregar alarma</span></div>
+    </div>
+    <div class="card" style="margin-top:12px">
+      <div class="leg">
+        <span><i style="background:#2563eb"></i>Batallón 12/11 10:05 · <span class="tag">Sin clasificar</span></span>
+        <span><i style="background:#db2777"></i>Coirón 11/11 13:02 · <span class="tag">Radio / AP</span></span>
+        <span><i style="background:#059669"></i>ELE 11/11 00:54 · <span class="tag">Corte de luz</span></span>
+        <span><i style="background:#d97706"></i>Canales 11/11 11:58 · <span class="tag">Enlace</span></span>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="card"><div class="ct">Clientes <span>% de lo habitual</span></div><svg class="cmp" data-k="cli" width="100%" height="110"></svg></div>
+      <div class="card"><div class="ct">Retransmisión <span>%</span></div><svg class="cmp" data-k="ret" width="100%" height="110"></svg></div>
+      <div class="card"><div class="ct">SNR de los clientes <span>dB</span></div><svg class="cmp" data-k="snr" width="100%" height="110"></svg></div>
+      <div class="card"><div class="ct">Uso del canal <span>%</span></div><svg class="cmp" data-k="util" width="100%" height="110"></svg></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const N = 90, ev = 72; // −6 h … +1,5 h en pasos de 5 min; caída en 72
+  const r = (s) => { const x = Math.sin(s) * 10000; return x - Math.floor(x); };
+  const S = {
+    cli: Array.from({ length: N }, (_, i) => (i < ev ? 5 : 0)),
+    cpu: Array.from({ length: N }, (_, i) => (i < ev ? 18 + r(i) * 8 : 13)),
+    dl: Array.from({ length: N }, (_, i) => (i < ev ? 3 + r(i + 3) * 12 : 0)),
+    util: Array.from({ length: N }, (_, i) => (i < ev ? 5 + r(i + 7) * 15 : 2)),
+    ret: Array.from({ length: N }, (_, i) => (i < ev ? 0.5 + r(i + 11) * 1.2 : 10.2)),
+    snr: Array.from({ length: N }, (_, i) => (i < ev ? 35 + r(i + 2) * 3 : null)),
+  };
+  function dibujar(svg, series, opts = {}) {
+    const w = svg.getBoundingClientRect().width || 400, h = +svg.getAttribute("height");
+    const todos = series.flatMap((s) => s.d).filter((v) => v != null);
+    const max = (opts.max ?? Math.max(...todos)) * 1.12 || 1, min = opts.min ?? 0, pad = 3;
+    const n = series[0].d.length, x = (i) => (i / (n - 1)) * w, y = (v) => h - pad - ((v - min) / (max - min)) * (h - pad * 2);
+    let out = "";
+    if (h > 40) for (let k = 1; k < 4; k++) out += `<line x1="0" x2="${w}" y1="${(h * k) / 4}" y2="${(h * k) / 4}" stroke="#f1f5f9"/>`;
+    const e = opts.ev ?? ev;
+    out += opts.cero ? `<line x1="${x(e)}" x2="${x(e)}" y1="0" y2="${h}" stroke="#0f172a" stroke-dasharray="3 3"/><text x="${x(e) + 4}" y="11" font-size="10" fill="#0f172a">0</text>`
+      : `<rect x="${x(e)}" y="0" width="${w - x(e)}" height="${h}" fill="rgba(220,38,38,.07)"/><line x1="${x(e)}" x2="${x(e)}" y1="0" y2="${h}" stroke="#ef4444" stroke-dasharray="3 2"/>`;
+    for (const s of series) {
+      let p = "", on = false;
+      s.d.forEach((v, i) => { if (v == null) { on = false; return; } p += `${on ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`; on = true; });
+      if (s.area) out += `<path d="${p}L${x(ev - 1)},${h}L0,${h}Z" fill="${s.c}" opacity=".1"/>`;
+      out += `<path d="${p}" fill="none" stroke="${s.c}" stroke-width="${s.w ?? 1.6}"/>`;
+    }
+    svg.innerHTML = out;
+  }
+  document.querySelectorAll("svg.g").forEach((svg) => dibujar(svg, [{ d: S[svg.dataset.s], c: svg.dataset.c, area: true }]));
+  document.querySelectorAll("svg.axis").forEach((svg) => {
+    const w = svg.getBoundingClientRect().width || 300; let h = "";
+    ["−6 h", "−4 h", "−2 h", "caída", "+1 h"].forEach((t, k) => { const xs = [0, 24, 48, 72, 84][k] / 89 * w; h += `<text x="${Math.min(xs, w - 26)}" y="11" font-size="9" fill="${t === "caída" ? "#b91c1c" : "#94a3b8"}">${t}</text>`; });
+    svg.innerHTML = h;
+  });
+  const M = 60, z = 40; // comparativa: −200 min … +100 min, paso 5
+  const C = [
+    { c: "#2563eb", cli: (i) => (i < z ? 100 : 0), ret: (i) => (i < z ? 1 + r(i) * 0.6 : 10), snr: (i) => (i < z ? 36 + r(i) : null), util: (i) => (i < z ? 10 + r(i + 4) * 8 : 2) },
+    { c: "#db2777", cli: (i) => (i < z ? 100 : i < z + 2 ? 0 : 100), ret: (i) => (i < z - 6 ? 2 + r(i + 1) : i < z ? 4 + (i - z + 6) * 1.2 : i < z + 2 ? 9 : 2), snr: (i) => (i < z - 6 ? 31 + r(i + 1) : i < z ? 31 - (i - z + 6) * 1.5 : i < z + 2 ? null : 31), util: (i) => 8 + r(i + 9) * 6 },
+    { c: "#059669", cli: (i) => (i < z ? 100 : i < z + 15 ? 10 : 100), ret: (i) => 1.3 + r(i + 2) * 0.5, snr: (i) => (i < z || i > z + 15 ? 31 + r(i + 3) : 30), util: (i) => (i < z ? 25 + r(i) * 6 : i < z + 15 ? 4 : 25) },
+    { c: "#d97706", cli: (i) => (i === z ? 0 : 100), ret: (i) => 3 + r(i + 5), snr: (i) => (i === z ? null : 41 + r(i + 6)), util: (i) => 15 + r(i + 3) * 10 },
+  ];
+  document.querySelectorAll("svg.cmp").forEach((svg) => {
+    const k = svg.dataset.k;
+    dibujar(svg, C.map((a) => ({ d: Array.from({ length: M }, (_, i) => a[k](i)), c: a.c, w: 1.8 })), { ev: z, cero: true, min: k === "snr" ? 15 : 0 });
+  });
+})();
+</script>

@@ -9,6 +9,7 @@ import { ErrorCnMaestro } from "./clienteCnMaestro.js";
 import { CAMPOS_IDENTIDAD, CAMPOS_RONDA } from "./campos.js";
 import { normalizarIdentidad, normalizarRonda } from "./normalizar.js";
 import { crearAnilloSm } from "./anilloSm.js";
+import { listarRondas } from "./rondas.js";
 import loggerPorDefecto from "../config/logger.js";
 
 const gzip = promisify(zlib.gzip);
@@ -19,10 +20,9 @@ const IDENTIDAD_CADA_MS = 3600000;
 const IDENTIDAD_REINTENTO_MS = 300000;
 const DIA_MS = 86400000;
 
-// GRABAR_RONDAS se apaga solo: lo que llegue primero, 48 h desde la primera ronda grabada o 3 GB en el directorio.
-// Cuenta lo que ya había en el directorio, así un reinicio no lo vuelve a encender. Para grabar de nuevo: vaciarlo.
-export const LIMITES_GRABACION = { ms: 48 * 3600000, bytes: 3 * 1024 ** 3 };
-const ARCHIVO_RONDA = /^ronda-(\d+)\.json\.gz$/;
+// GRABAR_RONDAS graba sin parar y conserva solo las últimas 24 h (retención rodante, una pasada por minuto como mucho).
+export const RETENCION_RONDAS_MS = 24 * 3600000;
+const BARRIDO_CADA_MS = 60000;
 
 const relojReal = { ahora: () => Date.now(), setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (h) => clearTimeout(h) };
 
@@ -30,9 +30,9 @@ const tipoDe = (e) => (e instanceof ErrorCnMaestro || typeof e?.tipo === "string
 const textoDe = (e) => `${tipoDe(e)}: ${e?.message ?? String(e)}`;
 
 export function crearColector({
-  cliente, repos, reloj = relojReal, alRonda, grabarEn, logger = loggerPorDefecto, anillo = crearAnilloSm(10), limitesGrabacion = LIMITES_GRABACION,
+  cliente, repos, reloj = relojReal, alRonda, grabarEn, logger = loggerPorDefecto, anillo = crearAnilloSm(10),
 }) {
-  const grabacion = { leida: false, inicioTs: null, bytes: 0, detenida: false };
+  const grabacion = { creada: false, barridoTs: null };
   const ultimoEnLinea = new Map(); // smMac -> último enLinea no nulo
   const apsPedidos = new Set(); // MACs de AP para las que ya se intentó pedir identidad
 
@@ -105,31 +105,24 @@ export function crearColector({
     return lista;
   }
 
-  async function leerGrabado() {
-    await fs.mkdir(grabarEn, { recursive: true });
-    for (const nombre of await fs.readdir(grabarEn)) {
-      const m = ARCHIVO_RONDA.exec(nombre);
-      if (!m) continue;
-      grabacion.bytes += (await fs.stat(path.join(grabarEn, nombre))).size;
-      grabacion.inicioTs = Math.min(grabacion.inicioTs ?? Infinity, Number(m[1]));
+  async function barrer(ts) {
+    const ahora = reloj.ahora();
+    if (grabacion.barridoTs != null && ahora - grabacion.barridoTs < BARRIDO_CADA_MS) return;
+    grabacion.barridoTs = ahora;
+    try {
+      for (const viejo of await listarRondas(grabarEn, 0, ts - RETENCION_RONDAS_MS - 1)) {
+        await fs.rm(path.join(grabarEn, `ronda-${viejo}.json.gz`), { force: true });
+      }
+    } catch (err) {
+      logger.warn({ err: err?.message ?? String(err), dir: grabarEn }, "Colector: no se pudo limpiar rondas viejas; se sigue grabando");
     }
-    grabacion.leida = true;
   }
 
   async function grabar(ts, equipos) {
-    if (grabacion.detenida) return;
-    if (!grabacion.leida) await leerGrabado();
-    const motivo = grabacion.bytes >= limitesGrabacion.bytes ? "tamaño"
-      : grabacion.inicioTs != null && ts - grabacion.inicioTs >= limitesGrabacion.ms ? "tiempo" : null;
-    if (motivo) {
-      grabacion.detenida = true;
-      logger.warn({ motivo, bytes: grabacion.bytes, desdeTs: grabacion.inicioTs, dir: grabarEn }, "Colector: grabación de rondas detenida por su límite (48 h o 3 GB)");
-      return;
-    }
+    if (!grabacion.creada) { await fs.mkdir(grabarEn, { recursive: true }); grabacion.creada = true; }
     const datos = await gzip(JSON.stringify({ ts, equipos }));
     await fs.writeFile(path.join(grabarEn, `ronda-${ts}.json.gz`), datos);
-    grabacion.bytes += datos.length;
-    grabacion.inicioTs ??= ts;
+    await barrer(ts);
   }
 
   async function pedirIdentidad(aps) {

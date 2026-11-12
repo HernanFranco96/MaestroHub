@@ -13,14 +13,13 @@ function leerOculto(pregunta) {
   return new Promise((resolve, reject) => {
     const { stdin, stdout } = process;
     stdout.write(pregunta);
-    const eco = stdin.isTTY;
-    if (eco) stdin.setRawMode(true);
+    stdin.setRawMode(true); // sin eco; main() ya verificó que stdin es una terminal
     stdin.setEncoding("utf8");
     stdin.resume();
     let buf = "";
     const fin = () => {
       stdin.off("data", alDato);
-      if (eco) stdin.setRawMode(false);
+      stdin.setRawMode(false);
       stdin.pause();
       stdout.write("\n");
     };
@@ -43,12 +42,19 @@ async function main() {
     console.error('Uso: node scripts/crear-usuario.js <usuario> <admin|operador> "<Nombre>"\nEl usuario: 3 a 32 caracteres de a-z, 0-9, punto, guion y guion bajo.');
     process.exit(2);
   }
+  if (!process.stdin.isTTY) {
+    console.error("Este comando necesita una terminal interactiva: usá docker compose exec -it ...");
+    process.exit(1);
+  }
+  const uri = process.env.MONGO_URI;
+  if (!uri) {
+    console.error("La variable de entorno MONGO_URI no está definida.");
+    process.exit(1);
+  }
   const clave = await leerOculto("Contraseña: ");
   if (clave.length < MIN_CLAVE) throw new Error(`La contraseña debe tener al menos ${MIN_CLAVE} caracteres.`);
   if (clave !== (await leerOculto("Repetir contraseña: "))) throw new Error("Las contraseñas no coinciden.");
 
-  const uri = process.env.MONGO_URI;
-  if (!uri) throw new Error("La variable de entorno MONGO_URI no está definida.");
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
   try {
     await asegurarIndicesUsuarios();

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { AlertOctagon, Loader2, Plus, X } from "lucide-react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -7,9 +7,9 @@ import Etiqueta from "../componentes/Etiqueta.jsx";
 import { useMovimientoReducido } from "../hooks/useMovimientoReducido.js";
 import { pedirJson, useApi } from "../hooks/useApi.js";
 import { CAUSAS, etiquetaCausa } from "../utils/alarma.js";
-import { MAX_COMPARAR, queryApi, urlComparar } from "../utils/alarmas.js";
+import { MAX_COMPARAR, POR_PAGINA, queryApi, urlComparar } from "../utils/alarmas.js";
 import {
-  DISCRETOS_COMPARAR, PARAMETROS_COMPARAR, colorAlarma, ejeComparar, idsDeUrl, marcasDiscretas, trazoAlarma, vistaParametro,
+  DISCRETOS_COMPARAR, PARAMETROS_COMPARAR, colorAlarma, ejeComparar, idsDeUrl, idsPorPedir, marcasDiscretas, trazoAlarma, vistaParametro,
 } from "../utils/comparar.js";
 import { fechaLocal } from "../utils/evento.js";
 import { formatoValor } from "../utils/metricas.js";
@@ -18,7 +18,7 @@ const SYNC = "comparar";
 const TEXTO = "var(--color-secundario)";
 const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-fondo sm:min-h-9";
 const CAMPO = "mt-1 block min-h-11 w-full rounded border border-borde bg-fondo px-2 text-sm sm:min-h-9";
-const TEXTO_UNIDAD = { "%": "porcentaje", "Δ pts": "puntos de diferencia", "Δ dB": "dB de diferencia", Δ: "diferencia" };
+const TEXTO_UNIDAD = { "%": "porcentaje", "% de lo habitual": "porcentaje de lo habitual", "Δ pts": "puntos de diferencia", "Δ dB": "dB de diferencia", Δ: "diferencia" };
 
 // Alarmas ya pedidas en esta sesión: una alarma cerrada no cambia, así que no se vuelve a pedir al agregar o quitar otra.
 const CACHE = new Map();
@@ -29,22 +29,29 @@ async function cargar(id) {
   return datos;
 }
 
-// { [id]: { estado: "cargando"|"lista"|"no_encontrada"|"error", datos } }. Pide en paralelo solo las que faltan.
+// { [id]: { estado: "cargando"|"lista"|"no_encontrada"|"error", datos } }. Pide en paralelo solo las que faltan. Un pedido en vuelo
+// termina aunque cambien los ids (su resultado sirve cuando la alarma vuelva a estar elegida); solo se ignora al desmontar.
 function useAlarmas(ids) {
   const [estado, setEstado] = useState({});
   const [intento, setIntento] = useState(0);
+  const enVuelo = useRef(new Set());
+  const montado = useRef(true);
+  useEffect(() => { montado.current = true; return () => { montado.current = false; }; }, []);
   useEffect(() => {
-    let vivo = true;
-    const faltan = ids.filter((id) => estado[id]?.estado !== "lista" && estado[id]?.estado !== "no_encontrada" && estado[id]?.estado !== "cargando");
-    if (!faltan.length) return undefined;
+    const faltan = idsPorPedir(ids, estado, enVuelo.current);
+    if (!faltan.length) return;
+    faltan.forEach((id) => enVuelo.current.add(id));
     setEstado((e) => ({ ...e, ...Object.fromEntries(faltan.map((id) => [id, { estado: "cargando" }])) }));
     faltan.forEach((id) => {
+      const terminar = (nuevo) => {
+        enVuelo.current.delete(id);
+        if (montado.current) setEstado((e) => ({ ...e, [id]: nuevo }));
+      };
       cargar(id).then(
-        (datos) => vivo && setEstado((e) => ({ ...e, [id]: { estado: "lista", datos } })),
-        (err) => vivo && setEstado((e) => ({ ...e, [id]: { estado: err?.tipo === "no_encontrado" ? "no_encontrada" : "error", error: err } })),
+        (datos) => terminar({ estado: "lista", datos }),
+        (err) => terminar({ estado: err?.tipo === "no_encontrado" ? "no_encontrada" : "error", error: err }),
       );
     });
-    return () => { vivo = false; };
     // `estado` se lee solo para saltar lo ya pedido; depender de él relanzaría el efecto en cada respuesta.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ids.join(","), intento]);
@@ -70,7 +77,7 @@ function Buscador({ elegidas, lleno, agregar }) {
   const poner = (k) => (e) => setBorrador((b) => ({ ...b, [k]: e.target.value }));
   return (
     <div className="mt-3 rounded-xl border border-borde bg-tarjeta p-3">
-      <form onSubmit={(e) => { e.preventDefault(); setFiltros({ ...borrador }); }} aria-label="Buscar alarmas" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <form onSubmit={(e) => { e.preventDefault(); setFiltros({ ...borrador, hasta: borrador.desde }); }} aria-label="Buscar alarmas" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div>
           <label htmlFor={`${base}-mac`} className="text-sm text-secundario">AP (MAC)</label>
           <input id={`${base}-mac`} className={CAMPO} value={borrador.mac} onChange={poner("mac")} maxLength={17} placeholder="AA:BB:CC:DD:EE:FF" />
@@ -80,7 +87,7 @@ function Buscador({ elegidas, lleno, agregar }) {
           <input id={`${base}-torre`} className={CAMPO} value={borrador.torre} onChange={poner("torre")} />
         </div>
         <div>
-          <label htmlFor={`${base}-desde`} className="text-sm text-secundario">Desde</label>
+          <label htmlFor={`${base}-desde`} className="text-sm text-secundario">Día</label>
           <input id={`${base}-desde`} type="date" className={CAMPO} value={borrador.desde} onChange={poner("desde")} />
         </div>
         <div>
@@ -101,6 +108,12 @@ function Buscador({ elegidas, lleno, agregar }) {
         </div>
       )}
       {filtros && cargando && <p role="status" className="mt-3 flex items-center gap-2 text-sm text-secundario"><Loader2 aria-hidden="true" size={14} className="animate-spin" />Buscando</p>}
+      {filtros && datos && datos.filas.length > 0 && (
+        <p role="status" className="mt-3 text-sm text-secundario">
+          {Number.isFinite(datos.total) ? `${datos.total} ${datos.total === 1 ? "alarma" : "alarmas"}` : `${datos.filas.length} alarmas`}
+          {(Number.isFinite(datos.total) ? datos.total > datos.filas.length : datos.filas.length >= POR_PAGINA) && `; se muestran las ${datos.filas.length} más recientes. Afina la búsqueda para ver el resto.`}
+        </p>
+      )}
       {filtros && datos && (
         <ul className="mt-3 divide-y divide-borde text-sm" aria-label="Resultados">
           {datos.filas.length === 0 && <li className="py-2 text-secundario">Ninguna alarma coincide.</li>}
@@ -167,12 +180,13 @@ const AYUDA_RELATIVA = "Cada curva se mide contra lo habitual de su propia alarm
 
 function GraficoParametro({ parametro, vista, modo, items, eje, reducido }) {
   const relativo = modo === "relativo";
+  const unidadCorta = vista.unidad === "% de lo habitual" ? "%" : vista.unidad;
   const nombres = items.map(({ a, i }, j) => ({ clave: `s${j}`, nombre: nombreAlarma(a), color: colorAlarma(i), trazo: trazoAlarma(i) }));
   const hayDatos = vista.series.some((s) => s.dibujada) && vista.filas.some((f) => nombres.some((n) => f[n.clave] !== null));
   const escalon = parametro.escalon !== undefined;
   const referencia = relativo ? (parametro.modoRelativo === "porcentaje" ? 100 : 0) : null;
   const formato = (v) => (relativo
-    ? `${parametro.modoRelativo === "porcentaje" ? "" : v > 0 ? "+" : ""}${Number(v.toFixed(1)).toLocaleString("es")} ${vista.unidad}`
+    ? `${parametro.modoRelativo === "porcentaje" ? "" : v > 0 ? "+" : ""}${Number(v.toFixed(1)).toLocaleString("es")} ${unidadCorta}`
     : (parametro.id === "clientes" ? `${v.toLocaleString("es")}` : parametro.id === "snr" || parametro.id === "rssi" ? formatoValor(parametro.campo, v)
       : `${Number(v.toFixed(parametro.decimales)).toLocaleString("es")} ${vista.unidad}`));
   const dominio = relativo || parametro.id === "snr" || parametro.id === "rssi" ? ["auto", "auto"] : [0, "auto"];
@@ -202,7 +216,7 @@ function GraficoParametro({ parametro, vista, modo, items, eje, reducido }) {
                 stroke="var(--color-borde)" tick={{ fill: TEXTO, fontSize: 12 }} />
               <YAxis width={44} axisLine={false} tickLine={false} tick={{ fill: TEXTO, fontSize: 12 }} domain={dominio} allowDecimals={parametro.decimales > 0}
                 tickFormatter={(v) => Number(Number(v).toFixed(1)).toLocaleString("es")}
-                label={{ value: vista.unidad, angle: -90, position: "insideLeft", fill: TEXTO, fontSize: 12 }} />
+                label={{ value: unidadCorta, angle: -90, position: "insideLeft", fill: TEXTO, fontSize: 12 }} />
               <Tooltip cursor={{ stroke: "var(--color-secundario)", strokeDasharray: "3 3" }} isAnimationActive={false}
                 content={<TooltipComparar nombres={nombres.filter((_, j) => vista.series[j].dibujada)} formato={formato} />} />
               <ReferenceLine x={0} stroke="var(--color-texto)" strokeDasharray="4 3" label={{ value: "caída", position: "top", fill: "var(--color-texto)", fontSize: 12 }} />
@@ -284,15 +298,15 @@ export default function Comparar() {
         <h1 className="text-xl font-semibold">Comparar alarmas</h1>
         <div className="flex flex-wrap items-center gap-2">
           <div role="group" aria-label="Modo de los valores" className="inline-flex overflow-hidden rounded border border-borde">
-            {[["real", "Valores reales"], ["relativo", "Comparado con lo habitual"]].map(([v, t]) => {
-              const activo = modoElegido === null ? false : modoElegido === v;
+            {[[null, "Predeterminado"], ["real", "Valores reales"], ["relativo", "Comparado con lo habitual"]].map(([v, t]) => {
+              const activo = modoElegido === v;
               return (
-                <button key={v} type="button" aria-pressed={activo} onClick={() => setModoElegido(v)}
+                <button key={String(v)} type="button" aria-pressed={activo} onClick={() => setModoElegido(v)}
                   className={`min-h-11 px-3 text-sm sm:min-h-9 ${activo ? "bg-texto font-semibold text-fondo" : "bg-tarjeta hover:bg-fondo"}`}>{t}</button>
               );
             })}
           </div>
-          <Ayuda texto="Sin elegir, Clientes se muestra comparado con lo habitual y el resto en valores reales. Al elegir un modo vale para todos los gráficos." />
+          <Ayuda texto="Predeterminado: Clientes comparado con lo habitual (% de lo habitual) y el resto en valores reales. Los otros dos modos valen para todos los gráficos." />
           <button type="button" aria-expanded={buscando} disabled={ids.length >= MAX_COMPARAR} onClick={() => setBuscando((b) => !b)} className={`${BOTON} disabled:opacity-50`}>
             <Plus aria-hidden="true" size={16} />Agregar alarma
           </button>

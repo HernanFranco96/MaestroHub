@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  PARAMETROS_COMPARAR, MAX_PUNTOS, alinear, colorAlarma, ejeComparar, habitual, marcasDiscretas, reducir, relativo, serieComparable, unirParaGrafico, vistaParametro,
+  PARAMETROS_COMPARAR, MAX_PUNTOS, alinear, colorAlarma, ejeComparar, habitual, marcasDiscretas, reducir, relativo, idsPorPedir, serieComparable, unirParaGrafico, vistaParametro,
 } from "./comparar.js";
 
 const T0 = 1_700_000_000_000;
@@ -171,7 +171,40 @@ test("vistaParametro: una alarma sin referencia no se dibuja y no corre las colu
   assert.deepEqual(vista.series, [{ sinReferencia: true, dibujada: false }, { sinReferencia: false, dibujada: true }]);
   assert.ok(vista.filas.length > 0 && vista.filas.every((f) => f.s0 === null));
   assert.ok(vista.filas.some((f) => f.s1 !== null));
-  assert.equal(vista.unidad, "%");
+  assert.equal(vista.unidad, "% de lo habitual");
+  assert.equal(vistaParametro([alarma()], "cpu", "real", { desde: -360, hasta: 90 }).unidad, "%");
+  assert.equal(vistaParametro([alarma()], "cpu", "relativo", { desde: -360, hasta: 90 }).unidad, "% de lo habitual");
   assert.equal(vistaParametro([alarma()], "retransDl", "relativo", { desde: -360, hasta: 90 }).unidad, "Δ pts");
   assert.equal(vistaParametro([alarma()], "dlTPut", "real", { desde: -360, hasta: 90 }).unidad, "Mb/s");
+});
+
+test("reducir: un tramo sin muestras (más de 3 períodos) queda como null, no como línea unida", () => {
+  const r = reducir({ t: [0, 5, 10, 60, 65], v: [1, 1, 1, 2, 2], escalon: 5, periodo: 5 }, { desde: -360, hasta: 90 });
+  const i = r.t.indexOf(15);
+  assert.ok(i >= 0, "falta el null de corte");
+  assert.equal(r.v[i], null);
+  assert.deepEqual(r.t.filter((x) => x > 15 && x < 60), []);
+  // un salto normal (un período) no se corta
+  const ok = reducir({ t: [0, 5, 10], v: [1, 1, 1], escalon: 5, periodo: 5 }, { desde: -360, hasta: 90 });
+  assert.deepEqual(ok.v, [1, 1, 1]);
+});
+
+test("vistaParametro: durante un corte de muestras la curva de una sola alarma queda null (no se mantiene)", () => {
+  const ts = [T0 - 200 * MIN, T0 - 195 * MIN, T0 - 60 * MIN, T0 - 55 * MIN];
+  const a = alarma({ metricas: { ts, cpu: [10, 11, 12, 13] } });
+  const vista = vistaParametro([a], "cpu", "real", { desde: -360, hasta: 90 });
+  const por = Object.fromEntries(vista.filas.map((f) => [f.t, f.s0]));
+  assert.equal(por[-200], 10);
+  assert.equal(por[-195], 11);
+  assert.equal(por[-190], null);
+  assert.ok(vista.filas.filter((f) => f.t > -190 && f.t < -60).every((f) => f.s0 === null));
+  assert.equal(por[-60], 12);
+});
+
+test("idsPorPedir: pide lo que falta, no repite lo que está en vuelo y vuelve a pedir lo que quedó en error", () => {
+  const estado = { a: { estado: "lista" }, b: { estado: "no_encontrada" }, c: { estado: "error" }, d: { estado: "cargando" } };
+  assert.deepEqual(idsPorPedir(["a", "b", "c", "d", "e"], estado, new Set(["d"])), ["c", "e"]);
+  // "cargando" sin pedido en vuelo (se cortó): se vuelve a pedir, no se queda colgado
+  assert.deepEqual(idsPorPedir(["d"], estado, new Set()), ["d"]);
+  assert.deepEqual(idsPorPedir([], {}, new Set()), []);
 });

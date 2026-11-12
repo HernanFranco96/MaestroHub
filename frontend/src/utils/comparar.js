@@ -9,19 +9,21 @@ export const DESPUES_MIN = 60; // y termina 1 h después de la recuperación má
 export const MAX_PUNTOS = 600; // por serie, para dibujar
 export const MAX_ALARMAS = 8;
 const PERIODO_METRICAS_MIN = 5;
+const PERIODO_AP_MIN = 0.5; // el AP se muestrea cada 30 s
+const CORTE_PERIODOS = 3; // más de 3 períodos sin muestras es un corte, igual que puntosSerie en ap.js
 
 const esNum = (v) => typeof v === "number" && Number.isFinite(v);
 
 // modoRelativo: "porcentaje" (valor / habitual × 100, solo con habitual > 0) o "diferencia" (valor − habitual).
 // unidadReal / unidadRelativa: lo que muestra cada gráfico. fuente: de dónde sale la serie en el documento de la alarma.
 export const PARAMETROS_COMPARAR = [
-  { id: "clientes", nombre: "Clientes en línea", fuente: "ap", campo: "clientes", modoRelativo: "porcentaje", unidadReal: "clientes", unidadRelativa: "%", decimales: 0 },
+  { id: "clientes", nombre: "Clientes en línea", fuente: "ap", campo: "clientes", modoRelativo: "porcentaje", unidadReal: "clientes", unidadRelativa: "% de lo habitual", decimales: 0 },
   { id: "retransDl", nombre: "Retransmisión", fuente: "metricas", campo: "retransDl", modoRelativo: "diferencia", unidadReal: "%", unidadRelativa: "Δ pts", decimales: 1, escalon: PERIODO_METRICAS_MIN },
   { id: "snr", nombre: "SNR de los clientes", fuente: "radio", campo: "dlSNR", modoRelativo: "diferencia", unidadReal: "dB", unidadRelativa: "Δ dB", decimales: 0 },
   { id: "rssi", nombre: "RSSI de los clientes", fuente: "radio", campo: "dlRSSI", modoRelativo: "diferencia", unidadReal: "dBm", unidadRelativa: "Δ dB", decimales: 0 },
-  { id: "frameDl", nombre: "Uso del canal", fuente: "metricas", campo: "frameDl", modoRelativo: "porcentaje", unidadReal: "%", unidadRelativa: "%", decimales: 1, escalon: PERIODO_METRICAS_MIN },
-  { id: "dlTPut", nombre: "Tráfico de bajada", fuente: "metricas", campo: "dlTPut", modoRelativo: "porcentaje", unidadReal: "Mb/s", unidadRelativa: "%", decimales: 1, factor: 0.001, escalon: PERIODO_METRICAS_MIN },
-  { id: "cpu", nombre: "CPU", fuente: "metricas", campo: "cpu", modoRelativo: "porcentaje", unidadReal: "%", unidadRelativa: "%", decimales: 0, escalon: PERIODO_METRICAS_MIN },
+  { id: "frameDl", nombre: "Uso del canal", fuente: "metricas", campo: "frameDl", modoRelativo: "porcentaje", unidadReal: "%", unidadRelativa: "% de lo habitual", decimales: 1, escalon: PERIODO_METRICAS_MIN },
+  { id: "dlTPut", nombre: "Tráfico de bajada", fuente: "metricas", campo: "dlTPut", modoRelativo: "porcentaje", unidadReal: "Mb/s", unidadRelativa: "% de lo habitual", decimales: 1, factor: 0.001, escalon: PERIODO_METRICAS_MIN },
+  { id: "cpu", nombre: "CPU", fuente: "metricas", campo: "cpu", modoRelativo: "porcentaje", unidadReal: "%", unidadRelativa: "% de lo habitual", decimales: 0, escalon: PERIODO_METRICAS_MIN },
   { id: "dropCount", nombre: "Paquetes descartados", fuente: "metricas", campo: "dropCount", modoRelativo: "diferencia", unidadReal: "cuenta", unidadRelativa: "Δ", decimales: 0, escalon: PERIODO_METRICAS_MIN },
 ];
 const PARAMETRO = Object.fromEntries(PARAMETROS_COMPARAR.map((p) => [p.id, p]));
@@ -97,7 +99,7 @@ export function serieComparable(alarma, id, modo) {
   const p = PARAMETRO[id];
   const { t, v } = alinear(alarma, id);
   const hayDatos = v.some(esNum);
-  const base = { t, escalon: p?.escalon };
+  const base = { t, escalon: p?.escalon, periodo: p?.escalon ?? PERIODO_AP_MIN };
   if (!p) return { ...base, v: v.map(() => null), sinReferencia: true };
   if (modo !== "relativo") {
     const f = p.factor ?? 1;
@@ -109,7 +111,8 @@ export function serieComparable(alarma, id, modo) {
 }
 
 // Reduce una serie al eje para dibujar: recorta lo que cae fuera y promedia por intervalos de como mucho MAX_PUNTOS por eje.
-// Un intervalo sin ningún valor queda null (el hueco se ve como corte). Conserva `escalon`.
+// Un intervalo sin ningún valor queda null (el hueco se ve como corte). Si la serie trae `periodo` (min), un tramo de más de 3 períodos
+// (o 3 intervalos, el mayor) sin muestras recibe un null de corte: faltan datos, no se unen los extremos. Conserva `escalon`.
 export function reducir(serie, { desde, hasta }) {
   const paso = Math.max(1, Math.ceil((hasta - desde) / MAX_PUNTOS));
   const grupos = new Map();
@@ -122,7 +125,13 @@ export function reducir(serie, { desde, hasta }) {
     grupos.set(clave, g);
   });
   const claves = [...grupos.keys()].sort((a, b) => a - b);
-  const out = { t: claves, v: claves.map((k) => (grupos.get(k).n ? grupos.get(k).suma / grupos.get(k).n : null)) };
+  const out = { t: [], v: [] };
+  const paso1 = Math.max(serie?.periodo ?? 0, paso);
+  claves.forEach((k, i) => {
+    if (serie?.periodo !== undefined && i > 0 && k - claves[i - 1] > CORTE_PERIODOS * paso1) { out.t.push(claves[i - 1] + paso1); out.v.push(null); }
+    out.t.push(k);
+    out.v.push(grupos.get(k).n ? grupos.get(k).suma / grupos.get(k).n : null);
+  });
   if (serie?.escalon !== undefined) out.escalon = serie.escalon;
   return out;
 }
@@ -146,6 +155,12 @@ export function unirParaGrafico(series) {
     });
   });
   return instantes.map((t, i) => ({ t, ...Object.fromEntries(columnas.map((c, j) => [`s${j}`, c[i]])) }));
+}
+
+// Qué ids hay que pedir ahora: los que no están listos ni dados por no encontrados y no tienen un pedido en vuelo. Un id que quedó
+// "cargando" sin pedido en vuelo (se cortó) se vuelve a pedir: nunca se queda colgado. `estado`: { id: { estado } }; `enVuelo`: Set.
+export function idsPorPedir(ids, estado, enVuelo) {
+  return (ids ?? []).filter((id) => !enVuelo.has(id) && estado?.[id]?.estado !== "lista" && estado?.[id]?.estado !== "no_encontrada");
 }
 
 // Todo lo que dibuja un gráfico: { filas, series: [{ sinReferencia, dibujada }], unidad, modoRelativo }. `series[j]` es la alarma j y su

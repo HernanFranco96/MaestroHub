@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   agruparAlarmas, avisoCeguera, estabilizarFilas, gravedadEfectiva, filaVista, filtrarYOrdenar, opcionesFiltro, reconocer,
-  resumenVista, rutaAlarma, rutaReconocer, textoCelda,
+  enlaceAlarma, resumenVista, rutaAlarma, rutaReconocer, textoCelda,
 } from "./ahora.js";
 import { fusionarFoto } from "./fusion.js";
 
@@ -100,6 +100,8 @@ test("rutas: ids codificados, evento o incidente", () => {
   const inc = { id: "torre|T 1|1700", alcance: "torre", eventoIds: [] };
   assert.equal(rutaAlarma(ev), "/eventos/aa%3Abb%7C1700");
   assert.equal(rutaAlarma(inc), "/incidentes/torre%7CT%201%7C1700");
+  assert.equal(enlaceAlarma(ev), "/alarmas/aa%3Abb%7C1700");
+  assert.equal(enlaceAlarma(inc), "/incidentes/torre%7CT%201%7C1700");
   assert.equal(rutaReconocer(ev), "/api/eventos/aa%3Abb%7C1700/reconocer");
   assert.equal(rutaReconocer(inc), "/api/incidentes/torre%7CT%201%7C1700/reconocer");
 });

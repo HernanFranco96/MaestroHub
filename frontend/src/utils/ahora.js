@@ -93,6 +93,8 @@ export function agruparAlarmas(alarmas) {
 }
 
 export const rutaAlarma = (a) => `/${esEvento(a) ? "eventos" : "incidentes"}/${encodeURIComponent(a.id)}`;
+// Dónde se ve la alarma: una alarma guardada tiene el mismo id que su evento; el incidente tiene su propia pantalla.
+export const enlaceAlarma = (a) => (esEvento(a) ? `/alarmas/${encodeURIComponent(a.id)}` : `/incidentes/${encodeURIComponent(a.id)}`);
 export const rutaReconocer = (a) => `/api${rutaAlarma(a)}/reconocer`;
 
 // POST de reconocer. Nunca lanza: devuelve { ok, mensaje } para mostrarlo junto al botón.

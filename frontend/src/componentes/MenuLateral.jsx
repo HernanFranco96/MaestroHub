@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { Activity, Bell, GitCompare, FileText, LogOut, Menu, Radio, Settings, X } from "lucide-react";
+import { Activity, Bell, GitCompare, FileText, KeyRound, LogOut, Menu, Radio, Settings, Users, X } from "lucide-react";
 import { useSesion } from "../hooks/useSesion.js";
 
 const ENLACES = [
@@ -9,7 +9,8 @@ const ENLACES = [
   { a: "/alarmas", texto: "Alarmas", Icono: Bell },
   { a: "/comparar", texto: "Comparar", Icono: GitCompare },
   { a: "/reportes", texto: "Reportes", Icono: FileText },
-  { a: "/ajustes", texto: "Ajustes", Icono: Settings, soloAdmin: true },
+  { a: "/ajustes", texto: "Ajustes", Icono: Settings, soloAdmin: true, fin: true },
+  { a: "/ajustes/usuarios", texto: "Usuarios", Icono: Users, soloAdmin: true, sub: true },
 ];
 
 const claseEnlace = ({ isActive }) =>
@@ -44,8 +45,8 @@ export default function MenuLateral() {
       </div>
       <div id="menu-contenido" className={`${abierto ? "flex" : "hidden"} flex-col px-2 pb-3 md:flex md:flex-1 md:pb-4`}>
         <nav aria-label="Principal" className="flex flex-col gap-1">
-          {enlaces.map(({ a, texto, Icono, fin }) => (
-            <NavLink key={a} to={a} end={fin} className={claseEnlace}>
+          {enlaces.map(({ a, texto, Icono, fin, sub }) => (
+            <NavLink key={a} to={a} end={fin} className={(e) => `${claseEnlace(e)}${sub ? " ml-5" : ""}`}>
               <Icono aria-hidden="true" size={18} />
               {texto}
             </NavLink>
@@ -54,6 +55,10 @@ export default function MenuLateral() {
         <div className="mt-4 border-t border-white/10 px-1 pt-3 md:mt-auto">
           <p className="truncate px-2 text-sm text-white" title={usuario ?? ""}>{nombre ?? usuario}</p>
           <p className="px-2 text-xs capitalize">{rol}</p>
+          <NavLink to="/cuenta" className={claseEnlace}>
+            <KeyRound aria-hidden="true" size={18} />
+            Mi contraseña
+          </NavLink>
           <button
             type="button"
             onClick={salir}

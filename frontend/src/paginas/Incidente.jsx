@@ -1,7 +1,8 @@
 import { Link, useParams } from "react-router-dom";
 import { HelpCircle } from "lucide-react";
 import AccionesEvento from "../componentes/AccionesEvento.jsx";
-import BloqueRepite from "../componentes/BloqueRepite.jsx";
+import Ayuda from "../componentes/Ayuda.jsx";
+import Cifra from "../componentes/Cifra.jsx";
 import CargaApi from "../componentes/CargaApi.jsx";
 import EstadoBadge from "../componentes/EstadoBadge.jsx";
 import LineaTiempo from "../componentes/LineaTiempo.jsx";
@@ -28,39 +29,60 @@ export default function Incidente() {
         {repite && <span>{repite}</span>}
       </p>
       {i.rotulo && (
-        <p className="mt-3 flex items-center gap-2 rounded border border-atencion bg-tarjeta p-3 text-atencion-texto">
+        <p className="mt-3 flex items-center gap-2 rounded-xl border border-atencion bg-tarjeta p-3 text-atencion-texto">
           <HelpCircle aria-hidden="true" size={18} />{i.rotulo}
         </p>
       )}
       <dl className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
-        <div className="rounded border border-borde bg-tarjeta px-3 py-2"><dt className="text-sm text-secundario">Clientes afectados (todos los AP)</dt><dd className="numero">{textoClientesIncidente(i.clientesAfectados)}</dd></div>
-        <div className="rounded border border-borde bg-tarjeta px-3 py-2"><dt className="text-sm text-secundario">AP afectados</dt><dd className="numero">{aps.length}</dd></div>
+        <Cifra titulo="Clientes afectados" ayuda="Suma de los clientes que cayeron en todos los AP del incidente.">{textoClientesIncidente(i.clientesAfectados)}</Cifra>
+        <Cifra titulo="AP afectados">{aps.length}</Cifra>
+        {alcance === "torre" && (
+          <Cifra titulo="Incidentes de la torre en 30 días" ayuda="Incluye este." detalle={<Link to={`/reportes?torre=${encodeURIComponent(i.clave)}`} className="underline underline-offset-2">Ver en Reportes</Link>}>
+            {textoRepeticiones(i.repeticionesPrevias?.torre30d)}
+          </Cifra>
+        )}
       </dl>
       <AccionesEvento base={`/api/incidentes/${encodeURIComponent(i.id)}`} estado={i.estado} puedeCerrar={false} csv={urlCsv({ incidenteId: i.id })} alHecho={api.reintentar} />
-      {alcance === "torre" && (
-        <BloqueRepite filas={[{ etiqueta: `Incidentes de la torre ${i.clave} en 30 días (incluye este)`, valor: textoRepeticiones(i.repeticionesPrevias?.torre30d), enlace: "Ver en Reportes", to: `/reportes?torre=${encodeURIComponent(i.clave)}` }]} />
-      )}
       <section aria-labelledby="titulo-tiempo" className="mt-6">
-        <h2 id="titulo-tiempo" className="mb-2 text-lg font-semibold">Línea de tiempo</h2>
-        <p className="mb-2 text-sm text-secundario">Una fila por tanda de caídas: los AP que empezaron con menos de 60 s de diferencia.</p>
+        <h2 id="titulo-tiempo" className="mb-2 flex items-center gap-1 text-lg font-semibold">
+          Línea de tiempo
+          <Ayuda texto="Una fila por tanda de caídas: los AP que empezaron con menos de 60 s de diferencia." />
+        </h2>
         <LineaTiempo etiqueta="Caídas del incidente en orden de inicio" items={lineaIncidente(i.eventos)} />
       </section>
       <section aria-labelledby="titulo-aps" className="mt-6">
         <h2 id="titulo-aps" className="mb-2 text-lg font-semibold">AP del incidente</h2>
-        <ul className="rounded border border-borde bg-tarjeta">
-          {aps.map((a) => (
-            <li key={a.id} className="border-t border-borde px-3 py-2 first:border-t-0">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <Link to={a.to} className="font-medium underline underline-offset-2">{a.nombre}</Link>
-                <span className="text-sm text-secundario">{a.clase} · {a.veces} · clientes: <span className="numero">{a.clientes}</span></span>
-                <EstadoBadge estado={a.estado} />
-              </div>
-              <ol className="mt-1 text-sm text-secundario">
-                {a.episodios.map((ep) => <li key={ep.clave} className="numero">{ep.inicio} a {ep.fin}</li>)}
-              </ol>
-            </li>
-          ))}
-        </ul>
+        <div className="overflow-x-auto rounded-xl border border-borde bg-tarjeta">
+          <table className="w-full min-w-[40rem] border-collapse text-sm">
+            <caption className="solo-lector">AP del incidente con sus episodios</caption>
+            <thead>
+              <tr className="text-left text-secundario">
+                {["AP", "Clase", "Veces"].map((c) => <th key={c} scope="col" className="px-2 py-1 font-normal">{c}</th>)}
+                <th scope="col" className="px-2 py-1 text-right font-normal">Clientes</th>
+                <th scope="col" className="px-2 py-1 font-normal">Estado</th>
+                <th scope="col" className="px-2 py-1 font-normal">Episodios</th>
+              </tr>
+            </thead>
+            <tbody>
+              {aps.map((a) => (
+                <tr key={a.id} className="border-t border-borde align-top">
+                  <th scope="row" className="px-2 py-1 text-left font-normal">
+                    <Link to={a.to} className="font-medium underline underline-offset-2">{a.nombre}</Link>
+                  </th>
+                  <td className="whitespace-nowrap px-2 py-1">{a.clase}</td>
+                  <td className="whitespace-nowrap px-2 py-1">{a.veces}</td>
+                  <td className="numero px-2 py-1 text-right">{a.clientes}</td>
+                  <td className="px-2 py-1"><EstadoBadge estado={a.estado} /></td>
+                  <td className="px-2 py-1">
+                    <ol className="text-secundario">
+                      {a.episodios.map((ep) => <li key={ep.clave} className="numero whitespace-nowrap">{ep.inicio} a {ep.fin}</li>)}
+                    </ol>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>
   );

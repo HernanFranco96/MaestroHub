@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
+import Ayuda from "./Ayuda.jsx";
 import { estabilizarFilas, filaVista, filtrarYOrdenar, gravedadEfectiva, horaCorta, opcionesFiltro } from "../utils/ahora.js";
 
 const CLASE_CELDA = {
@@ -64,7 +65,7 @@ function GrillaAps({ grilla, vigente }) {
   return (
     <section aria-labelledby="titulo-grilla" className="mt-6">
       <div className="flex flex-wrap items-end gap-3">
-        <h2 id="titulo-grilla" className="mr-auto text-lg font-semibold">AP en la última hora</h2>
+        <h2 id="titulo-grilla" className="mr-auto flex items-center gap-1 text-lg font-semibold">AP en la última hora<Ayuda texto="Cada celda es un tramo de 5 min (mínimo de clientes). S/C: sin contacto. —: sin datos. !: con evento." /></h2>
         <label className="flex flex-col gap-1 text-sm text-secundario">
           Torre
           <select value={torre} onChange={(e) => setTorre(e.target.value)} className={claseCampo}>
@@ -85,17 +86,14 @@ function GrillaAps({ grilla, vigente }) {
           {verTodos ? "Solo con alarma" : `Ver todos (${total})`}
         </button>
       </div>
-      <p className="mt-2 text-sm text-secundario">
-        Cada celda es un tramo de 5 min (mínimo de clientes). Símbolos: <b>S/C</b> sin contacto, <b>—</b> sin datos,
-        <b> !</b> con evento.{ocultas > 0 ? ` ${ocultas} AP sin eventos ocultas.` : ""}
-      </p>
+      {ocultas > 0 && <p className="mt-2 text-sm text-secundario">{ocultas} AP sin eventos ocultas.</p>}
 
       {visibles.length === 0 ? (
-        <p className="mt-3 rounded border border-borde bg-tarjeta p-3 text-sm">
+        <p className="mt-3 rounded-xl border border-borde bg-tarjeta p-3 text-sm">
           {vigente ? "Ninguna AP con eventos en la última hora para este filtro." : "Sin datos vigentes."}
         </p>
       ) : (
-        <div className="mt-3 overflow-x-auto rounded border border-borde bg-tarjeta">
+        <div className="mt-3 overflow-x-auto rounded-xl border border-borde bg-tarjeta">
           <table className="w-full border-collapse">
             <caption className="solo-lector">Clientes por AP en la última hora, tramos de 5 minutos</caption>
             <thead>

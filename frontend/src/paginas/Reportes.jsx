@@ -2,19 +2,19 @@ import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Download } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import Ayuda from "../componentes/Ayuda.jsx";
 import CargaApi from "../componentes/CargaApi.jsx";
+import Cifra from "../componentes/Cifra.jsx";
 import { useApi } from "../hooks/useApi.js";
 import { fechasARango, filasGrafico, filasHora, fraseCondicion, lecturaCondicion, nombreCondicion, pctTexto, rangoPorDefecto, urlReporte } from "../utils/reportes.js";
 
 const TEXTO = "var(--color-secundario)";
-const CAJA = "rounded border border-borde bg-tarjeta px-3 py-2";
 
 function Tabla({ titulo, columnas, filas, nota }) {
   return (
     <section className="mt-6" aria-label={titulo}>
-      <h2 className="text-lg font-semibold">{titulo}</h2>
-      {nota && <p className="text-sm text-secundario">{nota}</p>}
-      <div className="mt-2 max-h-80 overflow-auto rounded border border-borde bg-tarjeta">
+      <h2 className="flex items-center gap-1 text-lg font-semibold">{titulo}{nota && <Ayuda texto={nota} />}</h2>
+      <div className="mt-2 max-h-80 overflow-auto rounded-xl border border-borde bg-tarjeta">
         <table className="w-full border-collapse text-sm">
           <caption className="solo-lector">{titulo}</caption>
           <thead>
@@ -55,7 +55,7 @@ function Grafico({ datos, vista, setVista }) {
         </div>
       </div>
       {filas.length === 0 ? <p className="mt-2 text-sm text-secundario">Sin eventos para graficar.</p> : (
-        <div role="img" aria-label={`${titulo}. Los mismos números están en las tablas.`} className="mt-2 rounded border border-borde bg-tarjeta p-2" style={{ height: alto }}>
+        <div role="img" aria-label={`${titulo}. Los mismos números están en las tablas.`} className="mt-2 rounded-xl border border-borde bg-tarjeta p-2" style={{ height: alto }}>
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={filas} layout="vertical" margin={{ top: 4, right: 40, bottom: 4, left: 8 }}>
               <CartesianGrid stroke="var(--color-borde)" strokeOpacity={0.4} horizontal={false} />
@@ -76,7 +76,7 @@ function Grafico({ datos, vista, setVista }) {
 function Informe({ d, vista, setVista }) {
   if (d.casos === 0) {
     return (
-      <p className="mt-6 rounded border border-borde bg-tarjeta p-3">
+      <p className="mt-6 rounded-xl border border-borde bg-tarjeta p-3">
         No hay datos de eventos en este rango{d.torre ? ` para la torre ${d.torre}` : ""}, así que no hay nada que comparar.
         Esto no quiere decir que todo haya estado bien: puede que la herramienta todavía no tenga datos de esos días.
       </p>
@@ -85,12 +85,11 @@ function Informe({ d, vista, setVista }) {
   return (
     <>
       <dl className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-4">
-        <div className={CAJA}><dt className="text-sm text-secundario">Casos (un incidente cuenta una vez)</dt><dd className="numero">{d.casos}</dd></div>
-        <div className={CAJA}><dt className="text-sm text-secundario">Eventos</dt><dd className="numero">{d.eventos}</dd></div>
-        <div className={CAJA}><dt className="text-sm text-secundario">Episodios</dt><dd className="numero">{d.episodios}</dd></div>
-        <div className={CAJA}><dt className="text-sm text-secundario">Períodos normales usados</dt><dd className="numero">{d.control.n} de {d.control.pedidos}</dd></div>
+        <Cifra titulo="Casos" ayuda="Un incidente cuenta una vez.">{d.casos}</Cifra>
+        <Cifra titulo="Eventos">{d.eventos}</Cifra>
+        <Cifra titulo="Episodios">{d.episodios}</Cifra>
+        <Cifra titulo="Períodos normales usados" ayuda={d.notas.normales}>{d.control.n} de {d.control.pedidos}</Cifra>
       </dl>
-      <p className="mt-3 text-sm text-secundario">{d.notas.normales}</p>
       {(d.control.fallidos > 0 || d.control.descartados > 0) && (
         <p className="mt-1 text-sm text-secundario">De los {d.control.consultados} períodos consultados, {d.control.descartados} se descartaron (sin datos recientes del AP o sin nada para evaluar) y {d.control.fallidos} fallaron.</p>
       )}
@@ -102,11 +101,13 @@ function Informe({ d, vista, setVista }) {
       )}
 
       <section aria-labelledby="titulo-coinc" className="mt-6">
-        <h2 id="titulo-coinc" className="text-lg font-semibold">Coincidencias frente a períodos normales</h2>
-        <p className="text-sm text-secundario">Cada condición se cuenta solo donde se pudo evaluar. Las cantidades van siempre con el total. {d.notas.circulares}</p>
+        <h2 id="titulo-coinc" className="flex items-center gap-1 text-lg font-semibold">
+          Coincidencias frente a períodos normales
+          <Ayuda texto={`Cada condición se cuenta solo donde se pudo evaluar. Las cantidades van siempre con el total. ${d.notas.circulares}`} />
+        </h2>
         {d.condiciones.length === 0 ? <p className="mt-2 text-sm">Ningún evento de este rango guardó evidencia para comparar.</p> : (
           <>
-            <div className="mt-2 overflow-auto rounded border border-borde bg-tarjeta">
+            <div className="mt-2 overflow-auto rounded-xl border border-borde bg-tarjeta">
               <table className="w-full border-collapse text-sm">
                 <caption className="solo-lector">Condiciones en eventos y en períodos normales</caption>
                 <thead>
@@ -148,7 +149,7 @@ function Informe({ d, vista, setVista }) {
       <Tabla titulo="Eventos por hora del día (hora de Buenos Aires)" columnas={["Hora", "Eventos"]} filas={d.porHora.map((h) => [`${String(h.hora).padStart(2, "0")} h`, h.eventos])} nota="No cuenta los eventos con inicio incierto: AP que ya estaban caídos al primer contacto o tras un hueco largo." />
       <section className="mt-6" aria-labelledby="titulo-aps">
         <h2 id="titulo-aps" className="text-lg font-semibold">AP más afectados</h2>
-        <ol className="mt-2 divide-y divide-borde rounded border border-borde bg-tarjeta text-sm">
+        <ol className="mt-2 divide-y divide-borde rounded-xl border border-borde bg-tarjeta text-sm">
           {d.apsMasAfectados.map((a) => (
             <li key={a.mac} className="flex items-center justify-between gap-3 px-3 py-2">
               <Link to={`/ap/${encodeURIComponent(a.mac)}`} className="min-h-11 py-2 underline underline-offset-2 sm:min-h-9">{a.nombre}</Link>
@@ -181,8 +182,9 @@ export default function Reportes() {
   return (
     <div aria-busy={api.cargando}>
       <h1 className="text-xl font-semibold">Reportes</h1>
-      <p className="mt-2 rounded border border-borde bg-tarjeta p-3 text-sm">
-        <b>Coincidencia no significa causa.</b> Este reporte responde si un patrón se repite: compara lo que había en los AP antes de los eventos con lo que había en momentos normales.
+      <p className="mt-2 flex items-center gap-1 text-sm">
+        <b>Coincidencia no significa causa.</b>
+        <Ayuda texto="Este reporte responde si un patrón se repite: compara lo que había en los AP antes de los eventos con lo que había en momentos normales." />
       </p>
       <form onSubmit={enviar} className="mt-4 flex flex-wrap items-end gap-3">
         <div className="flex flex-col gap-1">

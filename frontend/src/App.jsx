@@ -6,16 +6,20 @@ import { SesionProvider, useSesion } from "./hooks/useSesion.js";
 import { urlEntrar } from "./utils/sesion.js";
 import Ahora from "./paginas/Ahora.jsx";
 import Ajustes from "./paginas/Ajustes.jsx";
+import APs from "./paginas/APs.jsx";
+import Cuenta from "./paginas/Cuenta.jsx";
 import Alarmas from "./paginas/Alarmas.jsx";
 import Entrar from "./paginas/Entrar.jsx";
 import Incidente from "./paginas/Incidente.jsx";
 import NoEncontrada from "./paginas/NoEncontrada.jsx";
+import SoloAdministradores from "./paginas/SoloAdministradores.jsx";
 
 // Las pantallas con gráficos traen recharts: se cargan solo al abrirlas.
 const Alarma = lazy(() => import("./paginas/Alarma.jsx"));
 const Comparar = lazy(() => import("./paginas/Comparar.jsx"));
 const Ap = lazy(() => import("./paginas/Ap.jsx"));
 const Reportes = lazy(() => import("./paginas/Reportes.jsx"));
+const Usuarios = lazy(() => import("./paginas/Usuarios.jsx"));
 
 // Sin sesión nadie ve nada: lleva a /entrar?volver=<ruta actual>. También cubre la sesión que vence con la pantalla
 // abierta (SesionProvider borra el usuario al recibir un 401 o el corte del socket).
@@ -34,10 +38,10 @@ function RedirigirEvento() {
   return <Navigate to={`/alarmas/${encodeURIComponent(id)}${search}${hash}`} replace />;
 }
 
-// Pantallas solo de administrador: el operador ve "no encontrada" (el backend igual responde 403).
+// Pantallas solo de administrador: el operador ve "Solo administradores" (el backend igual responde 403).
 function SoloAdmin({ children }) {
   const { rol } = useSesion();
-  return rol === "admin" ? children : <NoEncontrada />;
+  return rol === "admin" ? children : <SoloAdministradores />;
 }
 
 export default function App() {
@@ -55,9 +59,11 @@ export default function App() {
               <Route path="/incidentes/:id" element={<Incidente />} />
               <Route path="/ap/:mac" element={<Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Ap /></Suspense>} />
               <Route path="/reportes" element={<Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Reportes /></Suspense>} />
+              <Route path="/aps" element={<APs />} />
               <Route path="/ajustes" element={<SoloAdmin><Ajustes /></SoloAdmin>} />
+              <Route path="/ajustes/usuarios" element={<SoloAdmin><Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Usuarios /></Suspense></SoloAdmin>} />
+              <Route path="/cuenta" element={<Cuenta />} />
               <Route path="/comparar" element={<Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Comparar /></Suspense>} />
-              {/* /aps lo crea una tarea posterior; hasta entonces cae en NoEncontrada. */}
               <Route path="*" element={<NoEncontrada />} />
             </Route>
           </Routes>

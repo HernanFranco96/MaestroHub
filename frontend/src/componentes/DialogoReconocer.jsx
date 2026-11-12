@@ -10,11 +10,14 @@ const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-b
 // ({ causa, nota } vigentes), historial, alCerrar, alHecho.
 export default function DialogoReconocer({ base, alarmaId = null, reconocida = false, actual = null, historial = [], alCerrar, alHecho }) {
   const ref = useRef(null);
+  // El modo se fija al abrir: Guardar causa solo existe con una alarma guardada (alarmaId). Un incidente no tiene
+  // clasificación propia: aunque pase a reconocido tras un 409, el diálogo sigue en Reconocer y nunca hace PUT sin id.
+  const [guardar] = useState(reconocida && alarmaId != null);
   const idNota = useId();
   const idContador = useId();
   const idError = useId();
-  const [causa, setCausa] = useState(reconocida ? actual?.causa ?? "" : "");
-  const [nota, setNota] = useState(reconocida ? actual?.nota ?? "" : "");
+  const [causa, setCausa] = useState(guardar ? actual?.causa ?? "" : "");
+  const [nota, setNota] = useState(guardar ? actual?.nota ?? "" : "");
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState(null);
   const vivo = useRef(true);
@@ -35,7 +38,7 @@ export default function DialogoReconocer({ base, alarmaId = null, reconocida = f
     ev.preventDefault();
     setEnviando(true);
     setError(null);
-    const r = reconocida
+    const r = guardar
       ? await guardarClasificacion(alarmaId, { causa, nota })
       : await reconocerConClasificacion(`${base}/reconocer`, { causa, nota });
     if (!vivo.current) return;
@@ -47,7 +50,7 @@ export default function DialogoReconocer({ base, alarmaId = null, reconocida = f
   }
 
   const filas = historialVista(historial);
-  const sinElegir = reconocida ? "Quitar la causa" : "Sin elegir";
+  const sinElegir = guardar ? "Quitar la causa" : "Sin elegir";
   return (
     <dialog
       ref={ref}
@@ -57,7 +60,7 @@ export default function DialogoReconocer({ base, alarmaId = null, reconocida = f
       className="m-auto max-h-[90vh] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-borde bg-tarjeta p-4 text-texto backdrop:bg-black/40"
     >
       <form onSubmit={enviar}>
-        <h2 id={`${idNota}-t`} className="text-lg font-semibold">{reconocida ? "Causa de la alarma" : "Reconocer"}</h2>
+        <h2 id={`${idNota}-t`} className="text-lg font-semibold">{guardar ? "Causa de la alarma" : "Reconocer"}</h2>
         <fieldset disabled={enviando} className="mt-3 min-w-0">
           <legend className="text-sm font-medium">Causa (opcional)</legend>
           <div className="mt-1 grid gap-x-4 sm:grid-cols-2">
@@ -83,7 +86,7 @@ export default function DialogoReconocer({ base, alarmaId = null, reconocida = f
           <button type="button" className={BOTON} disabled={enviando} onClick={alCerrar}>Cancelar</button>
           <button type="submit" className={`${BOTON} bg-acento text-white hover:bg-acento/90`} disabled={enviando}>
             {enviando && <Loader2 aria-hidden="true" size={16} className="animate-spin" />}
-            {reconocida ? "Guardar causa" : "Reconocer"}
+            {guardar ? "Guardar causa" : "Reconocer"}
           </button>
         </div>
         {filas.length > 0 && (

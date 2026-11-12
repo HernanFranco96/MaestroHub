@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { CheckCircle2, Loader2 } from "lucide-react";
+import Ayuda from "../componentes/Ayuda.jsx";
 import CargaApi from "../componentes/CargaApi.jsx";
 import CampoAjuste, { MensajeError } from "../componentes/CampoAjuste.jsx";
 import HistorialAjustes from "../componentes/HistorialAjustes.jsx";
@@ -59,7 +61,7 @@ function Formulario({ config, alGuardar }) {
       {GRUPOS.map((g) => (
         <fieldset key={g.titulo} className="mt-6">
           <legend className="text-lg font-semibold">{g.titulo}</legend>
-          <div className="divide-y divide-borde rounded border border-borde bg-tarjeta px-3">
+          <div className="divide-y divide-borde rounded-xl border border-borde bg-tarjeta px-3">
             {g.campos.map((c) => (
               <CampoAjuste key={c.clave} campo={c} valor={form.campos[c.clave]} error={errores[`umbrales.${c.clave}`]} onCambio={cambiarCampo} />
             ))}
@@ -95,11 +97,11 @@ export default function Ajustes() {
 
   return (
     <div>
-      <h1 className="text-xl font-semibold">Ajustes</h1>
-      <p className="mt-2 rounded border border-borde bg-tarjeta p-3 text-sm">
-        Estos valores deciden cuándo se avisa. Los cambios se aplican en la ronda siguiente, sin reiniciar, y quedan registrados con quién los hizo.
-        Para guardar hace falta un usuario autorizado.
-      </p>
+      <h1 className="flex items-center gap-1 text-xl font-semibold">
+        Ajustes
+        <Ayuda texto="Estos valores deciden cuándo se avisa. Los cambios se aplican en la ronda siguiente, sin reiniciar, y quedan registrados con quién los hizo." />
+      </h1>
+      <p className="mt-1 text-sm"><Link to="/ajustes/usuarios" className="underline underline-offset-2">Usuarios</Link></p>
       {config ? (
         <>
           <Formulario config={config} alGuardar={setGuardada} />

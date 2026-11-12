@@ -1,4 +1,5 @@
 import { Plus, Trash2 } from "lucide-react";
+import Ayuda from "./Ayuda.jsx";
 import { MensajeError } from "./CampoAjuste.jsx";
 import { borde, CLASE_CAMPO, MAX_EXCLUIDOS } from "../utils/ajustes.js";
 
@@ -24,13 +25,12 @@ export function TablaModelos({ modelos, errores, onCambio }) {
   };
   return (
     <section aria-labelledby="titulo-modelos" className="mt-8">
-      <h2 id="titulo-modelos" className="text-lg font-semibold">Umbrales por modelo</h2>
-      <p className="text-sm text-secundario">
-        Para los AP de un modelo que necesite otra sensibilidad. El nombre debe ser igual al que informa el equipo.
-        Lo que se deje vacío usa el valor general de arriba.
-      </p>
+      <h2 id="titulo-modelos" className="flex items-center gap-1 text-lg font-semibold">
+        Umbrales por modelo
+        <Ayuda texto="Para los AP de un modelo que necesite otra sensibilidad. El nombre debe ser igual al que informa el equipo. Lo que se deje vacío usa el valor general." />
+      </h2>
       <MensajeError id="error-modelos" texto={errores.modelos} />
-      <div className="mt-2 overflow-auto rounded border border-borde bg-tarjeta">
+      <div className="mt-2 overflow-x-auto rounded-xl border border-borde bg-tarjeta">
         <table className="w-full border-collapse text-sm">
           <caption className="solo-lector">Umbrales por modelo</caption>
           <thead>
@@ -71,11 +71,11 @@ export function TablaModelos({ modelos, errores, onCambio }) {
 export function CajaExcluidos({ texto, error, onCambio }) {
   return (
     <section aria-labelledby="titulo-excluidos" className="mt-8">
-      <h2 id="titulo-excluidos" className="text-lg font-semibold">Equipos excluidos</h2>
-      <p className="text-sm text-secundario">
-        Un equipo por línea (o separados por comas), con su MAC en formato AA:BB:CC:DD:EE:FF. Estos AP no generan eventos ni alarmas
-        y los eventos que tengan abiertos se cierran como excluidos. Sus datos se siguen guardando y se ven marcados como excluidos. Hasta {MAX_EXCLUIDOS}.
-      </p>
+      <h2 id="titulo-excluidos" className="flex items-center gap-1 text-lg font-semibold">
+        Equipos excluidos
+        <Ayuda texto={`Estos AP no generan eventos ni alarmas y los eventos que tengan abiertos se cierran como excluidos. Sus datos se siguen guardando y se ven marcados. Hasta ${MAX_EXCLUIDOS}.`} />
+      </h2>
+      <p className="text-sm text-secundario">Un equipo por línea o separados por comas, con su MAC (AA:BB:CC:DD:EE:FF).</p>
       <label htmlFor="ajuste-excluidos" className="mt-2 block text-sm font-medium">MAC de los equipos excluidos</label>
       <textarea
         id="ajuste-excluidos" rows={5} value={texto} spellCheck={false} autoComplete="off"

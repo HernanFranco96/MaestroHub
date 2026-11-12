@@ -156,7 +156,7 @@ export const eventosPorInicio = (eventos) => [...(eventos ?? [])].sort((a, b) =>
 export function itemsIncidente(eventos) {
   return eventosPorInicio(eventos).map((e) => ({
     clave: e.id, inicioTs: e.inicioTs, finTs: e.finTs ?? null,
-    titulo: `${e.nombreAp ?? e.mac} · ${CLASES[e.clase] ?? "Evento"}`, to: `/eventos/${encodeURIComponent(e.id)}`, nota: null,
+    titulo: `${e.nombreAp ?? e.mac} · ${CLASES[e.clase] ?? "Evento"}`, to: `/alarmas/${encodeURIComponent(e.id)}`, nota: null,
   }));
 }
 
@@ -196,7 +196,7 @@ const veces = (n) => (n === 1 ? "1 vez" : `${n} veces`);
 // Una fila por AP del incidente, en orden de inicio: nombre, clase, repeticiones, clientes y sus episodios.
 export function filasApsIncidente(eventos) {
   return eventosPorInicio(eventos).map((e) => ({
-    id: e.id, mac: e.mac, nombre: e.nombreAp ?? e.mac, to: `/eventos/${encodeURIComponent(e.id)}`,
+    id: e.id, mac: e.mac, nombre: e.nombreAp ?? e.mac, to: `/alarmas/${encodeURIComponent(e.id)}`,
     clase: CLASES[e.clase] ?? "Evento", veces: veces(e.repeticiones ?? 1), estado: e.estado,
     clientes: esNum(e.clientesAfectados) ? textoClientesIncidente({ total: e.clientesAfectados, parcial: e.clientesParcial === true }) : "sin dato",
     episodios: (e.episodios ?? []).map((ep, i) => ({

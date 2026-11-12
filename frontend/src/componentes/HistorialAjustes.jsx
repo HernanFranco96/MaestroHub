@@ -8,7 +8,7 @@ export default function HistorialAjustes({ historial }) {
       {historial.length === 0 ? (
         <p className="mt-2 text-sm text-secundario">Todavía no se cambió nada: se usan los valores iniciales.</p>
       ) : (
-        <ol className="mt-2 divide-y divide-borde rounded border border-borde bg-tarjeta text-sm">
+        <ol className="mt-2 divide-y divide-borde rounded-xl border border-borde bg-tarjeta text-sm">
           {historial.map((h) => (
             <li key={h._id ?? `${h.ts}-${h.usuario}`} className="px-3 py-2">
               <p><b>{h.usuario}</b> <span className="text-secundario">· {fechaHora(h.ts)}</span></p>

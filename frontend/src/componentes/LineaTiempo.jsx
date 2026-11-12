@@ -6,7 +6,7 @@ import { duracion, fechaLocal, textoInicio } from "../utils/evento.js";
 export default function LineaTiempo({ items, etiqueta }) {
   if (!items?.length) return <p className="text-sm text-secundario">Sin episodios registrados.</p>;
   return (
-    <ol aria-label={etiqueta} className="rounded border border-borde bg-tarjeta">
+    <ol aria-label={etiqueta} className="rounded-xl border border-borde bg-tarjeta">
       {items.map((it) => (
         <li key={it.clave} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border-t border-borde px-3 py-2 first:border-t-0">
           <span className="numero text-sm">

@@ -15,7 +15,7 @@ export default function CargaApi({ datos, error, cargando, reintentar, queEs }) 
   }
   if (error) {
     return (
-      <div role="alert" className="rounded border border-critico bg-tarjeta p-4">
+      <div role="alert" className="rounded-xl border border-critico bg-tarjeta p-4">
         <p className="flex items-center gap-2 font-medium text-critico-texto"><AlertOctagon aria-hidden="true" size={18} />No se pudo cargar: {error.message}</p>
         <button type="button" onClick={reintentar} className="mt-3 min-h-11 rounded border border-borde px-3 text-sm sm:min-h-9">Reintentar</button>
       </div>

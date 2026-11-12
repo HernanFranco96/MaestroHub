@@ -7,7 +7,7 @@ const MIN = 60000;
 const HORA = 60 * MIN;
 const DIA = 24 * HORA;
 
-export const RANGOS = { "1h": HORA, "24h": DIA, "7d": 7 * DIA, "30d": 30 * DIA };
+export const RANGOS = { "6h": 6 * HORA, "24h": DIA, "7d": 7 * DIA, "10d": 10 * DIA };
 export const RANGO_DEFECTO = "24h";
 export const PERIODO_CLIENTES_MS = 30000;
 export const PERIODO_METRICAS_MS = 5 * MIN;

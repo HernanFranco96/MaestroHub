@@ -15,7 +15,7 @@ import {
   puntosSerie, queryRango, textoPeriodo,
 } from "../utils/ap.js";
 import { formatearAntiguedad } from "../utils/formato.js";
-import { METRICAS_AP, bandaDe, fueraDeLoNormal, formatoValor, valorActual } from "../utils/metricas.js";
+import { METRICAS_AP, formatoValor, resumenMetrica, valorActual } from "../utils/metricas.js";
 
 const SYNC = "ap";
 const SERIES_CLIENTES = [
@@ -88,8 +88,8 @@ export default function Ap() {
     return {
       clientes: puntosSerie(d.clientes.ts, { valores: d.clientes.valores, offline: d.clientes.offline }, pc),
       metricas: METRICAS_AP.map((m) => {
-        const actual = valorActual(series[m.series[0]]);
-        return { metrica: m, filas: filasMetrica(m), actual, fuera: fueraDeLoNormal(actual, bandaDe(series[m.series[0]])) };
+        const { texto, fuera } = resumenMetrica(m, series);
+        return { metrica: m, filas: filasMetrica(m), actual: texto, fuera };
       }),
       frecuencia: valorActual(series.rfFreq),
       marcas: eventosAMarcas(d.eventos, d.rango),

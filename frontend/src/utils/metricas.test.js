@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { METRICAS_AP, bandaDe, fueraDeLoNormal, formatoValor, valorActual } from "./metricas.js";
+import { METRICAS_AP, bandaDe, fueraDeLoNormal, formatoValor, valorActual, resumenMetrica } from "./metricas.js";
 
 test("formatoValor: tráfico en Mb/s desde kbps, con coma decimal", () => {
   assert.equal(formatoValor("dlTPut", 6111), "6,1 Mb/s");
@@ -39,4 +39,17 @@ test("METRICAS_AP: ids, colores de token y series", () => {
   assert.deepEqual(METRICAS_AP.map((m) => m.id), ["cpu", "trafico", "canal", "retrans", "gps"]);
   assert.ok(METRICAS_AP.every((m) => m.color.startsWith("var(--color-m-") && m.series.length >= 1));
   assert.deepEqual(METRICAS_AP.find((m) => m.id === "trafico").series, ["dlTPut", "ulTPut"]);
+});
+
+test("resumenMetrica: una o varias series; fuera si alguna lo está", () => {
+  const normal = Array.from({ length: 30 }, () => 100);
+  const tr = METRICAS_AP.find((m) => m.id === "trafico");
+  const cpu = METRICAS_AP.find((m) => m.id === "cpu");
+  const r = resumenMetrica(tr, { dlTPut: normal, ulTPut: normal });
+  assert.deepEqual(r, { texto: "↓ 0,1 Mb/s · ↑ 0,1 Mb/s", fuera: false });
+  const r2 = resumenMetrica(tr, { dlTPut: normal, ulTPut: [...normal, 9000] });
+  assert.equal(r2.fuera, true);
+  assert.equal(r2.texto, "↓ 0,1 Mb/s · ↑ 9 Mb/s");
+  assert.deepEqual(resumenMetrica(cpu, { cpu: [...normal, 13.2] }), { texto: "13 %", fuera: true });
+  assert.deepEqual(resumenMetrica(cpu, {}), { texto: "sin dato", fuera: false });
 });

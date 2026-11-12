@@ -9,14 +9,17 @@ import { reducirSeries } from "../../../backend/src/rutas/comun.js";
 const T0 = 1_700_000_000_000;
 const HORA = 3600000;
 
-test("rango: valor malo vuelve a 24 h, 30 d es el máximo", () => {
+test("rango: valor malo vuelve a 24 h, 10 d es el máximo", () => {
   assert.equal(normalizarRango("7d"), "7d");
   assert.equal(normalizarRango("90d"), "24h");
   assert.equal(normalizarRango(null), "24h");
   assert.equal(normalizarRango("constructor"), "24h");
-  assert.deepEqual(Object.keys(RANGOS), ["1h", "24h", "7d", "30d"]);
-  assert.equal(queryRango("30d", T0), `?desde=${T0 - 30 * 86400000}&hasta=${T0}`);
-  assert.equal(queryRango("1h", T0), `?desde=${T0 - HORA}&hasta=${T0}`);
+  assert.deepEqual(Object.keys(RANGOS), ["6h", "24h", "7d", "10d"]);
+  assert.equal(queryRango("10d", T0), `?desde=${T0 - 10 * 86400000}&hasta=${T0}`);
+  assert.equal(queryRango("6h", T0), `?desde=${T0 - 6 * HORA}&hasta=${T0}`);
+  // Enlaces viejos con 1h o 30d caen en 24 h.
+  assert.equal(normalizarRango("1h"), "24h");
+  assert.equal(normalizarRango("30d"), "24h");
 });
 
 test("puntos: un null o un salto de más de 3 períodos corta la línea", () => {

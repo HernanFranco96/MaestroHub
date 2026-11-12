@@ -53,3 +53,16 @@ export function fueraDeLoNormal(valor, banda) {
   const margen = Math.max(1.5 * (banda.q3 - banda.q1), 0.1 * Math.abs(banda.mediana));
   return valor > banda.q3 + margen || valor < banda.q1 - margen;
 }
+
+// Texto del valor actual y si está fuera de lo normal, para una métrica de 1..n series (`porClave`: clave -> serie).
+// Con varias series: "↓ x · ↑ y" (bajada, subida); fuera si alguna lo está.
+export function resumenMetrica(metrica, porClave) {
+  const partes = metrica.series.map((clave) => {
+    const serie = porClave?.[clave];
+    const actual = valorActual(serie);
+    return { texto: formatoValor(clave, actual), fuera: fueraDeLoNormal(actual, bandaDe(serie)) };
+  });
+  const flechas = ["↓ ", "↑ "];
+  const texto = partes.length === 1 ? partes[0].texto : partes.map((p, i) => `${flechas[i] ?? ""}${p.texto}`).join(" · ");
+  return { texto, fuera: partes.some((p) => p.fuera) };
+}

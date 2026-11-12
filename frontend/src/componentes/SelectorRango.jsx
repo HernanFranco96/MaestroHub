@@ -1,6 +1,6 @@
 import { RANGOS } from "../utils/ap.js";
 
-const NOMBRES = { "1h": "1 h", "24h": "24 h", "7d": "7 d", "30d": "30 d" };
+const NOMBRES = { "6h": "6 h", "24h": "24 h", "7d": "7 d", "10d": "10 d" };
 
 // Grupo de botones con aria-pressed. El rango vive en la URL (?rango=24h), lo guarda quien lo usa.
 export default function SelectorRango({ valor, alCambiar }) {

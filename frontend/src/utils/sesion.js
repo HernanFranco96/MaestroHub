@@ -7,7 +7,7 @@ const ESPERA_MAXIMA_S = 900; // el backend espera 15 min como máximo
 // (volver ahí sería un ciclo). Todo lo demás vuelve a "/".
 export function volverSeguro(param) {
   if (typeof param !== "string" || !param.startsWith("/")) return "/";
-  if (param.startsWith("//") || /[\u0000-\u001f\\]/.test(param)) return "/";
+  if (param.startsWith("//") || [...param].some((c) => c.charCodeAt(0) < 32 || c === "\\")) return "/";
   if (/^\/entrar(?:[/?#]|$)/i.test(param)) return "/";
   return param;
 }

@@ -78,9 +78,9 @@ services:
       CNMAESTRO_USER: ${CNMAESTRO_USER}
       CNMAESTRO_PASS: ${CNMAESTRO_PASS}
       CNMAESTRO_CERT_PATH: ${CNMAESTRO_CERT_PATH:-certs/cnmaestro.pem}
-      # Opcional: directorio donde se graba cada ronda cruda en gzip. Para activarlo: GRABAR_RONDAS=/rondas
-      # (el volumen rondas_epmp está montado ahí). Vacío = no graba.
-      GRABAR_RONDAS: ${GRABAR_RONDAS:-}
+      # Directorio donde se graba cada ronda cruda en gzip; de ahí el armador lee la historia por cliente. Por defecto /rondas
+      # (volumen rondas_epmp). Un valor vacío en el .env también cae en /rondas: grabar es lo normal.
+      GRABAR_RONDAS: ${GRABAR_RONDAS:-/rondas}
     volumes:
       - ./certs:/app/certs:ro
       - rondas_epmp:/rondas

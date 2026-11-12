@@ -50,6 +50,17 @@ describe("relleno de alarmas", { skip: motivoSalto }, () => {
   });
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
+  it("leerResumenAlarmas trae solo los campos del resumen, sin series (memoria acotada del relleno)", async () => {
+    await db().collection("alarmas").insertOne({
+      _id: "AP9|1", mac: "AP9", nombre: "AP 9", inicioTs: 1, cerrada: false, rondasHasta: 5, huecosRondas: 0, completo: { ap: true, clientes: false },
+      ap: { filas: [1, 2, 3] }, metricas: { filas: [1] }, clientes: [{ mac: "c" }], transiciones: [{ x: 1 }], evento: { episodios: [{}] },
+    });
+    const r = await A.leerResumenAlarmas(["AP9|1", "no-existe"]);
+    assert.equal(r.length, 1);
+    assert.deepEqual(Object.keys(r[0]).sort(), ["_id", "cerrada", "completo", "huecosRondas", "inicioTs", "mac", "nombre", "rondasHasta"]);
+    assert.deepEqual(await A.leerResumenAlarmas([]), []);
+  });
+
   it("dos eventos, rondas solo para uno: ambos con alarma, clientes completo solo en uno; repetirlo no duplica", async () => {
     const a = await evento("AP1", T - 2 * H); // ventana desde T-8h: hay rondas en su borde
     const b = await evento("AP2", T);          // ventana desde T-6h: las rondas empiezan después

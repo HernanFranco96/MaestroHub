@@ -22,6 +22,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY app.js ./
 COPY src ./src
+COPY scripts ./scripts
 
 USER nodejs
 

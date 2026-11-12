@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   CAUSAS, MOTIVOS, clienteSeries, cuerpoReconocer, etiquetasCambio, filasClientes, guardarClasificacion, reconocerConClasificacion,
-  seriesAlarma, textoMotivo, textoParcial,
+  seriesAlarma, textoMotivo, textoParcial, textoSinAlarma,
 } from "./alarma.js";
 import { METRICAS_AP } from "./metricas.js";
 
@@ -209,4 +209,12 @@ test("clienteSeries: sin dato de señal mientras el cliente está fuera de líne
 test("seriesAlarma: la fila de SNR dice 'sin dato' si no hay medianas antes del inicio", () => {
   const s = seriesAlarma(alarmaBase([]));
   assert.equal(s.metricas.at(-1).actual, "sin dato");
+});
+
+test("textoSinAlarma: reciente se está armando; con más de 25 h, sin línea de tiempo guardada", () => {
+  const ahora = T0 + 100 * HORA;
+  assert.match(textoSinAlarma(ahora - 10 * MIN, ahora), /se está armando/);
+  assert.match(textoSinAlarma(ahora - 25 * HORA, ahora), /se está armando/); // justo 25 h: todavía reciente
+  assert.equal(textoSinAlarma(ahora - 25 * HORA - 1, ahora), "Sin línea de tiempo guardada para este evento");
+  assert.match(textoSinAlarma(null, ahora), /se está armando/); // sin inicio no se afirma nada
 });

@@ -32,6 +32,14 @@ export async function leerAlarmasAbiertas() {
   return Alarma.collection.find({ cerrada: false }, { projection: SIN_SERIES, limit: MAX_ABIERTAS, maxTimeMS: MAX_TIME_MS }).toArray();
 }
 
+// Resumen sin series de las alarmas de estos eventos (para el relleno, que las mira en cada vuelta): nunca trae ap, métricas,
+// clientes ni transiciones.
+export async function leerResumenAlarmas(ids) {
+  if (!ids?.length) return [];
+  const projection = { mac: 1, nombre: 1, inicioTs: 1, cerrada: 1, rondasDesde: 1, rondasHasta: 1, huecosRondas: 1, completo: 1 };
+  return Alarma.collection.find({ _id: { $in: ids } }, { projection, limit: ids.length, maxTimeMS: MAX_TIME_MS }).toArray();
+}
+
 // Solo { _id, cerrada, hasta } de las alarmas de estos eventos.
 export async function leerEstadoAlarmas(ids) {
   if (!ids?.length) return [];

@@ -80,6 +80,10 @@ try {
   process.exit(1);
 }
 
+if (!process.env.GRABAR_RONDAS) {
+  logger.warn("GRABAR_RONDAS no está definida: no se graban las rondas y las alarmas guardadas quedan sin historia por cliente");
+}
+
 const colector = crearColector({
   cliente, repos, anillo, alRonda: rondaInvalidando(motor.procesarRonda, invalidarAhora), grabarEn: process.env.GRABAR_RONDAS || undefined,
 });

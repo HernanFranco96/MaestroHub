@@ -26,12 +26,7 @@ export async function rellenarAlarmas({ repos, dirRondas, desdeTs, leerConfig, r
 
   async function alarmasDelRango() {
     const eventos = (await repos.leerEventosParaAlarmas(desdeTs)).filter((e) => e.inicioTs >= desdeTs);
-    const lista = [];
-    for (const e of eventos) { // de a una, nunca en paralelo
-      const al = await repos.leerAlarma(e._id);
-      if (al) lista.push(al);
-    }
-    return lista;
+    return repos.leerResumenAlarmas(eventos.map((e) => e._id)); // solo el resumen: sin series, para no retener documentos grandes
   }
   const huella = (lista) => JSON.stringify(lista.map((a) => [a._id, a.cerrada, a.rondasHasta, a.huecosRondas, a.completo?.ap, a.completo?.clientes]).sort());
 

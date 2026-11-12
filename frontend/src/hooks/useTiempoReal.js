@@ -61,7 +61,8 @@ export function useTiempoReal() {
     // La gravedad de cada AP no viaja en el delta: tras una alarma se vuelve a pedir la foto, una vez cada 3 s como máximo.
     const recargaPorAlarma = crearRecargaAgrupada(() => { if (vivo) cargar(); }, 3000);
 
-    const socket = io(import.meta.env.VITE_SOCKET_URL || undefined);
+    // Solo websocket: el polling de Socket.IO no lleva Origin ni Sec-Fetch-Site por HTTP+IP y el backend lo rechaza (ver sockets.js).
+    const socket = io(import.meta.env.VITE_SOCKET_URL || undefined, { transports: ["websocket"] });
     socket.on("connect", () => {
       setConectado(true);
       intentos = 0;

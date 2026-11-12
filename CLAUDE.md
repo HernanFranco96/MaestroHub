@@ -33,7 +33,7 @@ Frontend (`cd frontend`):
 
 Docker (desde la raíz; necesita `.env`, ver `.env.example`):
 - Producción: `docker compose up -d --build`. Necesita `certs/cnmaestro.pem` (fuera de git).
-- Usuarios: `docker compose exec -it backend node scripts/crear-usuario.js <usuario> <admin|operador> "<Nombre>"` (exige terminal; pide la clave dos veces, mínimo 10 caracteres; si el usuario existe, le resetea la clave). El primer administrador se crea así.
+- Usuarios: `docker compose exec -it backend node scripts/crear-usuario.js <usuario> <admin|operador> "<Nombre>"` (exige terminal; pide la clave dos veces, mínimo 10 caracteres; si el usuario existe, le resetea la clave y cierra sus sesiones). El primer administrador se crea así.
 - Alarmas de eventos anteriores al despliegue: `docker compose run --rm backend node scripts/rellenar-alarmas.js --desde <ISO> [--rondas <dir>]` (repetible, no duplica).
 - Desarrollo: `docker compose -f docker-compose.yml -f docker-compose.dev.yml up`. Todo puerto en `127.0.0.1`; sin Nginx (el login lo exige el backend igual).
 - `scripts/acceso-docker-user.sh <rango-CIDR>` limita el puerto de la web (8081) en `DOCKER-USER`. Se ejecuta a mano, con el rango que dé Hernán; no aplicarlo por iniciativa propia.

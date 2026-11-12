@@ -59,3 +59,26 @@ describe("M7: restos de la versión anterior", () => {
     assert.doesNotMatch(fs.readFileSync(new URL("../src/colector/colector.js", import.meta.url), "utf8"), /huecoMs/);
   });
 });
+
+describe("imagen del backend", () => {
+  const dockerfile = fs.readFileSync(new URL("../Dockerfile", import.meta.url), "utf8");
+  it("copia scripts/ (crear-usuario.js y rellenar-alarmas.js se corren dentro del contenedor)", () => {
+    assert.match(dockerfile, /^COPY scripts \.\/scripts$/m);
+    assert.ok(fs.existsSync(new URL("../scripts/crear-usuario.js", import.meta.url)));
+    assert.ok(fs.existsSync(new URL("../scripts/rellenar-alarmas.js", import.meta.url)));
+  });
+  it(".dockerignore no excluye scripts/", () => {
+    const ign = fs.readFileSync(new URL("../.dockerignore", import.meta.url), "utf8");
+    assert.doesNotMatch(ign, /^\/?scripts\/?$/m);
+  });
+});
+
+describe("grabación de rondas", () => {
+  it("el compose graba en /rondas por defecto (sin eso las alarmas quedan sin clientes)", () => {
+    assert.match(bloque("backend"), /GRABAR_RONDAS: \$\{GRABAR_RONDAS:-\/rondas\}/);
+  });
+  it("el backend avisa al arrancar si no graba rondas", () => {
+    const app = fs.readFileSync(new URL("../app.js", import.meta.url), "utf8");
+    assert.match(app, /if \(!process\.env\.GRABAR_RONDAS\) \{\s*logger\.warn\(/);
+  });
+});

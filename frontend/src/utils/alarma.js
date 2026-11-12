@@ -262,3 +262,12 @@ export const guardarClasificacion = (id, { causa, nota }, pedir = pedirEscritura
 export const historialVista = (historial) => [...(historial ?? [])].reverse().map((h) => ({
   cuando: fechaLocal(h.ts), usuario: h.usuario ?? "sin usuario", causa: etiquetaCausa(h.causa) ?? "sin causa", nota: h.nota ?? null,
 }));
+
+const GRACIA_ARMADO_MS = 25 * 60 * MIN;
+
+// Texto cuando la alarma no existe (404). Un evento reciente puede estar a la espera del armador (pasa cada 5 min); uno
+// de hace más de 25 h ya no se va a armar. `ahora` entra por parámetro: este módulo no lee el reloj.
+export function textoSinAlarma(inicioTs, ahora) {
+  if (Number.isFinite(inicioTs) && ahora - inicioTs > GRACIA_ARMADO_MS) return "Sin línea de tiempo guardada para este evento";
+  return "La línea de tiempo se está armando. Se completa sola en unos minutos.";
+}

@@ -112,6 +112,26 @@ describe("sockets", () => {
     assert.equal(ok.status, 200, "polling del mismo origen sin Origin (Sec-Fetch-Site) sí abre el transporte");
   });
 
+  // Despliegue por HTTP y por IP: el navegador no manda Sec-Fetch-Site (origen no confiable) y un GET del mismo origen no
+  // trae Origin, así que el polling de Socket.IO se rechaza. Por eso el cliente (useTiempoReal) usa solo websocket,
+  // cuyo handshake sí lleva Origin. El polling no se usa.
+  it("websocket con Origin igual a Host y sin Sec-Fetch-Site: conecta (como el navegador en HTTP por IP)", async () => {
+    const s = await new Promise((resolve, reject) => {
+      const c = clienteIo(url, {
+        transports: ["websocket"], reconnection: false, extraHeaders: { cookie: "vigia_sesion=tok-ana", origin: new URL(url).origin },
+      });
+      c.once("connect", () => resolve(c));
+      c.once("connect_error", (e) => { c.close(); reject(e); });
+    });
+    clientes.push(s);
+    assert.equal(s.connected, true);
+  });
+
+  it("polling sin Origin ni Sec-Fetch-Site: 403 (el cliente no lo usa; solo websocket)", async () => {
+    const r = await fetch(`${url}/socket.io/?EIO=4&transport=polling`, { headers: { cookie: "vigia_sesion=tok-ana" } });
+    assert.equal(r.status, 403);
+  });
+
   it("cookie de sesión repetida: sin_sesion", async () => {
     await assert.rejects(conectar(url, "vigia_sesion=tok-ana; vigia_sesion=inventada"), (e) => e.message === "sin_sesion");
   });

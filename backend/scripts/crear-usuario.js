@@ -4,7 +4,8 @@
 // La contraseña (mínimo 10 caracteres) se lee dos veces de stdin, sin eco.
 import mongoose from "mongoose";
 import { hashClave } from "../src/auth/claves.js";
-import { crearUsuario, actualizarUsuario, asegurarIndicesUsuarios } from "../src/repos/usuarios.js";
+import { asegurarIndicesUsuarios } from "../src/repos/usuarios.js";
+import { crearOResetearUsuario } from "../src/auth/altaUsuario.js";
 
 const RE_USUARIO = /^[a-z0-9._-]{3,32}$/;
 const MIN_CLAVE = 10;
@@ -59,11 +60,8 @@ async function main() {
   try {
     await asegurarIndicesUsuarios();
     const hash = await hashClave(clave);
-    if (await crearUsuario({ usuario, nombre: nombre.trim(), rol, hash })) console.log(`Usuario "${usuario}" creado (${rol}).`);
-    else {
-      await actualizarUsuario(usuario, { nombre: nombre.trim(), rol, hash });
-      console.log(`Usuario "${usuario}" ya existía: contraseña, nombre y rol actualizados.`);
-    }
+    if ((await crearOResetearUsuario({ usuario, nombre: nombre.trim(), rol, hash })) === "creado") console.log(`Usuario "${usuario}" creado (${rol}).`);
+    else console.log(`Usuario "${usuario}" ya existía: contraseña, nombre y rol actualizados, y sus sesiones cerradas.`);
   } finally {
     await mongoose.disconnect();
   }

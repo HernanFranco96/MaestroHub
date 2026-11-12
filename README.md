@@ -192,7 +192,7 @@ Después seguir los pasos 1, 4, 3 y 5 del Despliegue (certificado, levantar, pri
 
 ### Rondas crudas (24 h rodantes)
 
-Con `GRABAR_RONDAS=/rondas` en `.env` (valor de `.env.example`), el colector guarda cada ronda cruda en gzip en el volumen `rondas_epmp` (`ronda-<ts>.json.gz`). Para copiarlas: `docker cp maestrohub-backend:/rondas ./rondas`. Sirven para armar pruebas con datos reales (`backend/scripts/anonimizar-grabacion.js`). Vacío significa que no graba y las alarmas quedan sin historia por cliente.
+Con `GRABAR_RONDAS=/rondas` en `.env` (valor de `.env.example`), el colector guarda cada ronda cruda en gzip en el volumen `rondas_epmp` (`ronda-<ts>.json.gz`). Para copiarlas: `docker cp maestrohub-backend:/rondas ./rondas`. Sirven para armar pruebas con datos reales (`backend/scripts/anonimizar-grabacion.js`). Si no estuviera definida el backend no graba, avisa en el log al arrancar y las alarmas quedan sin historia por cliente; en compose el valor por defecto es `/rondas`.
 
 La grabación no se apaga: conserva solo las últimas 24 h de rondas (retención rodante en `/rondas`, sin tope de grabación; una pasada de limpieza como mucho por minuto). Una ronda pesa unos 0,6 MB, unos 1,6 GB por día.
 

@@ -27,12 +27,20 @@ function leerFiltros(q) {
 }
 
 // { causa, nota } validados. `causa` es una clave de la lista o null (borra la clasificación); `nota`, texto de hasta 500.
-export function leerClasificacion(cuerpo) {
-  leerCuerpo(cuerpo, { obligatorias: ["causa"], opcionales: ["nota"] });
+export function leerClasificacion(cuerpo, { causaObligatoria = true } = {}) {
+  leerCuerpo(cuerpo, { obligatorias: causaObligatoria ? ["causa"] : [], opcionales: causaObligatoria ? ["nota"] : ["causa", "nota"] });
   const { causa = null, nota = null } = cuerpo;
   if (causa !== null && !CLAVES_CAUSA.includes(causa)) throw malPedido("causa_invalida");
   if (nota !== null && (typeof nota !== "string" || nota.length > NOTA_MAX)) throw malPedido("nota_invalida");
   return { causa, nota: nota === "" ? null : nota };
+}
+
+// Cuerpo opcional de reconocer: causa y nota son independientes. Sin cuerpo, vacío o sin causa ni nota (`{ causa: null }`):
+// null, no se clasifica nada. Se valida antes de tocar nada.
+export function leerClasificacionReconocer(cuerpo) {
+  if (cuerpo === undefined || (cuerpo && typeof cuerpo === "object" && !Array.isArray(cuerpo) && !Object.keys(cuerpo).length)) return null;
+  const c = leerClasificacion(cuerpo, { causaObligatoria: false });
+  return c.causa === null && c.nota === null ? null : c;
 }
 
 // La alarma del evento existe o se crea ahora con el mismo armado que usa el armador (que completa las series después).
@@ -53,7 +61,12 @@ export function crearRutaAlarmas({ repos, ahora = () => Date.now(), logger = log
     const q = leerQuery(req, FILTROS);
     const filtro = filtroAlarmas(leerFiltros(q));
     const pagina = q.pagina === undefined ? 1 : entero(q.pagina, { min: 1, max: PAGINA_MAXIMA });
-    const [total, filas] = await Promise.all([repos.contarAlarmas(filtro), repos.listarAlarmas(filtro, { skip: (pagina - 1) * POR_PAGINA, limit: POR_PAGINA })]);
+    // Si el conteo no responde a tiempo, la lista sale igual y el total queda en null.
+    const contar = repos.contarAlarmas(filtro).catch((err) => {
+      logger.warn({ err }, "Alarmas: no se pudo contar el total; se devuelve la lista sin total");
+      return null;
+    });
+    const [total, filas] = await Promise.all([contar, repos.listarAlarmas(filtro, { skip: (pagina - 1) * POR_PAGINA, limit: POR_PAGINA })]);
     res.json({
       total,
       filas: filas.slice(0, POR_PAGINA).map((a) => ({

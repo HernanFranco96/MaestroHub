@@ -214,10 +214,61 @@ describe("api de alarmas", { skip: motivoSalto }, () => {
     assert.equal((await db().collection("eventos").findOne({ _id: e._id })).reconocidoTs, NOW, "no se pisa");
   });
 
+  it("reconocer solo con nota: reconoce y guarda causa null con la nota y su historial", async () => {
+    const e = evento(M(1), NOW - 5 * MIN);
+    await db().collection("eventos").insertOne(e);
+    const r = await pedir(`/eventos/${q(e._id)}/reconocer`, { metodo: "POST", cuerpo: { nota: "solo una nota" } });
+    assert.equal(r.status, 200);
+    assert.equal((await db().collection("eventos").findOne({ _id: e._id })).estado, "reconocido");
+    const al = await db().collection("alarmas").findOne({ _id: e._id });
+    assert.deepEqual(al.clasificacion, { causa: null, nota: "solo una nota", usuario: "ana", ts: NOW });
+    assert.equal(al.historialClasificacion.length, 1);
+  });
+
+  it("reconocer solo con nota en un incidente: la nota va a todas sus alarmas", async () => {
+    const a = evento(M(1), NOW - 10 * MIN, { incidenteId: "torre|T1|1" });
+    const b = evento(M(2), NOW - 9 * MIN, { incidenteId: "torre|T1|1" });
+    await db().collection("eventos").insertMany([a, b]);
+    await db().collection("incidentes").insertOne({ _id: "torre|T1|1", alcance: "torre", clave: "T1", estado: "abierto", inicioTs: NOW - 10 * MIN, eventoIds: [a._id, b._id], repeticiones: 1, fecha: new Date() });
+    assert.equal((await pedir(`/incidentes/${q("torre|T1|1")}/reconocer`, { metodo: "POST", cuerpo: { nota: "toda la torre" } })).status, 200);
+    const als = await db().collection("alarmas").find({}).toArray();
+    assert.equal(als.length, 2);
+    assert.ok(als.every((x) => x.clasificacion.causa === null && x.clasificacion.nota === "toda la torre" && x.historialClasificacion.length === 1));
+    assert.equal((await pedir(`/incidentes/${q("torre|T1|1")}/reconocer`, { metodo: "POST", cuerpo: { nota: "x".repeat(501) } })).status, 400);
+  });
+
+  it("reconocer con { causa: null } y sin nota no clasifica: como sin cuerpo, sin historial", async () => {
+    const e = evento(M(1), NOW - 5 * MIN);
+    await db().collection("eventos").insertOne(e);
+    assert.equal((await pedir(`/eventos/${q(e._id)}/reconocer`, { metodo: "POST", cuerpo: { causa: null } })).status, 200);
+    const al = await db().collection("alarmas").findOne({ _id: e._id });
+    assert.equal(al.clasificacion, null);
+    assert.deepEqual(al.historialClasificacion, []);
+    assert.equal(al.reconocidoPor, "ana");
+  });
+
+  it("lista: si el conteo se agota, devuelve total null con las filas", async () => {
+    await db().collection("alarmas").insertOne(alarma(M(1), NOW - MIN));
+    const app = express();
+    app.use((req, _res, next) => { req.usuario = { usuario: "ana", rol: "operador" }; next(); });
+    const fallido = { ...A, contarAlarmas: async () => { throw Object.assign(new Error("exceeded time limit"), { code: 50 }); } };
+    app.use("/api", crearRutaAlarmas({ repos: fallido, ahora: () => NOW, logger: mudo }));
+    const srv = await new Promise((r) => { const x = app.listen(0, "127.0.0.1", () => r(x)); });
+    try {
+      const r = await fetch(`http://127.0.0.1:${srv.address().port}/api/alarmas`);
+      assert.equal(r.status, 200);
+      const j = await r.json();
+      assert.equal(j.total, null);
+      assert.equal(j.filas.length, 1);
+    } finally {
+      await new Promise((r) => srv.close(r));
+    }
+  });
+
   it("reconocer: causa inválida o nota larga dan 400 y no cambian nada", async () => {
     const e = evento(M(1), NOW - 5 * MIN);
     await db().collection("eventos").insertOne(e);
-    for (const cuerpo of [{ causa: "magia" }, { causa: "otra", nota: "x".repeat(501) }, { nota: "sola" }, { causa: "otra", zzz: 1 }]) {
+    for (const cuerpo of [{ causa: "magia" }, { causa: "otra", nota: "x".repeat(501) }, { nota: 5 }, { causa: "otra", zzz: 1 }]) {
       assert.equal((await pedir(`/eventos/${q(e._id)}/reconocer`, { metodo: "POST", cuerpo })).status, 400, JSON.stringify(cuerpo).slice(0, 40));
     }
     assert.equal((await db().collection("eventos").findOne({ _id: e._id })).estado, "abierto");

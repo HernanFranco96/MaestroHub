@@ -6,7 +6,7 @@ import {
 } from "./comun.js";
 import { filtroEventos, MAX_CAIDAS_SM, MAX_CSV } from "../repos/lecturas.js";
 import { VENTANA_INICIO_MS, clientesAlCerrar, clientesAlLeer } from "../motor/clientesEvento.js";
-import { asegurarAlarma, leerClasificacion } from "./alarmas.js";
+import { asegurarAlarma, leerClasificacionReconocer } from "./alarmas.js";
 import loggerPorDefecto from "../config/logger.js";
 
 const LIMITE_MAXIMO = 200;
@@ -58,12 +58,6 @@ function leerFiltros(q) {
 function conUsuario(req, res, next) {
   if (!req.usuario?.usuario) return res.status(401).json({ error: "sin_sesion" });
   return next();
-}
-
-// El cuerpo de reconocer es opcional: sin cuerpo (o vacío) solo reconoce; con cuerpo, { causa, nota? } se valida antes de tocar nada.
-function clasificacionOpcional(body) {
-  if (body === undefined || (body && typeof body === "object" && !Array.isArray(body) && !Object.keys(body).length)) return null;
-  return leerClasificacion(body);
 }
 
 export function crearRutaEventos({ repos, motor, anillo, ahora = () => Date.now(), alCambiar = () => {}, logger = loggerPorDefecto }) {
@@ -192,7 +186,7 @@ export function crearRutaEventos({ repos, motor, anillo, ahora = () => Date.now(
 
   router.post("/eventos/:id/reconocer", conUsuario, express.json({ limit: "10kb" }), manejar(async (req, res) => {
     const id = validarParam(req.params.id, ID_EVENTO_RE);
-    const clasificacion = clasificacionOpcional(req.body);
+    const clasificacion = leerClasificacionReconocer(req.body);
     const evento = await repos.leerResumenEvento(id);
     if (!evento) throw new ErrorHttp(404, "evento_no_encontrado");
     if (evento.estado === "cerrado") throw new ErrorHttp(409, "evento_cerrado");
@@ -224,7 +218,7 @@ export function crearRutaEventos({ repos, motor, anillo, ahora = () => Date.now(
 
   router.post("/incidentes/:id/reconocer", conUsuario, express.json({ limit: "10kb" }), manejar(async (req, res) => {
     const id = validarParam(req.params.id, ID_INCIDENTE_RE);
-    const clasificacion = clasificacionOpcional(req.body);
+    const clasificacion = leerClasificacionReconocer(req.body);
     const incidente = await repos.leerIncidente(id);
     if (!incidente) throw new ErrorHttp(404, "incidente_no_encontrado");
     if (incidente.estado === "cerrado") throw new ErrorHttp(409, "incidente_cerrado");

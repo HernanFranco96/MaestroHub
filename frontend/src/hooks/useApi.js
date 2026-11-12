@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 
-// error.tipo: "no_encontrado" (HTTP 404), "servidor" (otro HTTP no exitoso) o "red" (sin respuesta).
+// error.tipo: "sin_sesion" (HTTP 401), "no_encontrado" (HTTP 404), "servidor" (otro HTTP no exitoso) o "red" (sin respuesta).
+// Aviso global de sesión perdida (401 de la API o corte del socket): SesionProvider lo escucha.
+export const EVENTO_SIN_SESION = "vigia:sin_sesion";
+export const avisarSinSesion = () => window.dispatchEvent(new Event(EVENTO_SIN_SESION));
+
 export class ErrorApi extends Error {
   constructor(tipo, mensaje, status = null) {
     super(mensaje);
@@ -17,6 +21,10 @@ export async function pedirJson(url, signal) {
   } catch (err) {
     if (err?.name === "AbortError") throw err;
     throw new ErrorApi("red", "No se pudo conectar con el servidor");
+  }
+  if (res.status === 401) {
+    avisarSinSesion();
+    throw new ErrorApi("sin_sesion", "La sesión venció; vuelve a entrar", 401);
   }
   if (res.status === 404) throw new ErrorApi("no_encontrado", "No se encontró lo pedido", 404);
   if (res.status === 503) {

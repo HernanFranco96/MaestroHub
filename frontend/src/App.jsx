@@ -1,9 +1,12 @@
 import { lazy, Suspense } from "react";
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import ErrorBoundary from "./componentes/ErrorBoundary.jsx";
 import Marco from "./componentes/Marco.jsx";
+import { SesionProvider, useSesion } from "./hooks/useSesion.js";
+import { urlEntrar } from "./utils/sesion.js";
 import Ahora from "./paginas/Ahora.jsx";
 import Ajustes from "./paginas/Ajustes.jsx";
+import Entrar from "./paginas/Entrar.jsx";
 import Evento from "./paginas/Evento.jsx";
 import Incidente from "./paginas/Incidente.jsx";
 import NoEncontrada from "./paginas/NoEncontrada.jsx";
@@ -12,21 +15,35 @@ import NoEncontrada from "./paginas/NoEncontrada.jsx";
 const Ap = lazy(() => import("./paginas/Ap.jsx"));
 const Reportes = lazy(() => import("./paginas/Reportes.jsx"));
 
+// Sin sesión nadie ve nada: lleva a /entrar?volver=<ruta actual>. También cubre la sesión que vence con la pantalla
+// abierta (SesionProvider borra el usuario al recibir un 401 o el corte del socket).
+function RutaProtegida() {
+  const { usuario, cargando } = useSesion();
+  const { pathname, search, hash } = useLocation();
+  if (cargando) return <p role="status" className="p-8 text-center text-secundario">Cargando</p>;
+  if (!usuario) return <Navigate to={urlEntrar(pathname + search + hash)} replace />;
+  return <Marco />;
+}
+
 export default function App() {
   return (
     <ErrorBoundary>
       <BrowserRouter>
-        <Routes>
-          <Route element={<Marco />}>
-            <Route path="/" element={<Ahora />} />
-            <Route path="/eventos/:id" element={<Evento />} />
-            <Route path="/incidentes/:id" element={<Incidente />} />
-            <Route path="/ap/:mac" element={<Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Ap /></Suspense>} />
-            <Route path="/reportes" element={<Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Reportes /></Suspense>} />
-            <Route path="/ajustes" element={<Ajustes />} />
-            <Route path="*" element={<NoEncontrada />} />
-          </Route>
-        </Routes>
+        <SesionProvider>
+          <Routes>
+            <Route path="/entrar" element={<Entrar />} />
+            <Route element={<RutaProtegida />}>
+              <Route path="/" element={<Ahora />} />
+              <Route path="/eventos/:id" element={<Evento />} />
+              <Route path="/incidentes/:id" element={<Incidente />} />
+              <Route path="/ap/:mac" element={<Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Ap /></Suspense>} />
+              <Route path="/reportes" element={<Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Reportes /></Suspense>} />
+              <Route path="/ajustes" element={<Ajustes />} />
+              {/* /aps, /alarmas y /comparar los crean tareas posteriores; hasta entonces caen en NoEncontrada. */}
+              <Route path="*" element={<NoEncontrada />} />
+            </Route>
+          </Routes>
+        </SesionProvider>
       </BrowserRouter>
     </ErrorBoundary>
   );

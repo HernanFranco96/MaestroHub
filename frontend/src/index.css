@@ -1,8 +1,11 @@
 @import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/500.css";
 @import "./tema.css";
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 body {
@@ -17,9 +20,14 @@ table, td, th, output, .numero {
   font-variant-numeric: tabular-nums;
 }
 
+/* Números, MAC e IP: monoespaciada con cifras tabulares. */
+.numero {
+  font-family: var(--font-mono);
+}
+
 /* Foco visible en todo elemento interactivo. */
 :focus-visible {
-  outline: 2px solid var(--color-texto);
+  outline: 2px solid var(--color-acento);
   outline-offset: 2px;
 }
 

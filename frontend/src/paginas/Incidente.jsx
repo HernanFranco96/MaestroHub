@@ -28,7 +28,7 @@ export default function Incidente() {
         {repite && <span>{repite}</span>}
       </p>
       {i.rotulo && (
-        <p className="mt-3 flex items-center gap-2 rounded border border-atencion bg-tarjeta p-3 text-atencion">
+        <p className="mt-3 flex items-center gap-2 rounded border border-atencion bg-tarjeta p-3 text-atencion-texto">
           <HelpCircle aria-hidden="true" size={18} />{i.rotulo}
         </p>
       )}

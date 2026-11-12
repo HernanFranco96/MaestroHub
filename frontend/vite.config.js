@@ -15,6 +15,8 @@ export default defineConfig({
       "/socket.io": { target: proxyTarget, ws: true },
     },
   },
+  // Sin fuentes en data: (la CSP no las permite): todo archivo del build se sirve como archivo.
+  build: { assetsInlineLimit: 0 },
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {

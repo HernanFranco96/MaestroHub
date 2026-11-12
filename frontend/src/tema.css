@@ -1,16 +1,32 @@
-/* Tema único, oscuro. Los colores viven aquí y se usan por nombre (bg-fondo, text-secundario...). Las pruebas
-   de src/utils/contraste.test.js leen este archivo y comprueban el contraste. */
+/* Tema claro "Vigía ePMP" (estilo B). Los colores viven aquí y se usan por nombre (bg-fondo, text-secundario...).
+   Las pruebas de src/utils/contraste.test.js leen este archivo y comprueban el contraste.
+   Los colores base (critico, atencion, normal) son para relleno, borde e ícono; para texto usar los "-texto". */
 @theme {
-  --color-fondo: #0F172A;
-  --color-tarjeta: #1B2336;
-  --color-borde: #475569;
-  --color-texto: #F8FAFC;
-  --color-secundario: #94A3B8;
-  --color-normal: #22C55E;
-  --color-critico: #EF4444;        /* relleno, borde e ícono; para texto usar critico-texto */
-  --color-critico-texto: #F87171;  /* 4,5:1 o más sobre fondo y tarjeta */
-  --color-atencion: #F59E0B;       /* ámbar */
-  --color-sin-datos: #A3B1C6;      /* gris azulado */
-  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --color-fondo: #F8FAFC;
+  --color-tarjeta: #FFFFFF;
+  --color-borde: #E2E8F0;
+  --color-texto: #0F172A;
+  --color-secundario: #475569;
+  --color-lateral: #0F172A;         /* menú lateral */
+  --color-lateral-texto: #CBD5E1;
+  --color-acento: #2563EB;
+  --color-critico: #DC2626;
+  --color-critico-texto: #991B1B;
+  --color-critico-fondo: #FEE2E2;
+  --color-atencion: #D97706;
+  --color-atencion-texto: #92400E;
+  --color-atencion-fondo: #FEF3C7;
+  --color-normal: #16A34A;
+  --color-normal-texto: #166534;
+  --color-normal-fondo: #DCFCE7;
+  --color-sin-datos: #64748B;
+  /* Un color por métrica, el mismo en todas las pantallas. */
+  --color-m-clientes: #2563EB;
+  --color-m-cpu: #7C3AED;
+  --color-m-trafico: #059669;
+  --color-m-canal: #DB2777;
+  --color-m-retrans: #D97706;
+  --color-m-senal: #0891B2;
+  --font-sans: "Inter Variable", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }

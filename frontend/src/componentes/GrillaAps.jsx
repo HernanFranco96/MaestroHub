@@ -5,7 +5,7 @@ import { estabilizarFilas, filaVista, filtrarYOrdenar, gravedadEfectiva, horaCor
 
 const CLASE_CELDA = {
   normal: "text-texto",
-  evento: "bg-atencion/20 font-semibold text-atencion",
+  evento: "bg-atencion/20 font-semibold text-atencion-texto",
   sin_contacto: "bg-critico/20 font-semibold text-critico-texto",
   sin_datos: "text-sin-datos",
 };

@@ -47,7 +47,7 @@ function Alarma({ alarma, recargar }) {
           {textoRepite(alarma.repeticiones, alarma.inicioTs, alarma.ultimaRepeticionTs) ? ` · ${textoRepite(alarma.repeticiones, alarma.inicioTs, alarma.ultimaRepeticionTs)}` : ""}
         </p>
         {alarma.rotulo && (
-          <p className="mt-1 inline-flex items-center gap-1.5 text-sm text-atencion">
+          <p className="mt-1 inline-flex items-center gap-1.5 text-sm text-atencion-texto">
             <HelpCircle aria-hidden="true" size={14} />
             {alarma.rotulo}
           </p>

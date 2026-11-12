@@ -6,7 +6,7 @@ import { formatearAntiguedad } from "../utils/formato.js";
 export default function BarraFrescura({ ultimaTs, conectado }) {
   const { estado, edadS } = useFrescura(ultimaTs, conectado);
   const critico = estado === "sin_datos";
-  const color = critico ? "text-critico-texto" : estado === "demorado" ? "text-atencion" : "text-secundario";
+  const color = critico ? "text-critico-texto" : estado === "demorado" ? "text-atencion-texto" : "text-secundario";
   const Icono = !conectado ? WifiOff : critico ? AlertOctagon : Clock;
   const muestra = edadS == null ? "Sin muestras todavía" : `Última muestra hace ${formatearAntiguedad(edadS)}`;
   const resumen = critico ? "Sin datos vigentes" : estado === "demorado" ? "Datos demorados" : "Datos vigentes";

@@ -2,10 +2,10 @@ import { AlertTriangle, CheckCircle2, Clock, HelpCircle } from "lucide-react";
 import { fechaLocal, filasCambios, filasEvidencia, filasSm, resumenClientes } from "../utils/evento.js";
 
 const ICONO_ESTADO = {
-  normal: { Icono: CheckCircle2, color: "text-normal" },
-  fuera: { Icono: AlertTriangle, color: "text-atencion" },
+  normal: { Icono: CheckCircle2, color: "text-normal-texto" },
+  fuera: { Icono: AlertTriangle, color: "text-atencion-texto" },
   sin_referencia: { Icono: HelpCircle, color: "text-sin-datos" },
-  viejo: { Icono: Clock, color: "text-atencion" },
+  viejo: { Icono: Clock, color: "text-atencion-texto" },
 };
 
 const COLUMNAS = ["Valor", "Antes", "Inicio", "Después", "Normal", "Antigüedad", "Estado"];
@@ -28,7 +28,7 @@ function ListaSm({ evidencia, abierto }) {
     <section aria-labelledby="titulo-sm" className="mt-6">
       <h2 id="titulo-sm" className="text-lg font-semibold">Clientes afectados</h2>
       <p className="mt-1 text-sm">Cantidad: <span className="numero">{resumenClientes(evidencia)}</span></p>
-      {parcial && <p className="mt-1 text-sm text-atencion">detalle de clientes parcial</p>}
+      {parcial && <p className="mt-1 text-sm text-atencion-texto">detalle de clientes parcial</p>}
       {filas.length > 0 && (
         <div className="mt-2 overflow-x-auto rounded border border-borde bg-tarjeta">
           {colapsada ? (
@@ -65,7 +65,7 @@ export default function TablaEvidencia({ evidencia, abierto = false }) {
                     <td className="numero px-3 py-2">{f.inicio}</td>
                     <td className="numero px-3 py-2">{f.despues}</td>
                     <td className="numero px-3 py-2">{f.normal}</td>
-                    <td className={`px-3 py-2 ${f.viejo ? "text-atencion" : ""}`}>{f.antiguedad}</td>
+                    <td className={`px-3 py-2 ${f.viejo ? "text-atencion-texto" : ""}`}>{f.antiguedad}</td>
                     <td className={`px-3 py-2 ${color}`}><span className="inline-flex items-center gap-1.5"><Icono aria-hidden="true" size={14} />{f.estadoTexto}</span></td>
                   </tr>
                 );

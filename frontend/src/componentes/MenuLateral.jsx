@@ -1,0 +1,69 @@
+import { useEffect, useState } from "react";
+import { NavLink, useLocation } from "react-router-dom";
+import { Activity, Bell, GitCompare, FileText, LogOut, Menu, Radio, Settings, X } from "lucide-react";
+import { useSesion } from "../hooks/useSesion.js";
+
+const ENLACES = [
+  { a: "/", texto: "Ahora", Icono: Activity, fin: true },
+  { a: "/aps", texto: "APs", Icono: Radio },
+  { a: "/alarmas", texto: "Alarmas", Icono: Bell },
+  { a: "/comparar", texto: "Comparar", Icono: GitCompare },
+  { a: "/reportes", texto: "Reportes", Icono: FileText },
+  { a: "/ajustes", texto: "Ajustes", Icono: Settings, soloAdmin: true },
+];
+
+const claseEnlace = ({ isActive }) =>
+  `flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium ${isActive ? "bg-white/10 text-white" : "text-lateral-texto hover:bg-white/5 hover:text-white"}`;
+
+// Menú lateral oscuro fijo; en menos de 768 px se pliega en un botón. Abajo: el usuario y "Salir".
+export default function MenuLateral() {
+  const { nombre, usuario, rol, salir } = useSesion();
+  const [abierto, setAbierto] = useState(false);
+  const { pathname } = useLocation();
+
+  useEffect(() => setAbierto(false), [pathname]);
+
+  const enlaces = ENLACES.filter((e) => !e.soloAdmin || rol === "admin");
+  return (
+    <aside className="bg-lateral text-lateral-texto md:sticky md:top-0 md:flex md:h-screen md:w-56 md:shrink-0 md:flex-col">
+      <div className="flex items-center justify-between px-4 py-2 md:py-5">
+        <span className="flex items-center gap-2 text-base font-semibold text-white">
+          <img src="/vigia.svg" alt="" width="28" height="28" />
+          Vigía
+        </span>
+        <button
+          type="button"
+          aria-label={abierto ? "Cerrar menú" : "Abrir menú"}
+          aria-expanded={abierto}
+          aria-controls="menu-contenido"
+          onClick={() => setAbierto((v) => !v)}
+          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-lateral-texto hover:bg-white/5 hover:text-white md:hidden"
+        >
+          {abierto ? <X aria-hidden="true" size={22} /> : <Menu aria-hidden="true" size={22} />}
+        </button>
+      </div>
+      <div id="menu-contenido" className={`${abierto ? "flex" : "hidden"} flex-col px-2 pb-3 md:flex md:flex-1 md:pb-4`}>
+        <nav aria-label="Principal" className="flex flex-col gap-1">
+          {enlaces.map(({ a, texto, Icono, fin }) => (
+            <NavLink key={a} to={a} end={fin} className={claseEnlace}>
+              <Icono aria-hidden="true" size={18} />
+              {texto}
+            </NavLink>
+          ))}
+        </nav>
+        <div className="mt-4 border-t border-white/10 px-1 pt-3 md:mt-auto">
+          <p className="truncate px-2 text-sm text-white" title={usuario ?? ""}>{nombre ?? usuario}</p>
+          <p className="px-2 text-xs capitalize">{rol}</p>
+          <button
+            type="button"
+            onClick={salir}
+            className="mt-2 flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-sm font-medium text-lateral-texto hover:bg-white/5 hover:text-white"
+          >
+            <LogOut aria-hidden="true" size={18} />
+            Salir
+          </button>
+        </div>
+      </div>
+    </aside>
+  );
+}

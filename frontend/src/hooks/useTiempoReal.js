@@ -4,7 +4,7 @@ import { aplicarAlarma } from "../utils/grilla.js";
 import { aplicarRonda, fusionarFoto } from "../utils/fusion.js";
 import { crearRecargaAgrupada } from "../utils/recargaAgrupada.js";
 import { edadSegundos, estadoFrescura } from "../utils/frescura.js";
-import { pedirJson } from "./useApi.js";
+import { avisarSinSesion, pedirJson } from "./useApi.js";
 
 // Estado en vivo: al conectar (y al reconectar) pide /api/ahora y reemplaza todo lo que tenía; luego aplica los
 // cambios que llegan por socket. El tamaño no crece: la grilla mantiene su ventana y las alarmas se reemplazan
@@ -49,6 +49,7 @@ export function useTiempoReal() {
         cargando = false;
         bufer = [];
         setError(err);
+        if (err?.tipo === "sin_sesion") return; // la interfaz va a /entrar; no hay nada que reintentar
         // Con el socket conectado no habra otra conexion que dispare la recarga: reintenta con espera creciente.
         if (socket.connected) {
           temporizador = setTimeout(cargar, Math.min(30000, 1000 * 2 ** intentos));
@@ -70,7 +71,19 @@ export function useTiempoReal() {
       setConectado(false);
       clearTimeout(temporizador);
     });
-    socket.on("connect_error", () => setConectado(false));
+    // Sin sesión el servidor rechaza el apretón ("sin_sesion") o corta el socket ("sesion_vencida"): no se reconecta
+    // en bucle; se avisa y la interfaz lleva a /entrar.
+    const sinSesion = () => {
+      setConectado(false);
+      clearTimeout(temporizador);
+      socket.disconnect();
+      avisarSinSesion();
+    };
+    socket.on("connect_error", (err) => {
+      if (err?.message === "sin_sesion") sinSesion();
+      else setConectado(false);
+    });
+    socket.on("sesion_vencida", sinSesion);
     socket.on("ronda", (r) => {
       if (!r || typeof r !== "object") return;
       if (cargando) bufer.push({ tipo: "ronda", datos: r });

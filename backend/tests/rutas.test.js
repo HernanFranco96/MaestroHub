@@ -10,6 +10,7 @@ const motivoSalto = await conectarMongoPrueba();
 const R = motivoSalto ? null : await import("../src/repos/muestras.js");
 const E = motivoSalto ? null : await import("../src/repos/eventos.js");
 const L = motivoSalto ? null : await import("../src/repos/lecturas.js");
+const A = motivoSalto ? null : await import("../src/repos/alarmas.js");
 const { crearRutaAhora, publicarInvalidando, rondaInvalidando } = motivoSalto ? {} : await import("../src/rutas/ahora.js");
 const { crearRutaEventos } = motivoSalto ? {} : await import("../src/rutas/eventos.js");
 const { crearRutaAps } = motivoSalto ? {} : await import("../src/rutas/aps.js");
@@ -60,7 +61,7 @@ function contar(repos) {
 }
 
 async function levantar(over = {}) {
-  const repos = contar({ ...R, ...E, ...L, ...over });
+  const repos = contar({ ...R, ...E, ...L, ...A, ...over });
   const colector = { estado: () => ({ ultimaRondaTs: ultimaRonda, ultimaExitosaTs: ultimaRonda, ultimoError: null, rondasHoy: 1, huecosHoy: 0, apsEnLinea: 0 }) };
   const motor = { olvidarEvento: (...a) => { olvidados.push(a); } };
   const app = express();

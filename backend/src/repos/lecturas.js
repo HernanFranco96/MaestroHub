@@ -35,6 +35,23 @@ export function filtroEventos({ desde, hasta, torre, clase, estado, mac, inciden
   return filtro;
 }
 
+// Filtro de la lista de alarmas. `estado` es el del evento guardado en la alarma (evento.estado); `cerrada` es aparte.
+export function filtroAlarmas({ desde, hasta, red, torre, mac, clase, causa, estado }) {
+  const filtro = {};
+  if (desde != null || hasta != null) {
+    filtro.inicioTs = {};
+    if (desde != null) filtro.inicioTs.$gte = desde;
+    if (hasta != null) filtro.inicioTs.$lte = hasta;
+  }
+  if (red != null) filtro.red = red;
+  if (torre != null) filtro.torre = torre;
+  if (mac != null) filtro.mac = mac;
+  if (clase != null) filtro.clase = clase;
+  if (causa != null) filtro["clasificacion.causa"] = causa;
+  if (estado != null) filtro["evento.estado"] = estado;
+  return filtro;
+}
+
 // Conteos acotados: nunca recorren más de MAX_CONTEO documentos, por índice (mac/torre + inicioTs).
 export const MAX_CONTEO = 1000;
 export async function contarEventos(filtro) {
@@ -126,10 +143,10 @@ export async function leerMetricasDeAp(mac, desde, hasta) {
 
 // --- Acciones del operador. Toda escritura lleva maxTimeMS y filtra por el estado que espera. ---
 
-export async function reconocerEventoAbierto(id) {
+export async function reconocerEventoAbierto(id, usuario = null, ts = null) {
   const r = await Evento.collection.updateOne(
     { _id: id, estado: "abierto" },
-    { $set: { estado: "reconocido" }, $unset: { avisoReabre: "" } },
+    { $set: { estado: "reconocido", reconocidoPor: usuario, reconocidoTs: ts }, $unset: { avisoReabre: "" } },
     { maxTimeMS: MAX_TIME_MS },
   );
   return r.modifiedCount === 1;
@@ -179,12 +196,12 @@ export async function reconocerIncidenteAbierto(id) {
   return r.modifiedCount === 1;
 }
 
-export async function reconocerEventosAbiertos(ids) {
+export async function reconocerEventosAbiertos(ids, usuario = null, ts = null) {
   const lista = ids.slice(0, MAX_IDS);
   if (!lista.length) return;
   await Evento.collection.updateMany(
     { _id: { $in: lista }, estado: "abierto" },
-    { $set: { estado: "reconocido" }, $unset: { avisoReabre: "" } },
+    { $set: { estado: "reconocido", reconocidoPor: usuario, reconocidoTs: ts }, $unset: { avisoReabre: "" } },
     { maxTimeMS: MAX_TIME_MS },
   );
 }

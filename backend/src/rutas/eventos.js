@@ -1,11 +1,12 @@
 // Eventos e incidentes: lectura, CSV y acciones del operador (reconocer, cerrar).
 // Va detrás de exigirSesion (app.js); las acciones vuelven a exigir req.usuario por si el router se monta sin ella.
-import { Router } from "express";
+import express, { Router } from "express";
 import {
-  CLASES, ESTADOS, ID_EVENTO_RE, ID_INCIDENTE_RE, MAC_RE, ErrorHttp, conId, crearManejar, entero, enLista, leerQuery, malPedido, texto, validarParam,
+  CLASES, ESTADOS, ID_EVENTO_RE, ID_INCIDENTE_RE, MAC_RE, ErrorHttp, conId, crearManejar, entero, enLista, erroresCuerpo, leerQuery, malPedido, texto, validarParam,
 } from "./comun.js";
 import { filtroEventos, MAX_CAIDAS_SM, MAX_CSV } from "../repos/lecturas.js";
 import { VENTANA_INICIO_MS, clientesAlCerrar, clientesAlLeer } from "../motor/clientesEvento.js";
+import { asegurarAlarma, leerClasificacion } from "./alarmas.js";
 import loggerPorDefecto from "../config/logger.js";
 
 const LIMITE_MAXIMO = 200;
@@ -57,6 +58,12 @@ function leerFiltros(q) {
 function conUsuario(req, res, next) {
   if (!req.usuario?.usuario) return res.status(401).json({ error: "sin_sesion" });
   return next();
+}
+
+// El cuerpo de reconocer es opcional: sin cuerpo (o vacío) solo reconoce; con cuerpo, { causa, nota? } se valida antes de tocar nada.
+function clasificacionOpcional(body) {
+  if (body === undefined || (body && typeof body === "object" && !Array.isArray(body) && !Object.keys(body).length)) return null;
+  return leerClasificacion(body);
 }
 
 export function crearRutaEventos({ repos, motor, anillo, ahora = () => Date.now(), alCambiar = () => {}, logger = loggerPorDefecto }) {
@@ -169,16 +176,34 @@ export function crearRutaEventos({ repos, motor, anillo, ahora = () => Date.now(
     }
   }
 
-  router.post("/eventos/:id/reconocer", conUsuario, manejar(async (req, res) => {
+  // Alarmas de estos eventos: se crean si el armador todavía no lo hizo, quedan marcadas como reconocidas (las de `reconocer`)
+  // y, si el operador eligió causa, clasificadas. Sin clasificación un fallo solo se registra: el reconocimiento ya está hecho.
+  async function alarmasDeReconocer({ reconocer, clasificar, clasificacion, usuario, ts }) {
+    try {
+      const existen = [];
+      for (const id of new Set([...reconocer, ...clasificar])) if (await asegurarAlarma(repos, id, ts)) existen.push(id);
+      await repos.marcarAlarmasReconocidas(reconocer.filter((id) => existen.includes(id)), usuario, ts);
+      if (clasificacion) for (const id of clasificar.filter((x) => existen.includes(x))) await repos.clasificarAlarma(id, { ...clasificacion, usuario, ts });
+    } catch (err) {
+      if (clasificacion) throw err;
+      logger.warn({ err }, "Eventos: no se pudo marcar el reconocimiento en las alarmas");
+    }
+  }
+
+  router.post("/eventos/:id/reconocer", conUsuario, express.json({ limit: "10kb" }), manejar(async (req, res) => {
     const id = validarParam(req.params.id, ID_EVENTO_RE);
+    const clasificacion = clasificacionOpcional(req.body);
     const evento = await repos.leerResumenEvento(id);
     if (!evento) throw new ErrorHttp(404, "evento_no_encontrado");
     if (evento.estado === "cerrado") throw new ErrorHttp(409, "evento_cerrado");
-    if (evento.estado === "abierto" && !(await repos.reconocerEventoAbierto(id))) {
+    const usuario = req.usuario.usuario;
+    const ts = ahora();
+    if (evento.estado === "abierto" && !(await repos.reconocerEventoAbierto(id, usuario, ts))) {
       // Otro lo cambió entre la lectura y la escritura: solo un cierre es un conflicto.
       const actual = await repos.leerResumenEvento(id);
       if (actual?.estado === "cerrado") throw new ErrorHttp(409, "evento_cerrado");
     }
+    await alarmasDeReconocer({ reconocer: [id], clasificar: clasificacion ? [id] : [], clasificacion, usuario, ts });
     alCambiar();
     res.json({ id, estado: "reconocido" });
   }));
@@ -197,16 +222,24 @@ export function crearRutaEventos({ repos, motor, anillo, ahora = () => Date.now(
     res.json({ id, estado: "cerrado", cierre: "operador", finTs });
   }));
 
-  router.post("/incidentes/:id/reconocer", conUsuario, manejar(async (req, res) => {
+  router.post("/incidentes/:id/reconocer", conUsuario, express.json({ limit: "10kb" }), manejar(async (req, res) => {
     const id = validarParam(req.params.id, ID_INCIDENTE_RE);
+    const clasificacion = clasificacionOpcional(req.body);
     const incidente = await repos.leerIncidente(id);
     if (!incidente) throw new ErrorHttp(404, "incidente_no_encontrado");
     if (incidente.estado === "cerrado") throw new ErrorHttp(409, "incidente_cerrado");
+    const usuario = req.usuario.usuario;
+    const ts = ahora();
+    const eventoIds = incidente.eventoIds ?? [];
+    // Los eventos que siguen en curso (abiertos o ya reconocidos) quedan reconocidos; la causa va a todas las alarmas del incidente.
+    const enCurso = (await repos.leerEventosIncidente(eventoIds)).filter((e) => e.estado !== "cerrado").map((e) => e._id);
     if (incidente.estado === "abierto") await repos.reconocerIncidenteAbierto(id);
-    await repos.reconocerEventosAbiertos(incidente.eventoIds ?? []);
+    await repos.reconocerEventosAbiertos(eventoIds, usuario, ts);
+    await alarmasDeReconocer({ reconocer: enCurso, clasificar: clasificacion ? eventoIds : [], clasificacion, usuario, ts });
     alCambiar();
     res.json({ id, estado: "reconocido" });
   }));
 
+  router.use(erroresCuerpo); // errores de lectura del cuerpo
   return router;
 }

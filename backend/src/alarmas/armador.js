@@ -20,7 +20,7 @@ export const MAX_RONDAS_POR_TICK = 240;
 
 const mayus = (m) => (typeof m === "string" ? m.toUpperCase() : m);
 
-function docNuevo(evento, identidad, ahora) {
+export function docAlarmaNueva(evento, identidad, ahora) {
   const { desde, hasta, recortada } = ventanaAlarma(evento);
   const id = identidad
     ? { nombre: identidad.nombre ?? null, ip: identidad.ip ?? null, modelo: identidad.modelo ?? null, firmware: identidad.firmware ?? null, torre: identidad.torre ?? null, red: identidad.red ?? null }
@@ -71,7 +71,7 @@ export function crearArmadorAlarmas({
           const completo = await repos.leerEvento(ev._id);
           if (!completo) continue;
           const identidad = await repos.leerIdentidad(ev.mac);
-          if (await repos.crearAlarmaSiFalta(docNuevo(completo, identidad, ahora))) logger.info({ id: ev._id }, "Alarmas: alarma creada");
+          if (await repos.crearAlarmaSiFalta(docAlarmaNueva(completo, identidad, ahora))) logger.info({ id: ev._id }, "Alarmas: alarma creada");
         } else if (previa.cerrada && ventanaAlarma(ev).hasta > previa.hasta) {
           if (await repos.reabrirAlarma(ev._id)) logger.info({ id: ev._id }, "Alarmas: el evento siguió; la alarma se reabre");
         }

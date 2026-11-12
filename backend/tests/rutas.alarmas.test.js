@@ -1,0 +1,259 @@
+// API de alarmas: lista, detalle, clasificación y reconocer con causa y nota. Mongo de prueba.
+import { describe, it, before, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import express from "express";
+import mongoose from "mongoose";
+import { conectarMongoPrueba } from "./conectarMongo.js";
+
+const motivoSalto = await conectarMongoPrueba();
+const R = motivoSalto ? null : await import("../src/repos/muestras.js");
+const E = motivoSalto ? null : await import("../src/repos/eventos.js");
+const L = motivoSalto ? null : await import("../src/repos/lecturas.js");
+const A = motivoSalto ? null : await import("../src/repos/alarmas.js");
+const U = motivoSalto ? null : await import("../src/repos/usuarios.js");
+const RS = motivoSalto ? null : await import("../src/repos/sesiones.js");
+const { hashClave } = await import("../src/auth/claves.js");
+const { crearSesiones, exigirMismoOrigen } = await import("../src/auth/sesiones.js");
+const { crearRutaSesion } = await import("../src/rutas/sesion.js");
+const { crearRutaEventos } = await import("../src/rutas/eventos.js");
+const { crearRutaAlarmas } = await import("../src/rutas/alarmas.js");
+const { CAUSAS, CLAVES_CAUSA } = await import("../src/alarmas/causas.js");
+
+const db = () => mongoose.connection.db;
+const MIN = 60000;
+const NOW = 1793883600000;
+const M = (n) => `AA:00:00:00:00:${String(n).padStart(2, "0")}`;
+const q = encodeURIComponent;
+const mudo = { info() {}, warn() {}, error() {}, debug() {} };
+
+const evento = (mac, inicioTs, o = {}) => ({
+  _id: `${mac}|${inicioTs}`, mac, torre: "T1", nombreAp: `AP ${mac}`, clase: "clientes_en_linea", estado: "abierto",
+  inicioTs, referencia: 20, repeticiones: 1, fecha: new Date(inicioTs),
+  episodios: [{ inicioTs, finTs: null, clase: "clientes_en_linea", evidencia: { valores: [] } }], ...o,
+});
+// Una alarma mínima, con la forma que deja el armador.
+const alarma = (mac, inicioTs, o = {}) => ({
+  _id: `${mac}|${inicioTs}`, mac, nombre: `AP ${mac}`, torre: "T1", red: "R", clase: "clientes_en_linea", inicioTs, finTs: null,
+  desde: inicioTs - 6 * 3600000, hasta: inicioTs + 24 * 3600000, cerrada: false,
+  evento: { estado: "abierto", cierre: null, episodios: [], referencia: 20, incidenteId: null },
+  resumen: { clientesAntes: 20, clientesMin: 5 }, ap: { ts: [inicioTs], clientes: [5] }, clientes: [], metricas: {}, transiciones: [],
+  clasificacion: null, historialClasificacion: [], reconocidoPor: null, reconocidoTs: null, ...o,
+});
+
+let servidor, base, cookieOp, ahoraMs = NOW;
+const pedir = (ruta, { metodo = "GET", cuerpo, cookie = cookieOp, origen = new URL(base).origin, crudo } = {}) => fetch(base + ruta, {
+  method: metodo,
+  headers: { ...(origen ? { origin: origen } : {}), ...(cookie ? { cookie } : {}), ...(cuerpo !== undefined || crudo !== undefined ? { "content-type": "application/json" } : {}) },
+  body: crudo ?? (cuerpo === undefined ? undefined : JSON.stringify(cuerpo)),
+});
+async function entrar(usuario, rol) {
+  await U.crearUsuario({ usuario, nombre: usuario, rol, hash: await hashClave("clave-de-prueba") });
+  const r = await fetch(`${base}/sesion`, {
+    method: "POST", headers: { "content-type": "application/json", origin: new URL(base).origin }, body: JSON.stringify({ usuario, clave: "clave-de-prueba" }),
+  });
+  assert.equal(r.status, 200);
+  return r.headers.get("set-cookie").split(";")[0];
+}
+
+describe("api de alarmas", { skip: motivoSalto }, () => {
+  before(async () => {
+    await db().dropDatabase();
+    await R.asegurarIndices();
+    await E.asegurarIndicesEventos();
+    await A.asegurarIndicesAlarmas();
+    await U.asegurarIndicesUsuarios();
+    await RS.asegurarIndicesSesiones();
+    const repos = { ...R, ...E, ...L, ...A };
+    const app = express();
+    app.use("/api", exigirMismoOrigen);
+    const sesiones = crearSesiones({ logger: mudo });
+    app.use("/api", crearRutaSesion({ sesiones, logger: mudo }));
+    app.use("/api", sesiones.exigirSesion);
+    app.use("/api", crearRutaEventos({ repos, motor: { olvidarEvento() {} }, ahora: () => ahoraMs, logger: mudo }));
+    app.use("/api", crearRutaAlarmas({ repos, ahora: () => ahoraMs, logger: mudo }));
+    servidor = await new Promise((r) => { const x = app.listen(0, "127.0.0.1", () => r(x)); });
+    base = `http://127.0.0.1:${servidor.address().port}/api`;
+    cookieOp = await entrar("ana", "operador");
+  });
+  after(async () => {
+    await new Promise((r) => servidor.close(r));
+    await mongoose.disconnect();
+  });
+  beforeEach(async () => {
+    for (const c of ["eventos", "incidentes", "alarmas", "aps"]) await db().collection(c).deleteMany({});
+    ahoraMs = NOW;
+  });
+
+  it("causas: la lista compartida tiene las siete claves", () => {
+    assert.deepEqual(CLAVES_CAUSA, ["corte_luz", "enlace", "radio_ap", "reinicio_manual", "clientes", "desconocida", "otra"]);
+    assert.equal(CAUSAS.find((c) => c.clave === "enlace").etiqueta, "Enlace / backhaul");
+  });
+
+  it("exige sesión", async () => {
+    assert.equal((await pedir("/alarmas", { cookie: "" })).status, 401);
+  });
+
+  it("lista: filtra por causa, estado y red; pagina de a 50 con total; filas sin series", async () => {
+    const docs = [];
+    for (let i = 0; i < 53; i++) docs.push(alarma(M(1), NOW - (i + 1) * MIN, { clasificacion: i < 3 ? { causa: "corte_luz", nota: null, usuario: "x", ts: NOW } : null }));
+    docs.push(alarma(M(2), NOW - 100 * MIN, { red: "OTRA", evento: { estado: "cerrado" }, cerrada: true, finTs: NOW - 90 * MIN }));
+    await db().collection("alarmas").insertMany(docs);
+    let j = await (await pedir("/alarmas")).json();
+    assert.equal(j.total, 54);
+    assert.equal(j.filas.length, 50);
+    assert.ok(j.filas[0].inicioTs > j.filas[1].inicioTs, "orden inicioTs desc");
+    assert.deepEqual(Object.keys(j.filas[0]).sort(), ["causa", "cerrada", "clase", "clientesAntes", "clientesMin", "estado", "finTs", "id", "inicioTs", "mac", "nombre", "red", "torre"]);
+    assert.equal(j.filas[0].clientesAntes, 20);
+    assert.equal(j.filas[0].estado, "abierto");
+    j = await (await pedir("/alarmas?pagina=2")).json();
+    assert.equal(j.filas.length, 4);
+    j = await (await pedir("/alarmas?causa=corte_luz")).json();
+    assert.equal(j.total, 3);
+    assert.ok(j.filas.every((f) => f.causa === "corte_luz"));
+    j = await (await pedir("/alarmas?estado=cerrado")).json();
+    assert.deepEqual(j.filas.map((f) => [f.mac, f.estado, f.cerrada]), [[M(2), "cerrado", true]]);
+    j = await (await pedir("/alarmas?red=OTRA")).json();
+    assert.equal(j.total, 1);
+    j = await (await pedir(`/alarmas?mac=${M(2)}&desde=${NOW - 200 * MIN}&hasta=${NOW}&torre=T1&clase=clientes_en_linea`)).json();
+    assert.equal(j.total, 1);
+    for (const mal of ["causa=nada", "estado=x", "pagina=0", "foo=1", "mac=zz"]) assert.equal((await pedir(`/alarmas?${mal}`)).status, 400, mal);
+  });
+
+  it("detalle completo y 404", async () => {
+    const a = alarma(M(1), NOW - MIN);
+    await db().collection("alarmas").insertOne(a);
+    const r = await pedir(`/alarmas/${q(a._id)}`);
+    assert.equal(r.status, 200);
+    const j = await r.json();
+    assert.deepEqual(j.ap, a.ap);
+    const nf = await pedir(`/alarmas/${q(M(9) + "|1")}`);
+    assert.equal(nf.status, 404);
+    assert.deepEqual(await nf.json(), { error: "alarma_no_encontrada" });
+    assert.equal((await pedir("/alarmas/xx")).status, 400);
+  });
+
+  it("clasificar: guarda el usuario de la sesión y suma al historial; null limpia; operador puede", async () => {
+    const a = alarma(M(1), NOW - MIN);
+    await db().collection("alarmas").insertOne(a);
+    const ruta = `/alarmas/${q(a._id)}/clasificacion`;
+    assert.equal((await pedir(ruta, { metodo: "PUT", cuerpo: { causa: "enlace", nota: "cayó el backhaul" } })).status, 200);
+    let doc = await db().collection("alarmas").findOne({ _id: a._id });
+    assert.deepEqual(doc.clasificacion, { causa: "enlace", nota: "cayó el backhaul", usuario: "ana", ts: NOW });
+    ahoraMs = NOW + MIN;
+    assert.equal((await pedir(ruta, { metodo: "PUT", cuerpo: { causa: null, nota: "" } })).status, 200);
+    doc = await db().collection("alarmas").findOne({ _id: a._id });
+    assert.equal(doc.clasificacion.causa, null);
+    assert.equal(doc.historialClasificacion.length, 2);
+    assert.equal(doc.historialClasificacion[0].causa, "enlace");
+    assert.equal(doc.historialClasificacion[1].ts, NOW + MIN);
+    const lista = await (await pedir("/alarmas")).json();
+    assert.equal(lista.filas[0].causa, null);
+  });
+
+  it("clasificar: validaciones", async () => {
+    const a = alarma(M(1), NOW - MIN);
+    await db().collection("alarmas").insertOne(a);
+    const ruta = `/alarmas/${q(a._id)}/clasificacion`;
+    for (const cuerpo of [{ causa: "magia" }, { causa: 5 }, { nota: "x" }, { causa: "otra", nota: "x".repeat(501) }, { causa: "otra", nota: 7 }, { causa: "otra", otro: 1 }]) {
+      assert.equal((await pedir(ruta, { metodo: "PUT", cuerpo })).status, 400, JSON.stringify(cuerpo).slice(0, 40));
+    }
+    assert.equal((await pedir(ruta, { metodo: "PUT", crudo: "{no" })).status, 400);
+    assert.equal((await pedir(ruta, { metodo: "PUT", cuerpo: { causa: "otra", nota: "x".repeat(500) } })).status, 200);
+    assert.equal((await pedir(ruta, { metodo: "PUT", cuerpo: { causa: "otra" }, origen: null })).status, 403, "sin Origin");
+    assert.equal((await db().collection("alarmas").findOne({ _id: a._id })).historialClasificacion.length, 1);
+  });
+
+  it("clasificar vale con el evento cerrado y crea la alarma si el armador todavía no la hizo (ruling 11)", async () => {
+    await db().collection("aps").insertOne({ _id: M(1), nombre: "Sector A", ip: "10.0.0.1", modelo: "F300", firmware: "4.7", torre: "T1", red: "R" });
+    const e = evento(M(1), NOW - 30 * MIN, { estado: "cerrado", finTs: NOW - 10 * MIN });
+    await db().collection("eventos").insertOne(e);
+    const r = await pedir(`/alarmas/${q(e._id)}/clasificacion`, { metodo: "PUT", cuerpo: { causa: "radio_ap", nota: "n" } });
+    assert.equal(r.status, 200);
+    const doc = await db().collection("alarmas").findOne({ _id: e._id });
+    assert.equal(doc.clasificacion.causa, "radio_ap");
+    assert.equal(doc.nombre, "Sector A");
+    assert.equal(doc.evento.estado, "cerrado");
+    assert.equal(doc.cerrada, false, "el armador la cierra y completa después");
+    const nf = await pedir(`/alarmas/${q(M(9) + "|1")}/clasificacion`, { metodo: "PUT", cuerpo: { causa: "otra" } });
+    assert.equal(nf.status, 404);
+    assert.deepEqual(await nf.json(), { error: "alarma_no_encontrada" });
+  });
+
+  it("reconocer con causa y nota: evento reconocido con usuario, alarma clasificada y marcada", async () => {
+    const e = evento(M(1), NOW - 5 * MIN);
+    await db().collection("eventos").insertOne(e);
+    await db().collection("alarmas").insertOne(alarma(M(1), NOW - 5 * MIN));
+    const r = await pedir(`/eventos/${q(e._id)}/reconocer`, { metodo: "POST", cuerpo: { causa: "corte_luz", nota: "sin luz en la torre" } });
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { id: e._id, estado: "reconocido" });
+    const ev = await db().collection("eventos").findOne({ _id: e._id });
+    assert.equal(ev.estado, "reconocido");
+    assert.equal(ev.reconocidoPor, "ana");
+    assert.equal(ev.reconocidoTs, NOW);
+    const al = await db().collection("alarmas").findOne({ _id: e._id });
+    assert.equal(al.clasificacion.causa, "corte_luz");
+    assert.equal(al.clasificacion.nota, "sin luz en la torre");
+    assert.equal(al.reconocidoPor, "ana");
+    assert.equal(al.reconocidoTs, NOW);
+    assert.equal(al.evento.estado, "reconocido");
+    assert.equal((await (await pedir("/alarmas?estado=reconocido")).json()).total, 1);
+  });
+
+  it("reconocer sin alarma la crea (ruling 11); sin cuerpo sigue funcionando como hoy", async () => {
+    const e = evento(M(1), NOW - 5 * MIN);
+    await db().collection("eventos").insertOne(e);
+    const r = await pedir(`/eventos/${q(e._id)}/reconocer`, { metodo: "POST" });
+    assert.equal(r.status, 200);
+    assert.equal((await db().collection("eventos").findOne({ _id: e._id })).estado, "reconocido");
+    const al = await db().collection("alarmas").findOne({ _id: e._id });
+    assert.ok(al, "alarma creada");
+    assert.equal(al.clasificacion, null);
+    assert.equal(al.reconocidoPor, "ana");
+    ahoraMs = NOW + MIN;
+    assert.equal((await pedir(`/eventos/${q(e._id)}/reconocer`, { metodo: "POST", cuerpo: {} })).status, 200, "cuerpo vacío");
+    assert.equal((await db().collection("eventos").findOne({ _id: e._id })).reconocidoTs, NOW, "no se pisa");
+  });
+
+  it("reconocer: causa inválida o nota larga dan 400 y no cambian nada", async () => {
+    const e = evento(M(1), NOW - 5 * MIN);
+    await db().collection("eventos").insertOne(e);
+    for (const cuerpo of [{ causa: "magia" }, { causa: "otra", nota: "x".repeat(501) }, { nota: "sola" }, { causa: "otra", zzz: 1 }]) {
+      assert.equal((await pedir(`/eventos/${q(e._id)}/reconocer`, { metodo: "POST", cuerpo })).status, 400, JSON.stringify(cuerpo).slice(0, 40));
+    }
+    assert.equal((await db().collection("eventos").findOne({ _id: e._id })).estado, "abierto");
+    assert.equal(await db().collection("alarmas").countDocuments({}), 0);
+  });
+
+  it("reconocer un evento ya reconocido igual clasifica; cerrado sigue en 409", async () => {
+    const e = evento(M(1), NOW - 5 * MIN, { estado: "reconocido" });
+    await db().collection("eventos").insertOne(e);
+    assert.equal((await pedir(`/eventos/${q(e._id)}/reconocer`, { metodo: "POST", cuerpo: { causa: "clientes" } })).status, 200);
+    assert.equal((await db().collection("alarmas").findOne({ _id: e._id })).clasificacion.causa, "clientes");
+    await db().collection("eventos").updateOne({ _id: e._id }, { $set: { estado: "cerrado", finTs: NOW } });
+    assert.equal((await pedir(`/eventos/${q(e._id)}/reconocer`, { metodo: "POST", cuerpo: { causa: "otra" } })).status, 409);
+  });
+
+  it("reconocer incidente con causa: la aplica a todas sus alarmas, creando las que faltan", async () => {
+    const a = evento(M(1), NOW - 10 * MIN, { incidenteId: "torre|T1|1" });
+    const b = evento(M(2), NOW - 9 * MIN, { incidenteId: "torre|T1|1" });
+    const c = evento(M(3), NOW - 9 * MIN, { incidenteId: "torre|T1|1", estado: "cerrado", finTs: NOW - MIN });
+    await db().collection("eventos").insertMany([a, b, c]);
+    await db().collection("incidentes").insertOne({ _id: "torre|T1|1", alcance: "torre", clave: "T1", estado: "abierto", inicioTs: NOW - 10 * MIN, eventoIds: [a._id, b._id, c._id], repeticiones: 1, fecha: new Date() });
+    await db().collection("alarmas").insertOne(alarma(M(1), NOW - 10 * MIN));
+    const id = q("torre|T1|1");
+    const r = await pedir(`/incidentes/${id}/reconocer`, { metodo: "POST", cuerpo: { causa: "corte_luz" } });
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { id: "torre|T1|1", estado: "reconocido" });
+    const als = await db().collection("alarmas").find({}).sort({ _id: 1 }).toArray();
+    assert.equal(als.length, 3);
+    assert.ok(als.every((x) => x.clasificacion.causa === "corte_luz" && x.clasificacion.usuario === "ana"));
+    const evs = await db().collection("eventos").find({}).sort({ _id: 1 }).toArray();
+    assert.deepEqual(evs.map((x) => x.estado), ["reconocido", "reconocido", "cerrado"]);
+    assert.deepEqual(evs.map((x) => x.reconocidoPor ?? null), ["ana", "ana", null]);
+    const porMac = Object.fromEntries(als.map((x) => [x.mac, x]));
+    assert.equal(porMac[M(1)].reconocidoPor, "ana");
+    assert.equal(porMac[M(3)].reconocidoPor, null, "el cerrado no se reconoce");
+    assert.equal((await pedir(`/incidentes/${id}/reconocer`, { metodo: "POST", cuerpo: { causa: "x" } })).status, 400);
+    assert.equal((await pedir(`/incidentes/${id}/reconocer`, { metodo: "POST" })).status, 200, "sin cuerpo, como hoy");
+  });
+});

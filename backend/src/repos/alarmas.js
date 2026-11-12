@@ -135,3 +135,17 @@ export async function clasificarAlarma(id, { causa, nota, usuario, ts }) {
   );
   return r.matchedCount === 1;
 }
+
+// Total para la paginación (acotado: nunca cuenta más de MAX_TOTAL).
+const MAX_TOTAL = 100000;
+export async function contarAlarmas(filtro) {
+  return Alarma.collection.countDocuments(filtro, { limit: MAX_TOTAL, maxTimeMS: MAX_TIME_LISTA_MS });
+}
+
+// Marca el reconocimiento en las alarmas de estos eventos: quién y cuándo (solo la primera vez) y el estado del evento que
+// guardan, para que la lista no espere al armador.
+export async function marcarAlarmasReconocidas(ids, usuario, ts) {
+  if (!ids?.length) return;
+  await Alarma.collection.updateMany({ _id: { $in: ids }, reconocidoPor: null }, { $set: { reconocidoPor: usuario ?? null, reconocidoTs: ts } }, { maxTimeMS: MAX_TIME_MS });
+  await Alarma.collection.updateMany({ _id: { $in: ids }, "evento.estado": "abierto" }, { $set: { "evento.estado": "reconocido" } }, { maxTimeMS: MAX_TIME_MS });
+}

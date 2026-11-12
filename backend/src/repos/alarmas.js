@@ -63,8 +63,8 @@ export async function reabrirAlarma(id) {
 const subEvento = (e) => ({ estado: e.estado ?? null, cierre: e.cierre ?? null, episodios: e.episodios ?? [], referencia: e.referencia ?? null, incidenteId: e.incidenteId ?? null });
 
 // Reescribe la parte del AP (series de estado_ap y metricas_ap, transiciones de sus SM), la ventana y lo del evento.
-export async function guardarParteAp(id, { ap, metricas, transiciones, evento, desde, hasta, cerrada, completo }) {
-  const set = { ap, metricas, desde, hasta, cerrada, "completo.ap": completo?.ap === true };
+export async function guardarParteAp(id, { ap, metricas, transiciones, evento, desde, hasta, recortada, cerrada, completo }) {
+  const set = { ap, metricas, desde, hasta, recortada: recortada === true, cerrada, "completo.ap": completo?.ap === true };
   if (transiciones) set.transiciones = transiciones;
   if (completo && typeof completo.clientes === "boolean") set["completo.clientes"] = completo.clientes;
   if (evento) {
@@ -84,8 +84,13 @@ export async function agregarRondaClientes(id, ts, clientes, { rondasDesde } = {
   const sinPasar = { _id: id, rondasHasta: { $not: { $gte: ts } } };
   const nuevos = (clientes ?? []).filter((c) => c.nuevo);
   const existentes = (clientes ?? []).filter((c) => !c.nuevo && (c.cambios?.length || c.filas?.length));
+  // Dos escrituras (Mongo no deja tocar `clientes` y `clientes.$[c]` en la misma). La primera exige además que ningún cliente
+  // nuevo esté ya: dos armadores a la vez no pueden dejar dos entradas con la misma MAC. Queda un hueco para un solo armador:
+  // si la primera se aplica y la segunda falla, el lote se rehace en el próximo tick y esa primera ya no coincide (devuelve
+  // false, el armador rehace su estado del documento y sigue).
   if (nuevos.length) {
-    const r = await Alarma.collection.updateOne(sinPasar, { $push: { clientes: { $each: nuevos.map((c) => clienteNuevo(c.mac, c)) } } });
+    const filtro = { ...sinPasar, "clientes.mac": { $nin: nuevos.map((c) => c.mac) } };
+    const r = await Alarma.collection.updateOne(filtro, { $push: { clientes: { $each: nuevos.map((c) => clienteNuevo(c.mac, c)) } } });
     if (r.matchedCount !== 1) return false;
   }
   const push = {};

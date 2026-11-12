@@ -15,18 +15,20 @@ const MARGEN_MS = 60000; // una ronda de diferencia en los bordes de la ventana
 // Pasada esta espera después de `hasta`, las rondas que faltan ya no van a llegar (se graban en el momento): cierra igual.
 const ESPERA_RONDAS_MS = HORA_MS;
 const RONDAS_POR_ESCRITURA = 30;
+// Rondas leídas como mucho por tick (2 h de historia): acota la CPU de un tick; lo que falta sigue en el próximo.
+export const MAX_RONDAS_POR_TICK = 240;
 
 const mayus = (m) => (typeof m === "string" ? m.toUpperCase() : m);
 
 function docNuevo(evento, identidad, ahora) {
-  const { desde, hasta } = ventanaAlarma(evento);
+  const { desde, hasta, recortada } = ventanaAlarma(evento);
   const id = identidad
     ? { nombre: identidad.nombre ?? null, ip: identidad.ip ?? null, modelo: identidad.modelo ?? null, firmware: identidad.firmware ?? null, torre: identidad.torre ?? null, red: identidad.red ?? null }
     : null;
   return {
     _id: evento._id, mac: evento.mac, nombre: id?.nombre ?? evento.nombreAp ?? null, torre: evento.torre ?? id?.torre ?? null, red: id?.red ?? null,
     identidad: id, clase: evento.clase ?? null, inicioTs: evento.inicioTs ?? inicioEvento(evento), finTs: evento.finTs ?? null,
-    desde, hasta, cerrada: false, creada: ahora,
+    desde, hasta, recortada, cerrada: false, creada: ahora,
     ap: serieAp([], desde, hasta), metricas: serieMetricas([]), transiciones: [], clientes: [],
     rondasDesde: null, rondasHasta: null, huecosRondas: 0, completo: { ap: false, clientes: false },
     evento: { estado: evento.estado ?? null, cierre: evento.cierre ?? null, episodios: evento.episodios ?? [], referencia: evento.referencia ?? null, incidenteId: evento.incidenteId ?? null },
@@ -37,15 +39,22 @@ function docNuevo(evento, identidad, ahora) {
 
 export function crearArmadorAlarmas({
   repos, dirRondas, reloj = Date.now, logger = loggerPorDefecto, leerConfig, cadaMs = 300000, buscarDesdeMs = 25 * HORA_MS, rondas = modRondas,
+  maxRondasPorTick = MAX_RONDAS_POR_TICK,
 }) {
   const estados = new Map(); // id de alarma -> Map(mac -> último estado del cliente); se rehace del documento si falta
   let enCurso = null;
   let temporizador = null;
   let parando = false;
 
+  // null si no se pudo leer la configuración: sin la lista de excluidos no se crea ninguna alarma en este tick.
   async function excluidos() {
-    const cfg = leerConfig ? await leerConfig() : null;
-    return new Set((cfg?.excluidos ?? []).map(mayus));
+    try {
+      const cfg = leerConfig ? await leerConfig() : null;
+      return new Set((cfg?.excluidos ?? []).map(mayus));
+    } catch (err) {
+      logger.error({ err }, "Alarmas: no se pudo leer la configuración; este tick no crea alarmas nuevas");
+      return null;
+    }
   }
 
   // (1) Crear las que faltan y reabrir las cerradas cuyo evento siguió.
@@ -58,7 +67,7 @@ export function crearArmadorAlarmas({
       try {
         const previa = previas.get(ev._id);
         if (!previa) {
-          if (!(ev.inicioTs >= desde) || fuera.has(mayus(ev.mac))) continue;
+          if (!fuera || !(ev.inicioTs >= desde) || fuera.has(mayus(ev.mac))) continue;
           const completo = await repos.leerEvento(ev._id);
           if (!completo) continue;
           const identidad = await repos.leerIdentidad(ev.mac);
@@ -78,9 +87,9 @@ export function crearArmadorAlarmas({
     for (const al of await repos.leerAlarmasAbiertas()) {
       try {
         const evento = await repos.leerEvento(al._id);
-        const { desde, hasta } = evento ? ventanaAlarma(evento) : al;
-        trabajo.push({ al, evento, desde, hasta, rondasDesde: al.rondasDesde ?? null, rondasHasta: al.rondasHasta ?? null,
-          lote: new Map(), loteRondas: 0, loteDesde: null, pendiente: null, falla: false,
+        const { desde, hasta, recortada } = evento ? ventanaAlarma(evento) : al;
+        trabajo.push({ al, evento, desde, hasta, recortada: recortada === true, rondasDesde: al.rondasDesde ?? null, rondasHasta: al.rondasHasta ?? null,
+          lote: new Map(), loteRondas: 0, loteDesde: null, pendiente: null, falla: false, quedan: false,
         });
       } catch (err) {
         logger.error({ err, id: al._id }, "Alarmas: no se pudo leer el evento de la alarma");
@@ -145,10 +154,16 @@ export function crearArmadorAlarmas({
     const hasta = Math.min(ahora, Math.max(...trabajo.map((t) => t.hasta)));
     if (!(hasta > desde)) return;
     const lista = await rondas.listarRondas(dirRondas, desde + 1, hasta);
+    let leidas = 0;
     for (const ts of lista) {
       if (parando) break;
       const quienes = trabajo.filter((t) => !t.falla && ts > pisos.get(t) && ts >= t.desde && ts <= t.hasta);
       if (!quienes.length) continue;
+      if (leidas >= maxRondasPorTick) {
+        for (const t of quienes) t.quedan = true; // siguen en el próximo tick: todavía no se pueden cerrar
+        continue;
+      }
+      leidas++;
       const ronda = await rondas.leerRonda(dirRondas, ts);
       for (const t of quienes) {
         try {
@@ -182,12 +197,14 @@ export function crearArmadorAlarmas({
     const transiciones = await repos.leerTransicionesAp(al.mac, desde, tope);
     const ap = serieAp(estadosAp, desde, hasta);
     const rondasCubren = t.rondasHasta != null && t.rondasHasta >= hasta - MARGEN_MS;
-    const cerrada = !t.falla && ahora > hasta && (rondasCubren || ahora > hasta + ESPERA_RONDAS_MS);
+    const cerrada = !t.falla && !t.quedan && ahora > hasta && (rondasCubren || ahora > hasta + ESPERA_RONDAS_MS);
     const completo = {
       ap: ap.ts.length > 0 && ap.ts[0] <= desde + MARGEN_MS,
       clientes: t.rondasDesde != null && t.rondasDesde <= desde + MARGEN_MS && (!cerrada || rondasCubren),
     };
-    await repos.guardarParteAp(al._id, { ap, metricas: serieMetricas(metricasAp), transiciones: listaTransiciones(transiciones), evento, desde, hasta, cerrada, completo });
+    await repos.guardarParteAp(al._id, {
+      ap, metricas: serieMetricas(metricasAp), transiciones: listaTransiciones(transiciones), evento, desde, hasta, recortada: t.recortada, cerrada, completo,
+    });
     if (cerrada) {
       estados.delete(al._id);
       logger.info({ id: al._id }, "Alarmas: alarma cerrada");

@@ -47,10 +47,11 @@ async function evento(mac, inicioTs, extra = {}) {
   return _id;
 }
 
-function armador({ ahora, excluidos = [], rondas, logger = mudo } = {}) {
+function armador({ ahora, excluidos = [], rondas, logger = mudo, leerConfig, over = {}, ...resto } = {}) {
   const reloj = { t: ahora };
   const a = crearArmadorAlarmas({
-    repos: repos(), dirRondas: dir, reloj: () => reloj.t, logger, leerConfig: async () => ({ excluidos }), ...(rondas ? { rondas } : {}),
+    repos: { ...repos(), ...over }, dirRondas: dir, reloj: () => reloj.t, logger, leerConfig: leerConfig ?? (async () => ({ excluidos })),
+    ...(rondas ? { rondas } : {}), ...resto,
   });
   return { a, reloj };
 }
@@ -268,7 +269,7 @@ describe("armador de alarmas", { skip: motivoSalto }, () => {
       },
     };
     // Se crea al abrirse el evento; el evento se recupera a las 24 h y la alarma se completa al pasar su ventana.
-    const { a, reloj } = armador({ ahora: inicio + 10 * MIN, rondas });
+    const { a, reloj } = armador({ ahora: inicio + 10 * MIN, rondas, maxRondasPorTick: Infinity });
     await a.tick();
     await E.cerrarEvento(id, { cierre: "recuperado", finTs: inicio + 24 * H });
     reloj.t = hasta + 10 * MIN;
@@ -335,6 +336,102 @@ describe("armador de alarmas", { skip: motivoSalto }, () => {
     const al = await A.leerAlarma(id);
     assert.deepEqual(al.ap.clientes, [4]);
     assert.equal(al.cerrada, false);
+    assert.equal(errores.length, 1);
+  });
+
+  it("dos armadores a la vez sobre la misma alarma no duplican clientes ni cambios", async () => {
+    const id = await evento("AP1", T);
+    const base = armador({ ahora: T - 7 * H });
+    await base.a.tick({ desdeTs: T - 8 * H }); // crea la alarma sin rondas todavía
+    for (let k = 0; k < 6; k++) poner(T + k * S, [apCrudo("AP1"), smCrudo("SM1", "AP1", { online: k < 3 }), smCrudo("SM2", "AP1")]);
+    const x = armador({ ahora: T + 5 * MIN });
+    const y = armador({ ahora: T + 5 * MIN });
+    await Promise.all([x.a.tick(), y.a.tick()]);
+    const al = await A.leerAlarma(id);
+    assert.deepEqual(al.clientes.map((c) => c.mac).sort(), ["SM1", "SM2"]);
+    const sm1 = al.clientes.find((c) => c.mac === "SM1");
+    assert.deepEqual(sm1.cambios, [[T, true, null], [T + 3 * S, false, null]]);
+  });
+
+  it("control optimista: un armador con una foto vieja no agrega nada sobre una alarma ya avanzada", async () => {
+    const id = await evento("AP1", T);
+    const primero = armador({ ahora: T + 10 * MIN });
+    await primero.a.tick();
+    const foto = await A.leerAlarmasAbiertas(); // antes de que haya rondas: rondasHasta null
+    for (let k = 0; k < 4; k++) poner(T + k * S, [apCrudo("AP1"), smCrudo("SM1", "AP1", { online: k < 2 })]);
+    await primero.a.tick();
+    const antes = await A.leerAlarma(id);
+    assert.equal(antes.rondasHasta, T + 3 * S);
+    const errores = [];
+    const viejo = armador({ ahora: T + 10 * MIN, over: { leerAlarmasAbiertas: async () => foto }, logger: { ...mudo, error: (...x) => errores.push(x) } });
+    await viejo.a.tick();
+    const despues = await A.leerAlarma(id);
+    assert.deepEqual(despues.clientes, antes.clientes);
+    assert.equal(despues.rondasHasta, antes.rondasHasta);
+    assert.ok(errores.length >= 1);
+    assert.equal(await A.agregarRondaClientes(id, T, [{ mac: "SM9", nuevo: true, cambios: [[T, true, null]], filas: [] }]), false);
+    assert.equal((await A.leerAlarma(id)).clientes.length, 1);
+  });
+
+  it("evento que sigue reabriéndose: hasta no pasa de inicio + 48 h y queda recortada", async () => {
+    const id = await evento("AP1", T);
+    await E.cerrarEvento(id, { cierre: "recuperado", finTs: T + 10 * MIN });
+    const { a, reloj } = armador({ ahora: T + 3 * H });
+    await a.tick();
+    let al = await A.leerAlarma(id);
+    assert.equal(al.recortada, false);
+    assert.equal(al.cerrada, true);
+    await E.reabrirEvento(id, { clase: "caida_brusca", referencia: 20, episodio: { inicioTs: T + 20 * H, finTs: null, clase: "caida_brusca" } });
+    await E.cerrarEvento(id, { cierre: "recuperado", finTs: T + 60 * H });
+    reloj.t = T + 21 * H;
+    await a.tick();
+    al = await A.leerAlarma(id);
+    assert.equal(al.hasta, T + 48 * H);
+    assert.equal(al.recortada, true);
+    assert.equal(al.cerrada, false);
+  });
+
+  it("lee como mucho maxRondasPorTick rondas por tick y sigue en el próximo, sin releer", async () => {
+    const id = await evento("AP1", T);
+    for (let k = 0; k < 5; k++) poner(T + k * S, [apCrudo("AP1"), smCrudo("SM1", "AP1", { online: k % 2 === 0 })]);
+    const leidas = [];
+    const rondas = { listarRondas: rondasReales.listarRondas, leerRonda: (d, ts) => { leidas.push(ts); return rondasReales.leerRonda(d, ts); } };
+    const { a } = armador({ ahora: T + 10 * MIN, rondas, maxRondasPorTick: 3 });
+    await a.tick();
+    assert.equal(leidas.length, 3);
+    assert.equal((await A.leerAlarma(id)).rondasHasta, T + 2 * S);
+    await a.tick();
+    assert.deepEqual(leidas, [0, 1, 2, 3, 4].map((k) => T + k * S));
+    const al = await A.leerAlarma(id);
+    assert.equal(al.rondasHasta, T + 4 * S);
+    assert.deepEqual(al.clientes[0].cambios.map((c) => c[1]), [true, false, true, false, true]);
+  });
+
+  it("con rondas pendientes por el tope no cierra aunque haya pasado la espera", async () => {
+    const id = await evento("AP1", T - 30 * H);
+    await E.cerrarEvento(id, { cierre: "recuperado", finTs: T - 29 * H });
+    for (let k = 0; k < 3; k++) poner(T - 30 * H + k * S, [apCrudo("AP1"), smCrudo("SM1", "AP1")]);
+    const { a } = armador({ ahora: T, maxRondasPorTick: 2 });
+    await a.tick({ desdeTs: T - 31 * H });
+    assert.equal((await A.leerAlarma(id)).cerrada, false);
+    await a.tick();
+    assert.equal((await A.leerAlarma(id)).cerrada, true);
+  });
+
+  it("si leerConfig falla, no crea alarmas nuevas pero sigue armando las que existen", async () => {
+    const id = await evento("AP1", T);
+    const base = armador({ ahora: T + MIN });
+    await base.a.tick();
+    await evento("AP2", T);
+    poner(T + S, [apCrudo("AP1"), smCrudo("SM1", "AP1")]);
+    await R.guardarEstados(T + S, [{ mac: "AP1", clientesOnline: 7, enLinea: true }]);
+    const errores = [];
+    const { a } = armador({ ahora: T + 5 * MIN, leerConfig: async () => { throw new Error("config"); }, logger: { ...mudo, error: (...x) => errores.push(x) } });
+    await a.tick();
+    assert.equal(await A.leerAlarma(`AP2|${T}`), null);
+    const al = await A.leerAlarma(id);
+    assert.equal(al.clientes.length, 1);
+    assert.deepEqual(al.ap.clientes, [7]);
     assert.equal(errores.length, 1);
   });
 

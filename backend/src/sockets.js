@@ -1,9 +1,10 @@
 // Publica al navegador los cambios de cada ronda y de las alarmas. No manda estado al conectar: el cliente lo pide
 // por REST (/api/ahora). Sin `cors`: el navegador llega desde el mismo origen por Nginx (en desarrollo, por el proxy de Vite).
 // Solo conecta quien trae la cookie de una sesión válida; cada 60 s se revalidan las conectadas y la que venció
-// (o cuyo usuario se desactivó) recibe `sesion_vencida` y se desconecta.
+// (o cuyo usuario se desactivó) recibe `sesion_vencida` y se desconecta. El handshake tiene que venir de este
+// mismo origen (Origin o Sec-Fetch-Site), para que una página de otro puerto del host no lea los datos.
 import { Server } from "socket.io";
-import { COOKIE, leerCookie } from "./auth/sesiones.js";
+import { COOKIE, leerCookie, mismoOrigen } from "./auth/sesiones.js";
 import loggerPorDefecto from "./config/logger.js";
 
 const EVENTOS = new Set(["ronda", "alarma"]);
@@ -13,7 +14,7 @@ export function crearSockets(server, {
   leerSesion, logger = loggerPorDefecto, programar = setInterval, cancelar = clearInterval,
 } = {}) {
   if (typeof leerSesion !== "function") throw new Error("crearSockets necesita leerSesion");
-  const io = new Server(server, { serveClient: false });
+  const io = new Server(server, { serveClient: false, allowRequest: (req, cb) => cb(null, mismoOrigen(req.headers)) });
 
   io.use(async (socket, next) => {
     try {

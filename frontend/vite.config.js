@@ -10,8 +10,9 @@ export default defineConfig({
     host: true,
     port: 5173,
     proxy: {
-      "/api": { target: proxyTarget, changeOrigin: true },
-      "/socket.io": { target: proxyTarget, changeOrigin: true, ws: true },
+      // Sin changeOrigin: el backend compara Host con Origin para aceptar escrituras y Socket.IO.
+      "/api": { target: proxyTarget },
+      "/socket.io": { target: proxyTarget, ws: true },
     },
   },
   plugins: [react(), tailwindcss()],

@@ -8,8 +8,10 @@ const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 // Sesiones de prueba: token -> usuario. leerSesion es lo único que sockets.js usa de auth.
 const validas = new Map([["tok-ana", { usuario: "ana", rol: "admin", nombre: "Ana" }]]);
 const leerSesion = async (token) => validas.get(token) ?? null;
-const conectar = (url, cookie = "vigia_sesion=tok-ana") => new Promise((resolve, reject) => {
-  const s = clienteIo(url, { transports: ["websocket"], reconnection: false, extraHeaders: cookie ? { cookie } : {} });
+// origen: por defecto el del servidor, como el navegador en una página de la app; null, sin Origin.
+const conectar = (url, cookie = "vigia_sesion=tok-ana", origen = new URL(url).origin) => new Promise((resolve, reject) => {
+  const extraHeaders = { ...(cookie ? { cookie } : {}), ...(origen ? { origin: origen } : {}) };
+  const s = clienteIo(url, { transports: ["websocket"], reconnection: false, extraHeaders });
   s.once("connect", () => resolve(s));
   s.once("connect_error", (e) => { s.close(); reject(e); });
 });
@@ -97,6 +99,21 @@ describe("sockets", () => {
     for (const cookie of [null, "otra=1", "vigia_sesion=inventada"]) {
       await assert.rejects(conectar(url, cookie), (e) => e.message === "sin_sesion", `cookie=${cookie}`);
     }
+  });
+
+  it("handshake desde otro origen o sin Origin: no conecta aunque traiga la cookie", async () => {
+    const otroPuerto = `http://127.0.0.1:${Number(new URL(url).port) + 1}`;
+    for (const origen of [otroPuerto, "null", null]) {
+      await assert.rejects(conectar(url, "vigia_sesion=tok-ana", origen), `origen=${origen}`);
+    }
+    const r = await fetch(`${url}/socket.io/?EIO=4&transport=polling`, { headers: { cookie: "vigia_sesion=tok-ana", origin: otroPuerto } });
+    assert.equal(r.status, 403);
+    const ok = await fetch(`${url}/socket.io/?EIO=4&transport=polling`, { headers: { "sec-fetch-site": "same-origin" } });
+    assert.equal(ok.status, 200, "polling del mismo origen sin Origin (Sec-Fetch-Site) sí abre el transporte");
+  });
+
+  it("cookie de sesión repetida: sin_sesion", async () => {
+    await assert.rejects(conectar(url, "vigia_sesion=tok-ana; vigia_sesion=inventada"), (e) => e.message === "sin_sesion");
   });
 
   it("si leer la sesión falla, no conecta", async () => {

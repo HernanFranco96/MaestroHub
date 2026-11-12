@@ -15,14 +15,44 @@ const ATRIBUTOS = "HttpOnly; SameSite=Strict; Path=/";
 const hashToken = (token) => createHash("sha256").update(token).digest("hex");
 
 // Valor de una cookie en el encabezado Cookie, o null. Sin dependencias: "a=1; b=2".
+// Si la cookie aparece más de una vez, null: otro sitio del mismo host (otro puerto) pudo plantar una propia
+// con otro Path para que se tome la suya en lugar de la sesión del usuario.
 export function leerCookie(encabezado, nombre) {
   if (typeof encabezado !== "string" || encabezado.length > 8192) return null;
+  let valor = null;
   for (const parte of encabezado.split(";")) {
     const i = parte.indexOf("=");
-    if (i < 0) continue;
-    if (parte.slice(0, i).trim() === nombre) return parte.slice(i + 1).trim();
+    if (i < 0 || parte.slice(0, i).trim() !== nombre) continue;
+    if (valor !== null) return null;
+    valor = parte.slice(i + 1).trim();
   }
-  return null;
+  return valor;
+}
+
+// ¿El pedido viene de una página de este mismo origen? SameSite no alcanza: otros servicios del mismo host en
+// otro puerto son "el mismo sitio". Vale el Origin cuyo host:puerto coincide con Host; sin Origin, solo
+// Sec-Fetch-Site: same-origin. Detrás de un proxy, este tiene que pasar el Host original con el puerto.
+export function mismoOrigen(headers = {}) {
+  const host = headers.host;
+  const origen = headers.origin;
+  if (typeof origen === "string" && origen !== "null") {
+    if (typeof host !== "string" || !host) return false;
+    try {
+      const url = new URL(origen);
+      return (url.protocol === "http:" || url.protocol === "https:") && url.host.toLowerCase() === host.toLowerCase();
+    } catch {
+      return false;
+    }
+  }
+  if (origen === undefined) return headers["sec-fetch-site"] === "same-origin";
+  return false;
+}
+
+const METODOS_LECTURA = new Set(["GET", "HEAD"]);
+// Todo lo que no es GET o HEAD (incluido entrar) tiene que venir de este origen; si no, 403 origen.
+export function exigirMismoOrigen(req, res, next) {
+  if (METODOS_LECTURA.has(req.method) || mismoOrigen(req.headers)) return next();
+  return res.status(403).json({ error: "origen" });
 }
 
 export const cookieSesion = (token) => `${COOKIE}=${token}; ${ATRIBUTOS}; Max-Age=${DURACION_MS / 1000}`;

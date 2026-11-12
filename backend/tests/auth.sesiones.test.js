@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import mongoose from "mongoose";
 import { conectarMongoPrueba } from "./conectarMongo.js";
-import { leerCookie, cookieSesion, cookieBorrada, exigirAdmin, HORAS_SESION } from "../src/auth/sesiones.js";
+import { leerCookie, cookieSesion, cookieBorrada, exigirAdmin, mismoOrigen, HORAS_SESION } from "../src/auth/sesiones.js";
 import { crearLimitador } from "../src/rutas/sesion.js";
 
 const motivoSalto = await conectarMongoPrueba();
@@ -22,6 +22,22 @@ describe("cookies y roles", () => {
     assert.equal(leerCookie(undefined, "vigia_sesion"), null);
     assert.equal(leerCookie("", "vigia_sesion"), null);
     assert.equal(leerCookie("sin_igual; vigia_sesion = t ", "vigia_sesion"), "t");
+    assert.equal(leerCookie("vigia_sesion=plantada; a=1; vigia_sesion=buena", "vigia_sesion"), null, "repetida: ninguna");
+  });
+
+  it("mismoOrigen: Origin con el mismo host:puerto, o sin Origin solo Sec-Fetch-Site same-origin", () => {
+    const h = "10.10.131.114:8081";
+    assert.equal(mismoOrigen({ host: h, origin: "http://10.10.131.114:8081" }), true);
+    assert.equal(mismoOrigen({ host: "Vigia.Local", origin: "https://vigia.local" }), true);
+    assert.equal(mismoOrigen({ host: h, origin: "http://10.10.131.114:8080" }), false, "otro puerto del mismo host");
+    assert.equal(mismoOrigen({ host: h, origin: "http://10.10.131.114" }), false);
+    assert.equal(mismoOrigen({ host: h, origin: "null" }), false);
+    assert.equal(mismoOrigen({ host: h, origin: "no es url" }), false);
+    assert.equal(mismoOrigen({ host: h, origin: "file://10.10.131.114:8081" }), false);
+    assert.equal(mismoOrigen({ origin: "http://10.10.131.114:8081" }), false, "sin Host");
+    assert.equal(mismoOrigen({ host: h }), false, "sin Origin ni Sec-Fetch-Site");
+    assert.equal(mismoOrigen({ host: h, "sec-fetch-site": "same-site" }), false);
+    assert.equal(mismoOrigen({ host: h, "sec-fetch-site": "same-origin" }), true);
   });
 
   it("la cookie de sesión dura 12 h y no la lee JavaScript", () => {
@@ -60,10 +76,29 @@ describe("limitador de intentos", () => {
     assert.equal(l.espera("ana", "2.2.2.2"), 60, "otro fallo seguido duplica la espera");
     for (let i = 0; i < 10; i++) { t += 3600000; l.fallo("ana", "2.2.2.2"); }
     assert.equal(l.espera("ana", "2.2.2.2"), 900, "tope de 15 min");
-    l.exito("ana", "2.2.2.2");
-    assert.equal(l.espera("ana", "2.2.2.2"), 0, "un ingreso correcto corta la racha");
-    for (let i = 0; i < 4; i++) l.fallo("ana", "2.2.2.2");
-    assert.equal(l.espera("ana", "2.2.2.2"), 0, "tras el éxito vuelve a contar desde cero");
+    l.exito("ana");
+    assert.equal(l.espera("ana", "5.5.5.5"), 0, "un ingreso correcto corta la racha del usuario");
+    assert.equal(l.espera("beto", "2.2.2.2"), 900, "pero no la de la IP");
+    for (let i = 0; i < 4; i++) l.fallo("ana", "5.5.5.5");
+    assert.equal(l.espera("ana", "5.5.5.5"), 0, "tras el éxito vuelve a contar desde cero");
+  });
+
+  it("los intentos en curso cuentan: en paralelo no se pasa del cupo", () => {
+    let t = 0;
+    const l = crearLimitador({ ahora: () => t });
+    for (let i = 0; i < 5; i++) assert.equal(l.reservar("ana", "1.1.1.1"), 0, `intento ${i + 1}`);
+    assert.equal(l.reservar("ana", "6.6.6.6"), 1, "el 6.º en curso del mismo usuario espera");
+    assert.equal(l.reservar("beto", "1.1.1.1"), 1, "y el 6.º en curso desde la misma IP también");
+    l.liberar("ana", "1.1.1.1");
+    assert.equal(l.reservar("ana", "1.1.1.1"), 0, "al terminar uno sin fallo se libera su lugar");
+    for (let i = 0; i < 5; i++) { l.fallo("ana", "1.1.1.1"); l.liberar("ana", "1.1.1.1"); }
+    assert.equal(l.reservar("ana", "1.1.1.1"), 30);
+    t += 30000;
+    assert.equal(l.reservar("ana", "7.7.7.7"), 0, "pasada la espera, un intento");
+    assert.equal(l.reservar("ana", "8.8.8.8"), 1, "solo uno a la vez después de una espera");
+    l.liberar("ana", "7.7.7.7");
+    l.exito("ana");
+    assert.equal(l.reservar("ana", "8.8.8.8"), 0);
   });
 
   it("5 fallos seguidos desde una IP con usuarios distintos bloquean la IP", () => {

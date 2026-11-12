@@ -24,7 +24,7 @@ import { crearRutaReportes } from "./src/rutas/reportes.js";
 import { crearSockets } from "./src/sockets.js";
 import { asegurarIndicesUsuarios } from "./src/repos/usuarios.js";
 import { asegurarIndicesSesiones } from "./src/repos/sesiones.js";
-import { crearSesiones } from "./src/auth/sesiones.js";
+import { crearSesiones, exigirMismoOrigen } from "./src/auth/sesiones.js";
 import { crearRutaSesion } from "./src/rutas/sesion.js";
 import { crearRutaUsuarios } from "./src/rutas/usuarios.js";
 
@@ -84,6 +84,8 @@ app.disable("x-powered-by");
 // Un solo proxy delante (Nginx, o Vite en desarrollo): req.ip es la IP que vio él, no lo que mande el cliente en
 // X-Forwarded-For. Se usa para la espera tras intentos fallidos de entrar.
 app.set("trust proxy", 1);
+// Toda escritura (incluido entrar) tiene que venir de una página de este mismo origen: 403 si no.
+app.use("/api", exigirMismoOrigen);
 // Sin sesión: el healthcheck de Docker, la salud del colector y entrar. Todo lo demás de /api exige sesión.
 app.get("/api", (_req, res) => res.json({ status: "ok" }));
 app.use("/api", crearRutaSalud({ colector, repos }));

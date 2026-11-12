@@ -16,7 +16,7 @@ const { crearRutaAps } = motivoSalto ? {} : await import("../src/rutas/aps.js");
 const U = motivoSalto ? null : await import("../src/repos/usuarios.js");
 const RS = motivoSalto ? null : await import("../src/repos/sesiones.js");
 const { hashClave } = await import("../src/auth/claves.js");
-const { crearSesiones } = await import("../src/auth/sesiones.js");
+const { crearSesiones, exigirMismoOrigen } = await import("../src/auth/sesiones.js");
 const { crearRutaSesion } = await import("../src/rutas/sesion.js");
 
 const db = () => mongoose.connection.db;
@@ -65,6 +65,7 @@ async function levantar(over = {}) {
   const motor = { olvidarEvento: (...a) => { olvidados.push(a); } };
   const app = express();
   const logger = { info() {}, warn() {}, error() {}, debug() {} };
+  app.use("/api", exigirMismoOrigen);
   // Como en app.js: entrar sin sesión y todo lo demás detrás de exigirSesion.
   const sesiones = crearSesiones({ logger });
   app.use("/api", crearRutaSesion({ sesiones, logger }));
@@ -80,7 +81,8 @@ async function levantar(over = {}) {
 
 // Las pruebas entran con un usuario de prueba y reusan su cookie en cada pedido.
 let cookie = "";
-const pedir = (url, o = {}) => fetch(url, { ...o, headers: { cookie, ...(o.headers ?? {}) } });
+// Con el Origin del propio servidor, como el navegador en una página de la app.
+const pedir = (url, o = {}) => fetch(url, { ...o, headers: { cookie, origin: new URL(url).origin, ...(o.headers ?? {}) } });
 const get = (p) => pedir(base + p);
 const post = (p) => pedir(base + p, { method: "POST" });
 async function entrarDePrueba() {
@@ -88,7 +90,7 @@ async function entrarDePrueba() {
   await RS.asegurarIndicesSesiones();
   await U.crearUsuario({ usuario: "prueba", nombre: "Prueba", rol: "operador", hash: await hashClave("clave-de-prueba") });
   const r = await fetch(`${base}/sesion`, {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ usuario: "prueba", clave: "clave-de-prueba" }),
+    method: "POST", headers: { "content-type": "application/json", origin: new URL(base).origin }, body: JSON.stringify({ usuario: "prueba", clave: "clave-de-prueba" }),
   });
   assert.equal(r.status, 200);
   cookie = r.headers.get("set-cookie").split(";")[0];
@@ -485,7 +487,7 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
     const e = evento(M(1), NOW - MIN);
     await db().collection("eventos").insertOne(e);
     for (const p of [`/eventos/${q(e._id)}/reconocer`, `/eventos/${q(e._id)}/cerrar`, `/incidentes/${q("torre|T1|1")}/reconocer`]) {
-      const r = await fetch(base + p, { method: "POST" });
+      const r = await fetch(base + p, { method: "POST", headers: { origin: new URL(base).origin } });
       assert.equal(r.status, 401, p);
       assert.deepEqual(await r.json(), { error: "sin_sesion" });
     }

@@ -11,8 +11,8 @@ const U = motivoSalto ? null : await import("../src/repos/usuarios.js");
 const RS = motivoSalto ? null : await import("../src/repos/sesiones.js");
 const C = motivoSalto ? null : await import("../src/repos/config.js");
 const { hashClave, verificarClave } = await import("../src/auth/claves.js");
-const { crearSesiones } = await import("../src/auth/sesiones.js");
-const { crearRutaSesion } = await import("../src/rutas/sesion.js");
+const { crearSesiones, exigirMismoOrigen } = await import("../src/auth/sesiones.js");
+const { crearRutaSesion, crearLimitador } = await import("../src/rutas/sesion.js");
 const { crearRutaUsuarios } = await import("../src/rutas/usuarios.js");
 const { crearRutaConfig } = await import("../src/rutas/config.js");
 const { crearServicioConfig } = await import("../src/config/servicioConfig.js");
@@ -21,17 +21,20 @@ const db = () => mongoose.connection.db;
 const mudo = { info() {}, warn() {}, error() {}, debug() {} };
 const CLAVE = "clave-de-prueba-1";
 
-let servidor, base, reloj, sesiones;
+let servidor, base, reloj, sesiones, lim;
+// Un limitador nuevo por prueba: los fallos de una no dejan en espera a la siguiente.
+const limitador = Object.fromEntries(["espera", "reservar", "liberar", "fallo", "exito"].map((f) => [f, (...a) => lim[f](...a)]));
 
 function armarApp() {
   const app = express();
   app.set("trust proxy", 1);
+  app.use("/api", exigirMismoOrigen);
   sesiones = crearSesiones({ ahora: () => reloj });
   app.get("/api", (_req, res) => res.json({ status: "ok" }));
   const salud = Router();
   salud.get("/salud", (_req, res) => res.json({ ok: true }));
   app.use("/api", salud);
-  app.use("/api", crearRutaSesion({ sesiones, ahora: () => reloj, logger: mudo }));
+  app.use("/api", crearRutaSesion({ sesiones, ahora: () => reloj, limitador, logger: mudo }));
   app.use("/api", sesiones.exigirSesion);
   const ahora = Router();
   ahora.get("/ahora", (req, res) => res.json({ quien: req.usuario }));
@@ -43,9 +46,12 @@ function armarApp() {
 }
 
 const cookieDe = (r) => r.headers.get("set-cookie")?.split(";")[0];
-const pedir = (ruta, { metodo = "GET", cookie, cuerpo, ip } = {}) => fetch(base + ruta, {
+// origen: por defecto el del servidor (como el navegador en una página de la app); null, sin Origin.
+const pedir = (ruta, { metodo = "GET", cookie, cuerpo, ip, origen = new URL(base).origin, extra = {} } = {}) => fetch(base + ruta, {
   method: metodo,
   headers: {
+    ...extra,
+    ...(origen ? { origin: origen } : {}),
     ...(cookie ? { cookie } : {}),
     ...(cuerpo !== undefined ? { "content-type": "application/json" } : {}),
     ...(ip ? { "x-forwarded-for": ip } : {}),
@@ -76,6 +82,7 @@ describe("acceso", { skip: motivoSalto }, () => {
     await U.crearUsuario({ usuario: "ana", nombre: "Ana Pérez", rol: "admin", hash });
     await U.crearUsuario({ usuario: "beto", nombre: "Beto", rol: "operador", hash });
     reloj = Date.now();
+    lim = crearLimitador({ ahora: () => reloj });
   });
   after(async () => {
     await new Promise((r) => servidor.close(r));
@@ -175,6 +182,62 @@ describe("acceso", { skip: motivoSalto }, () => {
     assert.equal((await pedir("/ahora", { cookie: c2 })).status, 401, "la otra sesión se cerró");
     assert.equal((await pedir("/ahora", { cookie: nueva })).status, 200);
     assert.ok(await verificarClave("nueva-clave-larga", (await U.leerUsuario("beto")).hash));
+  });
+
+  it("escrituras desde otro origen: 403 origen, aun con la cookie", async () => {
+    const cookie = await cookieOk("ana");
+    const otroPuerto = `http://127.0.0.1:${Number(new URL(base).port) + 1}`;
+    for (const [ruta, metodo, cuerpo] of [
+      ["/sesion", "POST", { usuario: "ana", clave: CLAVE }], ["/config", "PUT", { umbrales: { caidaPct: 40 } }],
+      ["/sesion", "DELETE", undefined], ["/usuarios", "POST", { usuario: "zzz", nombre: "Z", rol: "admin", clave: CLAVE }],
+    ]) {
+      for (const [origen, extra] of [[otroPuerto, {}], ["null", {}], [null, {}], [null, { "sec-fetch-site": "same-site" }]]) {
+        const r = await pedir(ruta, { metodo, cookie, cuerpo, origen, extra });
+        assert.equal(r.status, 403, `${metodo} ${ruta} origen=${origen} ${JSON.stringify(extra)}`);
+        assert.deepEqual(await r.json(), { error: "origen" });
+      }
+    }
+    assert.equal(await db().collection("config_historial").countDocuments(), 0);
+    assert.equal(await U.leerUsuario("zzz"), null);
+    assert.equal((await pedir("/ahora", { cookie })).status, 200, "la sesión sigue: el DELETE no se aplicó");
+    assert.equal((await pedir("/ahora", { cookie, origen: otroPuerto })).status, 200, "las lecturas no se controlan");
+    const r = await pedir("/sesion", { metodo: "POST", cuerpo: { usuario: "ana", clave: CLAVE }, origen: null, extra: { "sec-fetch-site": "same-origin" } });
+    assert.equal(r.status, 200, "sin Origin vale Sec-Fetch-Site: same-origin");
+  });
+
+  it("cookie repetida (plantada desde otro puerto): sin sesión", async () => {
+    const cookie = await cookieOk("ana");
+    assert.equal((await pedir("/ahora", { cookie: `vigia_sesion=${"a".repeat(43)}; ${cookie}` })).status, 401);
+    assert.equal((await pedir("/ahora", { cookie: `${cookie}; ${cookie}` })).status, 401);
+    assert.equal((await pedir("/ahora", { cookie: `otra=1; ${cookie}` })).status, 200);
+  });
+
+  it("10 ingresos fallidos en paralelo: a lo sumo 5 se prueban, el resto 429", async () => {
+    const rs = await Promise.all(Array.from({ length: 10 }, () => entrar("ana", "mala-mala-1", "10.5.5.5")));
+    const estados = rs.map((r) => r.status);
+    const probados = estados.filter((e) => e === 401).length;
+    assert.ok(probados >= 1 && probados <= 5, `estados ${estados}`);
+    assert.equal(estados.filter((e) => e === 429).length, 10 - probados, `estados ${estados}`);
+    assert.equal((await entrar("ana", CLAVE, "10.6.6.6")).status, 429, "el usuario quedó en espera");
+  });
+
+  it("10 cambios de clave con la actual mala en paralelo: a lo sumo 5 se prueban, el resto 429", async () => {
+    const cookie = await cookieOk("beto");
+    const rs = await Promise.all(Array.from({ length: 10 }, () =>
+      pedir("/sesion/clave", { metodo: "PUT", cookie, cuerpo: { actual: "no-es-la-actual", nueva: "nueva-clave-larga" }, ip: "10.7.7.7" })));
+    const estados = rs.map((r) => r.status);
+    const probados = estados.filter((e) => e === 400).length;
+    assert.ok(probados >= 1 && probados <= 5, `estados ${estados}`);
+    assert.equal(estados.filter((e) => e === 429).length, 10 - probados, `estados ${estados}`);
+    const r = await pedir("/sesion/clave", { metodo: "PUT", cookie, cuerpo: { actual: CLAVE, nueva: "nueva-clave-larga" }, ip: "10.8.8.8" });
+    assert.equal(r.status, 429, "ni con la actual correcta mientras espera");
+  });
+
+  it("entrar bien corta la racha del usuario pero no la de la IP", async () => {
+    for (let i = 0; i < 4; i++) assert.equal((await entrar(`otro${i}`, "x-x-x-x-x", "10.9.9.9")).status, 401);
+    assert.equal((await entrar("ana", CLAVE, "10.9.9.9")).status, 200);
+    assert.equal((await entrar("otro9", "x-x-x-x-x", "10.9.9.9")).status, 401, "5.º fallo de la IP");
+    assert.equal((await entrar("ana", CLAVE, "10.9.9.9")).status, 429);
   });
 
   it("operador: PUT /api/config da 403 solo_admin y /api/usuarios también", async () => {

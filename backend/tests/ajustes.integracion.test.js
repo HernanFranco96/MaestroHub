@@ -19,7 +19,7 @@ const { crearAnilloSm } = await import("../src/colector/anilloSm.js");
 const U = motivoSalto ? null : await import("../src/repos/usuarios.js");
 const RS = motivoSalto ? null : await import("../src/repos/sesiones.js");
 const { hashClave } = await import("../src/auth/claves.js");
-const { crearSesiones } = await import("../src/auth/sesiones.js");
+const { crearSesiones, exigirMismoOrigen } = await import("../src/auth/sesiones.js");
 const { crearRutaSesion } = await import("../src/rutas/sesion.js");
 
 const db = () => mongoose.connection.db;
@@ -39,6 +39,7 @@ async function levantar() {
   const app = express();
   // Como en app.js: entrar sin sesión, y la configuración detrás de exigirSesion.
   const sesiones = crearSesiones({ logger: mudo });
+  app.use("/api", exigirMismoOrigen);
   app.use("/api", crearRutaSesion({ sesiones, logger: mudo }));
   app.use("/api", sesiones.exigirSesion);
   app.use("/api", crearRutaConfig({ repos: reposConfig, servicio, alCambiar: () => { alCambiarN++; }, ahora: () => reloj, logger: mudo }));
@@ -48,7 +49,7 @@ async function levantar() {
 async function entrar(usuario, rol) {
   await U.crearUsuario({ usuario, nombre: usuario.toUpperCase(), rol, hash: await hashClave("clave-de-prueba") });
   const r = await fetch(`${base}/sesion`, {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ usuario, clave: "clave-de-prueba" }),
+    method: "POST", headers: { "content-type": "application/json", origin: new URL(base).origin }, body: JSON.stringify({ usuario, clave: "clave-de-prueba" }),
   });
   assert.equal(r.status, 200);
   cookies[usuario] = r.headers.get("set-cookie").split(";")[0];
@@ -58,7 +59,7 @@ const get = () => fetch(`${base}/config`, { headers: { cookie: cookies.ana } });
 const put = (cuerpo, usuario = "ana", extra = {}) =>
   fetch(`${base}/config`, {
     method: "PUT", body: typeof cuerpo === "string" ? cuerpo : JSON.stringify(cuerpo),
-    headers: { "content-type": "application/json", ...(usuario === null ? {} : { cookie: cookies[usuario] ?? `vigia_sesion=${usuario}` }), ...extra },
+    headers: { "content-type": "application/json", origin: new URL(base).origin, ...(usuario === null ? {} : { cookie: cookies[usuario] ?? `vigia_sesion=${usuario}` }), ...extra },
   });
 
 function nuevoMotor() {
@@ -193,7 +194,7 @@ describe("ajustes", { skip: motivoSalto }, () => {
     assert.equal((await put("{no es json")).status, 400);
     assert.equal((await put(JSON.stringify({ excluidos: ["A".repeat(200000)] }))).status, 413);
     assert.equal((await put("[1,2]")).status, 400);
-    assert.equal((await fetch(`${base}/config`, { method: "PUT", headers: { cookie: cookies.ana } })).status, 400, "sin cuerpo");
+    assert.equal((await fetch(`${base}/config`, { method: "PUT", headers: { cookie: cookies.ana, origin: new URL(base).origin } })).status, 400, "sin cuerpo");
   });
 
   it("un_fallo_de_escritura_da_error_y_conserva_la_config_anterior", async () => {

@@ -4,11 +4,10 @@ import express, { Router } from "express";
 import { crearManejar, ErrorHttp, erroresCuerpo, leerCuerpo } from "./comun.js";
 import { hashClave } from "../auth/claves.js";
 import { exigirAdmin } from "../auth/sesiones.js";
-import { MIN_CLAVE } from "./sesion.js";
+import { MIN_CLAVE, USUARIO_RE } from "./sesion.js";
 import * as reposUsuarios from "../repos/usuarios.js";
 import loggerPorDefecto from "../config/logger.js";
 
-const USUARIO_RE = /^[a-z0-9._-]{3,32}$/;
 const ROLES = ["admin", "operador"];
 const MAX_CLAVE = 1024;
 

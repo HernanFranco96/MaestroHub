@@ -105,3 +105,22 @@ export function reducirSeries(ts, series, modo, max = 1000) {
   }
   return { ts: salidaTs, series: salida, reducido: true };
 }
+
+// Al final de un router con express.json: errores de lectura del cuerpo y ErrorHttp lanzados por middleware.
+export function erroresCuerpo(err, _req, res, next) {
+  if (err instanceof ErrorHttp) return res.status(err.status).json({ error: err.codigo });
+  if (err?.type === "entity.too.large") return res.status(413).json({ error: "cuerpo_demasiado_grande" });
+  if (typeof err?.type === "string" && /^(entity|charset|encoding)\./.test(err.type)) return res.status(400).json({ error: "cuerpo_invalido" });
+  return next(err);
+}
+
+// Un objeto JSON plano con solo las claves permitidas (y todas las obligatorias); si no, 400.
+export function leerCuerpo(cuerpo, { obligatorias = [], opcionales = [] }) {
+  if (!cuerpo || typeof cuerpo !== "object" || Array.isArray(cuerpo)) throw new ErrorHttp(400, "cuerpo_invalido");
+  const permitidas = new Set([...obligatorias, ...opcionales]);
+  const claves = Object.keys(cuerpo);
+  if (claves.some((k) => !permitidas.has(k)) || obligatorias.some((k) => !(k in cuerpo)) || !claves.length) {
+    throw new ErrorHttp(400, "cuerpo_invalido");
+  }
+  return cuerpo;
+}

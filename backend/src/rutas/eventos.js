@@ -1,5 +1,5 @@
 // Eventos e incidentes: lectura, CSV y acciones del operador (reconocer, cerrar).
-// Sin login aquí: la Tarea 19 protege lo que no es GET en Nginx.
+// Va detrás de exigirSesion (app.js); las acciones vuelven a exigir req.usuario por si el router se monta sin ella.
 import { Router } from "express";
 import {
   CLASES, ESTADOS, ID_EVENTO_RE, ID_INCIDENTE_RE, MAC_RE, ErrorHttp, conId, crearManejar, entero, enLista, leerQuery, malPedido, texto, validarParam,
@@ -51,6 +51,12 @@ function leerFiltros(q) {
   if (q.mac !== undefined) f.mac = validarParam(q.mac, MAC_RE, "parametro_invalido");
   if (q.incidenteId !== undefined) f.incidenteId = validarParam(q.incidenteId, ID_INCIDENTE_RE, "parametro_invalido");
   return f;
+}
+
+// Defensa en profundidad: una acción del operador nunca corre sin el usuario de la sesión.
+function conUsuario(req, res, next) {
+  if (!req.usuario?.usuario) return res.status(401).json({ error: "sin_sesion" });
+  return next();
 }
 
 export function crearRutaEventos({ repos, motor, anillo, ahora = () => Date.now(), alCambiar = () => {}, logger = loggerPorDefecto }) {
@@ -163,7 +169,7 @@ export function crearRutaEventos({ repos, motor, anillo, ahora = () => Date.now(
     }
   }
 
-  router.post("/eventos/:id/reconocer", manejar(async (req, res) => {
+  router.post("/eventos/:id/reconocer", conUsuario, manejar(async (req, res) => {
     const id = validarParam(req.params.id, ID_EVENTO_RE);
     const evento = await repos.leerResumenEvento(id);
     if (!evento) throw new ErrorHttp(404, "evento_no_encontrado");
@@ -177,7 +183,7 @@ export function crearRutaEventos({ repos, motor, anillo, ahora = () => Date.now(
     res.json({ id, estado: "reconocido" });
   }));
 
-  router.post("/eventos/:id/cerrar", manejar(async (req, res) => {
+  router.post("/eventos/:id/cerrar", conUsuario, manejar(async (req, res) => {
     const id = validarParam(req.params.id, ID_EVENTO_RE);
     const evento = await repos.leerResumenEvento(id);
     if (!evento) throw new ErrorHttp(404, "evento_no_encontrado");
@@ -191,7 +197,7 @@ export function crearRutaEventos({ repos, motor, anillo, ahora = () => Date.now(
     res.json({ id, estado: "cerrado", cierre: "operador", finTs });
   }));
 
-  router.post("/incidentes/:id/reconocer", manejar(async (req, res) => {
+  router.post("/incidentes/:id/reconocer", conUsuario, manejar(async (req, res) => {
     const id = validarParam(req.params.id, ID_INCIDENTE_RE);
     const incidente = await repos.leerIncidente(id);
     if (!incidente) throw new ErrorHttp(404, "incidente_no_encontrado");

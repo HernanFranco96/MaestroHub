@@ -22,6 +22,11 @@ import { crearRutaEventos } from "./src/rutas/eventos.js";
 import { crearRutaAps } from "./src/rutas/aps.js";
 import { crearRutaReportes } from "./src/rutas/reportes.js";
 import { crearSockets } from "./src/sockets.js";
+import { asegurarIndicesUsuarios } from "./src/repos/usuarios.js";
+import { asegurarIndicesSesiones } from "./src/repos/sesiones.js";
+import { crearSesiones } from "./src/auth/sesiones.js";
+import { crearRutaSesion } from "./src/rutas/sesion.js";
+import { crearRutaUsuarios } from "./src/rutas/usuarios.js";
 
 const PORT = Number(process.env.PORT) || 3000;
 // Fuera de Docker solo escucha en local; compose fija HOST=0.0.0.0 porque dentro del contenedor tiene que atender en todas las interfaces.
@@ -50,11 +55,14 @@ await conectarDB();
 await repos.asegurarIndices();
 await reposEventos.asegurarIndicesEventos();
 await reposConfig.asegurarIndicesConfig();
+await asegurarIndicesUsuarios();
+await asegurarIndicesSesiones();
 
 const anillo = crearAnilloSm(10);
 const app = express();
 const server = http.createServer(app);
-const sockets = crearSockets(server);
+const sesiones = crearSesiones();
+const sockets = crearSockets(server, { leerSesion: sesiones.leerSesion });
 let rutaAhora = null; // se crea después del motor: se usa recién al publicar o al terminar una ronda
 const invalidarAhora = () => rutaAhora?.invalidar();
 const publicar = publicarInvalidando((evento, datos) => sockets.publicar(evento, datos), invalidarAhora);
@@ -73,15 +81,22 @@ const colector = crearColector({
 });
 
 app.disable("x-powered-by");
-app.get("/api", (_req, res) => res.json({ status: "ok" })); // healthcheck de Docker
+// Un solo proxy delante (Nginx, o Vite en desarrollo): req.ip es la IP que vio él, no lo que mande el cliente en
+// X-Forwarded-For. Se usa para la espera tras intentos fallidos de entrar.
+app.set("trust proxy", 1);
+// Sin sesión: el healthcheck de Docker, la salud del colector y entrar. Todo lo demás de /api exige sesión.
+app.get("/api", (_req, res) => res.json({ status: "ok" }));
 app.use("/api", crearRutaSalud({ colector, repos }));
+app.use("/api", crearRutaSesion({ sesiones }));
+app.use("/api", sesiones.exigirSesion);
 const reposRutas = { ...repos, ...reposEventos, ...reposLecturas };
 rutaAhora = crearRutaAhora({ repos: reposRutas, colector, leerConfig: servicioConfig.obtener });
 app.use("/api", rutaAhora);
 app.use("/api", crearRutaEventos({ repos: reposRutas, motor, anillo, alCambiar: rutaAhora.invalidar }));
 app.use("/api", crearRutaAps({ repos: reposRutas }));
 app.use("/api", crearRutaReportes({ repos: reposRutas }));
-app.use("/api", crearRutaConfig({ repos: reposConfig, servicio: servicioConfig, alCambiar: rutaAhora.invalidar }));
+app.use("/api", crearRutaConfig({ repos: reposConfig, servicio: servicioConfig, alCambiar: rutaAhora.invalidar })); // PUT: exigirAdmin
+app.use("/api", crearRutaUsuarios({ sesiones })); // todas sus rutas: exigirAdmin
 
 server.listen(PORT, HOST, () => {
   logger.info(`API escuchando en ${HOST}:${PORT}`);

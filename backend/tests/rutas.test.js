@@ -13,6 +13,11 @@ const L = motivoSalto ? null : await import("../src/repos/lecturas.js");
 const { crearRutaAhora, publicarInvalidando, rondaInvalidando } = motivoSalto ? {} : await import("../src/rutas/ahora.js");
 const { crearRutaEventos } = motivoSalto ? {} : await import("../src/rutas/eventos.js");
 const { crearRutaAps } = motivoSalto ? {} : await import("../src/rutas/aps.js");
+const U = motivoSalto ? null : await import("../src/repos/usuarios.js");
+const RS = motivoSalto ? null : await import("../src/repos/sesiones.js");
+const { hashClave } = await import("../src/auth/claves.js");
+const { crearSesiones } = await import("../src/auth/sesiones.js");
+const { crearRutaSesion } = await import("../src/rutas/sesion.js");
 
 const db = () => mongoose.connection.db;
 const S = 30000, MIN = 60000, H = 3600000, DIA = 86400000;
@@ -60,6 +65,10 @@ async function levantar(over = {}) {
   const motor = { olvidarEvento: (...a) => { olvidados.push(a); } };
   const app = express();
   const logger = { info() {}, warn() {}, error() {}, debug() {} };
+  // Como en app.js: entrar sin sesión y todo lo demás detrás de exigirSesion.
+  const sesiones = crearSesiones({ logger });
+  app.use("/api", crearRutaSesion({ sesiones, logger }));
+  app.use("/api", sesiones.exigirSesion);
   const ahoraRuta = crearRutaAhora({ repos, colector, ahora: () => reloj(), logger });
   app.use("/api", ahoraRuta);
   if (!Object.keys(over).length) rutaAhora = ahoraRuta;
@@ -69,8 +78,21 @@ async function levantar(over = {}) {
   return { s, base: `http://127.0.0.1:${s.address().port}/api` };
 }
 
-const get = (p) => fetch(base + p);
-const post = (p) => fetch(base + p, { method: "POST" });
+// Las pruebas entran con un usuario de prueba y reusan su cookie en cada pedido.
+let cookie = "";
+const pedir = (url, o = {}) => fetch(url, { ...o, headers: { cookie, ...(o.headers ?? {}) } });
+const get = (p) => pedir(base + p);
+const post = (p) => pedir(base + p, { method: "POST" });
+async function entrarDePrueba() {
+  await U.asegurarIndicesUsuarios();
+  await RS.asegurarIndicesSesiones();
+  await U.crearUsuario({ usuario: "prueba", nombre: "Prueba", rol: "operador", hash: await hashClave("clave-de-prueba") });
+  const r = await fetch(`${base}/sesion`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ usuario: "prueba", clave: "clave-de-prueba" }),
+  });
+  assert.equal(r.status, 200);
+  cookie = r.headers.get("set-cookie").split(";")[0];
+}
 
 describe("rutas de lectura", { skip: motivoSalto }, () => {
   before(async () => {
@@ -78,6 +100,7 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
     await R.asegurarIndices();
     await E.asegurarIndicesEventos();
     ({ s: servidor, base } = await levantar());
+    await entrarDePrueba();
   });
   beforeEach(async () => {
     for (const c of ["eventos", "incidentes", "estado_ap", "metricas_ap", "aps"]) await db().collection(c).deleteMany({});
@@ -327,7 +350,7 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
     await db().collection("eventos").insertOne(e);
     const a = await levantar({ contarEventos: async () => { throw new Error("falla"); } });
     try {
-      const r = await fetch(`${a.base}/eventos/${q(e._id)}`);
+      const r = await pedir(`${a.base}/eventos/${q(e._id)}`);
       assert.equal(r.status, 200);
       const b = await r.json();
       assert.equal(b.repeticionesPrevias, null);
@@ -419,10 +442,10 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
     const roto = async () => { throw new Error("secreto interno /ruta/de/archivo.js"); };
     const a = await levantar({ listarEventos: lento, leerIdentidades: roto });
     try {
-      const r = await fetch(`${a.base}/eventos`);
+      const r = await pedir(`${a.base}/eventos`);
       assert.equal(r.status, 503);
       assert.deepEqual(await r.json(), { error: "tiempo_agotado" });
-      const r2 = await fetch(`${a.base}/aps`);
+      const r2 = await pedir(`${a.base}/aps`);
       assert.equal(r2.status, 500);
       const t = await r2.text();
       assert.ok(!t.includes("secreto") && !t.includes("at "), "sin detalle ni stack");
@@ -456,6 +479,28 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
     assert.equal((await db().collection("eventos").findOne({ _id: e._id })).estado, "cerrado");
     assert.equal((await post(`/eventos/${q(M(1) + "|1")}/reconocer`)).status, 404);
     assert.equal((await post(`/eventos/${q("xx")}/reconocer`)).status, 400);
+  });
+
+  it("acciones_sin_sesion_401", async () => {
+    const e = evento(M(1), NOW - MIN);
+    await db().collection("eventos").insertOne(e);
+    for (const p of [`/eventos/${q(e._id)}/reconocer`, `/eventos/${q(e._id)}/cerrar`, `/incidentes/${q("torre|T1|1")}/reconocer`]) {
+      const r = await fetch(base + p, { method: "POST" });
+      assert.equal(r.status, 401, p);
+      assert.deepEqual(await r.json(), { error: "sin_sesion" });
+    }
+    assert.equal((await fetch(`${base}/eventos`)).status, 401, "leer también exige sesión");
+    // Aunque el router se monte sin exigirSesion, una acción sin usuario no corre.
+    const app = express();
+    app.use("/api", crearRutaEventos({ repos: { ...R, ...E, ...L }, motor: { olvidarEvento() {} }, logger: { info() {}, warn() {}, error() {}, debug() {} } }));
+    const srv = await new Promise((r) => { const x = app.listen(0, "127.0.0.1", () => r(x)); });
+    try {
+      const r = await fetch(`http://127.0.0.1:${srv.address().port}/api/eventos/${q(e._id)}/cerrar`, { method: "POST" });
+      assert.equal(r.status, 401);
+    } finally {
+      await new Promise((r) => srv.close(r));
+    }
+    assert.equal((await db().collection("eventos").findOne({ _id: e._id })).estado, "abierto");
   });
 
   it("cerrar_evento_por_operador", async () => {
@@ -541,7 +586,7 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
       const app = express();
       app.use("/api", ruta);
       const srv = await new Promise((r) => { const x = app.listen(0, "127.0.0.1", () => r(x)); });
-      const ids = async () => (await (await fetch(`http://127.0.0.1:${srv.address().port}/api/ahora`)).json()).alarmas.map((a) => a.id);
+      const ids = async () => (await (await pedir(`http://127.0.0.1:${srv.address().port}/api/ahora`)).json()).alarmas.map((a) => a.id);
       assert.deepEqual(await ids(), [], "foto tomada antes de que corra el motor");
       await db().collection("eventos").insertOne(evento(M(1), NOW));
       assert.deepEqual(await ids(), [], "esa foto sigue en la caché: la recarga 3 s después de la alarma la vería sin la alarma");
@@ -623,7 +668,7 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
       await db().collection("eventos").insertOne(conClientes(ini, [cli("S1")]));
       const { s, base: b } = await levantar({ leerTransicionesAp: async () => { throw new Error("x"); } });
       try {
-        assert.equal((await fetch(`${b}/eventos/${q(`${M(1)}|${ini}`)}/cerrar`, { method: "POST" })).status, 200);
+        assert.equal((await pedir(`${b}/eventos/${q(`${M(1)}|${ini}`)}/cerrar`, { method: "POST" })).status, 200);
       } finally { await new Promise((r) => s.close(r)); }
       const doc = await db().collection("eventos").findOne({ _id: `${M(1)}|${ini}` });
       assert.equal(doc.estado, "cerrado");
@@ -657,7 +702,7 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
       await db().collection("eventos").insertOne(conClientes(ini, [cli("S1")]));
       const { s, base: b } = await levantar({ leerVueltasSm: async () => { throw new Error("x"); } });
       try {
-        const r = await fetch(`${b}/eventos/${q(`${M(1)}|${ini}`)}`);
+        const r = await pedir(`${b}/eventos/${q(`${M(1)}|${ini}`)}`);
         assert.equal(r.status, 200);
         assert.equal((await r.json()).episodios[0].evidencia.clientes[0].mac, "S1");
       } finally { await new Promise((r) => s.close(r)); }
@@ -704,7 +749,7 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
       await db().collection("incidentes").insertOne({ _id: "torre|T1|8", alcance: "torre", clave: "T1", estado: "abierto", inicioTs: NOW - MIN, eventoIds: [`${M(1)}|${NOW - MIN}`], repeticiones: 1, fecha: new Date() });
       const { s, base: b } = await levantar({ leerCaidasSmDeAps: async () => { throw new Error("x"); } });
       try {
-        const r = await (await fetch(`${b}/incidentes/${q("torre|T1|8")}`)).json();
+        const r = await (await pedir(`${b}/incidentes/${q("torre|T1|8")}`)).json();
         assert.equal(r.eventos.length, 1);
         assert.equal(r.clientesAfectados, null);
       } finally { await new Promise((r) => s.close(r)); }

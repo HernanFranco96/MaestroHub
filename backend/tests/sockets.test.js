@@ -5,10 +5,13 @@ import { io as clienteIo } from "socket.io-client";
 import { crearSockets } from "../src/sockets.js";
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
-const conectar = (url) => new Promise((resolve, reject) => {
-  const s = clienteIo(url, { transports: ["websocket"], reconnection: false });
+// Sesiones de prueba: token -> usuario. leerSesion es lo único que sockets.js usa de auth.
+const validas = new Map([["tok-ana", { usuario: "ana", rol: "admin", nombre: "Ana" }]]);
+const leerSesion = async (token) => validas.get(token) ?? null;
+const conectar = (url, cookie = "vigia_sesion=tok-ana") => new Promise((resolve, reject) => {
+  const s = clienteIo(url, { transports: ["websocket"], reconnection: false, extraHeaders: cookie ? { cookie } : {} });
   s.once("connect", () => resolve(s));
-  s.once("connect_error", reject);
+  s.once("connect_error", (e) => { s.close(); reject(e); });
 });
 const recibir = (socket, evento) => new Promise((r) => socket.once(evento, r));
 
@@ -19,7 +22,7 @@ describe("sockets", () => {
 
   before(async () => {
     server = http.createServer((_req, res) => res.end("ok"));
-    sockets = crearSockets(server);
+    sockets = crearSockets(server, { leerSesion });
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     url = `http://127.0.0.1:${server.address().port}`;
   });
@@ -90,9 +93,54 @@ describe("sockets", () => {
     assert.ok(bytes < 30 * 1024, `la ronda pesa ${bytes} bytes`);
   });
 
+  it("sin cookie o con sesión inválida: connect_error sin_sesion", async () => {
+    for (const cookie of [null, "otra=1", "vigia_sesion=inventada"]) {
+      await assert.rejects(conectar(url, cookie), (e) => e.message === "sin_sesion", `cookie=${cookie}`);
+    }
+  });
+
+  it("si leer la sesión falla, no conecta", async () => {
+    const otro = http.createServer();
+    const so = crearSockets(otro, { leerSesion: async () => { throw new Error("base caída"); }, logger: { warn() {}, error() {} } });
+    await new Promise((r) => otro.listen(0, "127.0.0.1", r));
+    try {
+      await assert.rejects(conectar(`http://127.0.0.1:${otro.address().port}`), (e) => e.message === "error_interno");
+    } finally {
+      await so.cerrar();
+    }
+  });
+
+  it("revalida cada 60 s y desconecta la sesión vencida avisando sesion_vencida", async () => {
+    const timers = [];
+    const otro = http.createServer();
+    validas.set("tok-beto", { usuario: "beto", rol: "operador", nombre: "Beto" });
+    const so = crearSockets(otro, {
+      leerSesion,
+      programar: (fn, ms) => { timers.push([fn, ms]); return { unref() {} }; },
+      cancelar: () => {},
+    });
+    await new Promise((r) => otro.listen(0, "127.0.0.1", r));
+    try {
+      const u = `http://127.0.0.1:${otro.address().port}`;
+      const ana = await conectar(u), beto = await conectar(u, "vigia_sesion=tok-beto");
+      assert.equal(timers.length, 1);
+      assert.equal(timers[0][1], 60000);
+      validas.delete("tok-beto");
+      const aviso = recibir(beto, "sesion_vencida");
+      const corte = recibir(beto, "disconnect");
+      await timers[0][0]();
+      await aviso;
+      await corte;
+      assert.equal(ana.connected, true, "la sesión válida sigue");
+      ana.close();
+    } finally {
+      await so.cerrar();
+    }
+  });
+
   it("cerrar desconecta a los clientes", async () => {
     const otro = http.createServer();
-    const so = crearSockets(otro);
+    const so = crearSockets(otro, { leerSesion });
     await new Promise((r) => otro.listen(0, "127.0.0.1", r));
     const s = await conectar(`http://127.0.0.1:${otro.address().port}`);
     const cerro = new Promise((r) => s.once("disconnect", r));

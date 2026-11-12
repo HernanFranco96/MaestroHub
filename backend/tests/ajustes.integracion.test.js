@@ -16,6 +16,11 @@ const { crearRutaAhora } = motivoSalto ? {} : await import("../src/rutas/ahora.j
 const { crearServicioConfig } = motivoSalto ? {} : await import("../src/config/servicioConfig.js");
 const { crearMotor } = motivoSalto ? {} : await import("../src/motor/motor.js");
 const { crearAnilloSm } = await import("../src/colector/anilloSm.js");
+const U = motivoSalto ? null : await import("../src/repos/usuarios.js");
+const RS = motivoSalto ? null : await import("../src/repos/sesiones.js");
+const { hashClave } = await import("../src/auth/claves.js");
+const { crearSesiones } = await import("../src/auth/sesiones.js");
+const { crearRutaSesion } = await import("../src/rutas/sesion.js");
 
 const db = () => mongoose.connection.db;
 const S = 30000, DIA = 86400000;
@@ -28,18 +33,32 @@ const apM = (mac, clientes, o = {}) => ({
 });
 
 let servidor, base, reposConfig, alCambiarN, servicio, motor, pub, reloj;
+const cookies = {}; // usuario de prueba -> cookie de su sesión
 
 async function levantar() {
   const app = express();
+  // Como en app.js: entrar sin sesión, y la configuración detrás de exigirSesion.
+  const sesiones = crearSesiones({ logger: mudo });
+  app.use("/api", crearRutaSesion({ sesiones, logger: mudo }));
+  app.use("/api", sesiones.exigirSesion);
   app.use("/api", crearRutaConfig({ repos: reposConfig, servicio, alCambiar: () => { alCambiarN++; }, ahora: () => reloj, logger: mudo }));
   const s = await new Promise((r) => { const x = app.listen(0, "127.0.0.1", () => r(x)); });
   return { s, base: `http://127.0.0.1:${s.address().port}/api` };
 }
-const get = () => fetch(`${base}/config`);
+async function entrar(usuario, rol) {
+  await U.crearUsuario({ usuario, nombre: usuario.toUpperCase(), rol, hash: await hashClave("clave-de-prueba") });
+  const r = await fetch(`${base}/sesion`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ usuario, clave: "clave-de-prueba" }),
+  });
+  assert.equal(r.status, 200);
+  cookies[usuario] = r.headers.get("set-cookie").split(";")[0];
+}
+const get = () => fetch(`${base}/config`, { headers: { cookie: cookies.ana } });
+// usuario: quién guarda (con la cookie de su sesión); otro texto va como token inventado; null, sin cookie.
 const put = (cuerpo, usuario = "ana", extra = {}) =>
   fetch(`${base}/config`, {
     method: "PUT", body: typeof cuerpo === "string" ? cuerpo : JSON.stringify(cuerpo),
-    headers: { "content-type": "application/json", ...(usuario === null ? {} : { "x-remote-user": usuario }), ...extra },
+    headers: { "content-type": "application/json", ...(usuario === null ? {} : { cookie: cookies[usuario] ?? `vigia_sesion=${usuario}` }), ...extra },
   });
 
 function nuevoMotor() {
@@ -69,6 +88,11 @@ describe("ajustes", { skip: motivoSalto }, () => {
     reloj = T0;
     servicio = crearServicioConfig({ repos: reposConfig, logger: mudo, ahora: () => reloj });
     ({ s: servidor, base } = await levantar());
+    await U.asegurarIndicesUsuarios();
+    await RS.asegurarIndicesSesiones();
+    await entrar("ana", "admin");
+    await entrar("beto", "admin");
+    await entrar("oper", "operador");
   });
   beforeEach(async () => {
     for (const c of ["config", "config_historial", "eventos", "incidentes", "estado_ap", "estado_motor", "aps"]) await db().collection(c).deleteMany({});
@@ -92,26 +116,30 @@ describe("ajustes", { skip: motivoSalto }, () => {
     assert.deepEqual(b.historial, []);
   });
 
-  it("sin_usuario_401", async () => {
-    for (const u of [null, "", "   ", "x".repeat(100), "<script>alert(1)</script>", "a\tb"]) {
-      const r = await put({ umbrales: { caidaPct: 40 } }, u);
+  it("sin_sesion_401_y_operador_403", async () => {
+    // Sin cookie, con un token inventado, o con X-Remote-User (ya no cuenta): 401.
+    for (const u of [null, "", "x".repeat(43), "<script>alert(1)</script>"]) {
+      const r = await put({ umbrales: { caidaPct: 40 } }, u, { "x-remote-user": "ana" });
       assert.equal(r.status, 401, `usuario=${JSON.stringify(u)}`);
-      assert.deepEqual(await r.json(), { error: "no_autorizado" });
+      assert.deepEqual(await r.json(), { error: "sin_sesion" });
     }
+    const r = await put({ umbrales: { caidaPct: 40 } }, "oper");
+    assert.equal(r.status, 403);
+    assert.deepEqual(await r.json(), { error: "solo_admin" });
     assert.equal((await (await get()).json()).umbrales.caidaPct, 30, "nada se guardó");
     assert.equal(await db().collection("config_historial").countDocuments(), 0);
-    assert.equal((await put({ umbrales: { caidaPct: 40 } }, "a".repeat(99))).status, 200, "99 caracteres es válido");
+    assert.equal((await put({ umbrales: { caidaPct: 40 } }, "ana")).status, 200);
   });
 
   it("historial_guarda_usuario_y_valores", async () => {
     reloj = T0 + 1000;
-    const r = await put({ umbrales: { caidaPct: 40 } }, "Ana Pérez");
+    const r = await put({ umbrales: { caidaPct: 40 } }, "ana");
     assert.equal(r.status, 200);
     reloj = T0 + 2000;
     await put({ umbrales: { redPct: 30 }, excluidos: ["aa:bb:cc:dd:ee:ff"] }, "beto");
     const b = await (await get()).json();
     assert.equal(b.historial.length, 2);
-    assert.deepEqual(b.historial.map((h) => h.usuario), ["beto", "Ana Pérez"], "el más reciente primero");
+    assert.deepEqual(b.historial.map((h) => h.usuario), ["beto", "ana"], "el usuario de la sesión, el más reciente primero");
     assert.deepEqual(b.historial[1].antes, { umbrales: { caidaPct: 30 } });
     assert.deepEqual(b.historial[1].despues, { umbrales: { caidaPct: 40 } });
     assert.equal(b.historial[1].ts, T0 + 1000);
@@ -165,7 +193,7 @@ describe("ajustes", { skip: motivoSalto }, () => {
     assert.equal((await put("{no es json")).status, 400);
     assert.equal((await put(JSON.stringify({ excluidos: ["A".repeat(200000)] }))).status, 413);
     assert.equal((await put("[1,2]")).status, 400);
-    assert.equal((await fetch(`${base}/config`, { method: "PUT", headers: { "x-remote-user": "ana" } })).status, 400, "sin cuerpo");
+    assert.equal((await fetch(`${base}/config`, { method: "PUT", headers: { cookie: cookies.ana } })).status, 400, "sin cuerpo");
   });
 
   it("un_fallo_de_escritura_da_error_y_conserva_la_config_anterior", async () => {

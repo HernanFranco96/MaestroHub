@@ -6,6 +6,7 @@ import { SesionProvider, useSesion } from "./hooks/useSesion.js";
 import { urlEntrar } from "./utils/sesion.js";
 import Ahora from "./paginas/Ahora.jsx";
 import Ajustes from "./paginas/Ajustes.jsx";
+import Alarmas from "./paginas/Alarmas.jsx";
 import Entrar from "./paginas/Entrar.jsx";
 import Incidente from "./paginas/Incidente.jsx";
 import NoEncontrada from "./paginas/NoEncontrada.jsx";
@@ -47,13 +48,14 @@ export default function App() {
             <Route path="/entrar" element={<Entrar />} />
             <Route element={<RutaProtegida />}>
               <Route path="/" element={<Ahora />} />
+              <Route path="/alarmas" element={<Alarmas />} />
               <Route path="/alarmas/:id" element={<Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Alarma /></Suspense>} />
               <Route path="/eventos/:id" element={<RedirigirEvento />} />
               <Route path="/incidentes/:id" element={<Incidente />} />
               <Route path="/ap/:mac" element={<Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Ap /></Suspense>} />
               <Route path="/reportes" element={<Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Reportes /></Suspense>} />
               <Route path="/ajustes" element={<SoloAdmin><Ajustes /></SoloAdmin>} />
-              {/* /aps, /alarmas y /comparar los crean tareas posteriores; hasta entonces caen en NoEncontrada. */}
+              {/* /aps y /comparar los crean tareas posteriores; hasta entonces caen en NoEncontrada. */}
               <Route path="*" element={<NoEncontrada />} />
             </Route>
           </Routes>

@@ -27,6 +27,8 @@ import { asegurarIndicesSesiones } from "./src/repos/sesiones.js";
 import { crearSesiones, exigirMismoOrigen } from "./src/auth/sesiones.js";
 import { crearRutaSesion } from "./src/rutas/sesion.js";
 import { crearRutaUsuarios } from "./src/rutas/usuarios.js";
+import * as reposAlarmas from "./src/repos/alarmas.js";
+import { crearArmadorAlarmas } from "./src/alarmas/armador.js";
 
 const PORT = Number(process.env.PORT) || 3000;
 // Fuera de Docker solo escucha en local; compose fija HOST=0.0.0.0 porque dentro del contenedor tiene que atender en todas las interfaces.
@@ -57,6 +59,7 @@ await reposEventos.asegurarIndicesEventos();
 await reposConfig.asegurarIndicesConfig();
 await asegurarIndicesUsuarios();
 await asegurarIndicesSesiones();
+await reposAlarmas.asegurarIndicesAlarmas();
 
 const anillo = crearAnilloSm(10);
 const app = express();
@@ -78,6 +81,11 @@ try {
 
 const colector = crearColector({
   cliente, repos, anillo, alRonda: rondaInvalidando(motor.procesarRonda, invalidarAhora), grabarEn: process.env.GRABAR_RONDAS || undefined,
+});
+
+// Alarmas guardadas: su propio temporizador; un error al armarlas nunca llega al colector ni a la ronda.
+const armadorAlarmas = crearArmadorAlarmas({
+  repos: { ...reposEventos, ...reposLecturas, ...reposAlarmas }, dirRondas: process.env.GRABAR_RONDAS || undefined, logger, leerConfig: servicioConfig.obtener,
 });
 
 app.disable("x-powered-by");
@@ -103,15 +111,16 @@ app.use("/api", crearRutaUsuarios({ sesiones })); // todas sus rutas: exigirAdmi
 server.listen(PORT, HOST, () => {
   logger.info(`API escuchando en ${HOST}:${PORT}`);
   colector.iniciar();
+  armadorAlarmas.iniciar();
 });
 
 let cerrando = false;
 async function cerrar(senal) {
   if (cerrando) return;
   cerrando = true;
-  logger.info(`${senal}: deteniendo colector y cerrando conexiones`);
+  logger.info(`${senal}: deteniendo colector y armador de alarmas, y cerrando conexiones`);
   // docker stop da 10 s: no se espera más de 3 s a la ronda en curso.
-  await Promise.race([colector.detener(), new Promise((r) => setTimeout(r, 3000))]);
+  await Promise.race([Promise.all([colector.detener(), armadorAlarmas.detener()]), new Promise((r) => setTimeout(r, 3000))]);
   await sockets.cerrar(); // desconecta a los clientes y cierra el servidor HTTP
   await mongoose.disconnect().catch(() => {});
   process.exit(0);

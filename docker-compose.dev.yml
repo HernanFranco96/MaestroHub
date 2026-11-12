@@ -33,7 +33,7 @@ services:
     environment:
       VITE_API_URL: /api
       VITE_DEV_PROXY_TARGET: http://backend:3000
-    # En desarrollo no hay Nginx ni login: se reemplazan el puerto 8080 y el montaje de .htpasswd del compose principal.
+    # En desarrollo no hay Nginx: se reemplazan el puerto 8080 y los volúmenes del compose principal.
     ports: !override
       - "127.0.0.1:5173:5173"
     volumes: !override

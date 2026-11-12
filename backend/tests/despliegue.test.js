@@ -21,6 +21,27 @@ describe("docker-compose", () => {
   });
 });
 
+describe("login en el backend, no en Nginx", () => {
+  const nginx = fs.readFileSync(new URL("../../frontend/nginx.conf", import.meta.url), "utf8");
+  it("nginx.conf no pide login básico ni pasa usuario", () => {
+    assert.doesNotMatch(nginx, /auth_basic/);
+    assert.doesNotMatch(nginx, /\$login_escritura|\$usuario_remoto|\$remote_user/);
+    assert.doesNotMatch(nginx, /proxy_set_header X-Remote-User \$/);
+  });
+  it("nginx.conf vacía X-Remote-User en /api/ y en /socket.io/ y conserva Host", () => {
+    for (const loc of ["/api/", "/socket.io/"]) {
+      const i = nginx.indexOf(`location ${loc}`);
+      assert.ok(i >= 0, `falta location ${loc}`);
+      const b = nginx.slice(i, nginx.indexOf("\n    }", i));
+      assert.match(b, /proxy_set_header X-Remote-User "";/);
+      assert.match(b, /proxy_set_header Host \$http_host;/);
+    }
+  });
+  it("el compose no monta secretos/", () => {
+    assert.doesNotMatch(compose, /secretos/);
+  });
+});
+
 describe("M7: restos de la versión anterior", () => {
   it("package.json se llama como el proyecto y arranca por app.js", () => {
     const p = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));

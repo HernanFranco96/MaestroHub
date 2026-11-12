@@ -127,17 +127,6 @@ services:
     depends_on:
       backend:
         condition: service_healthy
-    volumes:
-      # Usuarios que pueden modificar ajustes y reconocer alarmas (login básico). Está fuera de git: ver README.
-      # Se monta el directorio, no el archivo: un archivo montado suelto sigue apuntando al inode viejo cuando se
-      # lo reemplaza (mv, editores), y quitar a una persona no tendría efecto.
-      # Si ./secretos no existe, `docker compose up` falla con un error claro (create_host_path: false).
-      - type: bind
-        source: ./secretos
-        target: /etc/nginx/secretos
-        read_only: true
-        bind:
-          create_host_path: false
     networks:
       - maestrohub-net
     logging: *registro

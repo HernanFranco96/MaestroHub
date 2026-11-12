@@ -82,6 +82,15 @@ function valoresCliente(grilla, cliente, campo, tope) {
   });
 }
 
+// Mediana de un campo de radio (dlSNR, dlRSSI...) de los clientes en línea en cada instante de la grilla del AP; null donde
+// ningún cliente tiene dato (un hueco no es cero). La comparativa usa esta misma función para SNR y RSSI.
+export function medianaClientes(alarma, campo) {
+  const grilla = alarma?.ap?.ts ?? [];
+  const tope = alarma?.rondasHasta ?? Infinity;
+  const columnas = (alarma?.clientes ?? []).map((c) => valoresCliente(grilla, c, campo, tope));
+  return grilla.map((_, i) => mediana(columnas.map((col) => col[i])));
+}
+
 // { clientes, metricas, snrMediana }.
 // clientes: filas del gráfico grande (en línea y fuera de línea). metricas: [{ metrica, filas, actual, fuera }], el último es la
 // SNR mediana de los clientes en línea. El valor "actual" es el de la última muestra hasta el inicio de la alarma (lo que había
@@ -94,13 +103,7 @@ export function seriesAlarma(alarma) {
   const grilla = ap.ts ?? [];
   const clientes = puntosSerie(grilla, { valores: ap.clientes, offline: ap.offline }, PERIODO_AP_MS);
 
-  const tope = a.rondasHasta ?? Infinity;
-  const lista = a.clientes ?? [];
-  const mediaPorCampo = (campo) => {
-    const columnas = lista.map((c) => valoresCliente(grilla, c, campo, tope));
-    return grilla.map((_, i) => mediana(columnas.map((col) => col[i])));
-  };
-  const columnasSnr = { dlSNR: mediaPorCampo("dlSNR"), ulSNR: mediaPorCampo("ulSNR") };
+  const columnasSnr = { dlSNR: medianaClientes(a, "dlSNR"), ulSNR: medianaClientes(a, "ulSNR") };
   const snrMediana = puntosSerie(grilla, columnasSnr, PERIODO_AP_MS);
 
   const met = a.metricas ?? {};
@@ -176,7 +179,7 @@ export function clienteSeries(alarma, mac) {
 
 // Cambios discretos guardados con las métricas del AP: valores que pasaron de uno a otro.
 const DISCRETOS = ["rfFreq", "chWidth", "txPower", "dfsSts", "gpsSync", "rebCnt"];
-function cambiosGuardados(alarma) {
+export function cambiosGuardados(alarma) {
   const m = alarma?.metricas;
   const out = [];
   for (const campo of DISCRETOS) {

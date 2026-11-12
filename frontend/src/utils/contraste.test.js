@@ -59,3 +59,11 @@ test("colores de relleno, borde e ícono (críticos, estado, métricas) cumplen 
     assert.ok(c >= 3, `${n} sobre tarjeta: ${c.toFixed(2)}`);
   }
 });
+test("los 8 colores de alarma de Comparar cumplen 3:1 sobre la tarjeta y son todos distintos", () => {
+  const nombres = Array.from({ length: 8 }, (_, i) => `alarma-${i + 1}`);
+  for (const n of nombres) {
+    const c = contraste(COLORES[n], COLORES.tarjeta);
+    assert.ok(c >= 3, `${n} sobre tarjeta: ${c?.toFixed?.(2)}`);
+  }
+  assert.equal(new Set(nombres.map((n) => COLORES[n].toUpperCase())).size, 8);
+});

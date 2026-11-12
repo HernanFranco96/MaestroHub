@@ -13,6 +13,7 @@ import NoEncontrada from "./paginas/NoEncontrada.jsx";
 
 // Las pantallas con gráficos traen recharts: se cargan solo al abrirlas.
 const Alarma = lazy(() => import("./paginas/Alarma.jsx"));
+const Comparar = lazy(() => import("./paginas/Comparar.jsx"));
 const Ap = lazy(() => import("./paginas/Ap.jsx"));
 const Reportes = lazy(() => import("./paginas/Reportes.jsx"));
 
@@ -55,7 +56,8 @@ export default function App() {
               <Route path="/ap/:mac" element={<Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Ap /></Suspense>} />
               <Route path="/reportes" element={<Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Reportes /></Suspense>} />
               <Route path="/ajustes" element={<SoloAdmin><Ajustes /></SoloAdmin>} />
-              {/* /aps y /comparar los crean tareas posteriores; hasta entonces caen en NoEncontrada. */}
+              <Route path="/comparar" element={<Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Comparar /></Suspense>} />
+              {/* /aps lo crea una tarea posterior; hasta entonces cae en NoEncontrada. */}
               <Route path="*" element={<NoEncontrada />} />
             </Route>
           </Routes>

@@ -64,3 +64,10 @@ test("enviarUsuarios: éxito, error con código, 401 y red caída", async () => 
   const cinco = await enviarUsuarios("/api/usuarios/x", "PUT", {}, async () => ({ status: 500, ok: false, json: async () => { throw new Error("x"); } }));
   assert.match(cinco.mensaje, /500/);
 });
+
+test("enviarUsuarios devuelve el código del servidor para que la pantalla ramifique", async () => {
+  const a = await enviarUsuarios("/api/sesion/clave", "PUT", {}, async () => resp(400, { error: "clave_actual" }));
+  assert.equal(a.codigo, "clave_actual");
+  const b = await enviarUsuarios("/api/sesion/clave", "PUT", {}, async () => resp(204, null));
+  assert.equal(b.codigo, null);
+});

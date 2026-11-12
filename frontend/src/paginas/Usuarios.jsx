@@ -1,4 +1,5 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { CheckCircle2, KeyRound, Loader2, PowerOff, UserPlus } from "lucide-react";
 import Ayuda from "../componentes/Ayuda.jsx";
 import CampoTexto from "../componentes/CampoTexto.jsx";
@@ -11,6 +12,12 @@ import { ROLES, enviarUsuarios, etiquetaRol, validarClaveNueva, validarUsuarioNu
 const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-fondo disabled:opacity-60 sm:min-h-9";
 const CAMPO = "mt-1 block min-h-11 w-full rounded border border-borde bg-fondo px-2 text-sm sm:min-h-9";
 const VACIO = { usuario: "", nombre: "", rol: "operador", clave: "" };
+// true mientras el componente sigue montado (StrictMode monta, desmonta y vuelve a montar).
+function useVivo() {
+  const vivo = useRef(true);
+  useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
+  return vivo;
+}
 const urlUsuario = (u) => `/api/usuarios/${encodeURIComponent(u)}`;
 
 function Alta({ alCrear }) {
@@ -18,6 +25,7 @@ function Alta({ alCrear }) {
   const [v, setV] = useState(VACIO);
   const [error, setError] = useState(null);
   const [enviando, setEnviando] = useState(false);
+  const vivo = useVivo();
   const poner = (k) => (e) => setV((x) => ({ ...x, [k]: e.target.value }));
 
   async function enviar(ev) {
@@ -28,6 +36,7 @@ function Alta({ alCrear }) {
     setError(null);
     setEnviando(true);
     const r = await enviarUsuarios("/api/usuarios", "POST", { ...datos, nombre: datos.nombre.trim() });
+    if (!vivo.current) return;
     setEnviando(false);
     if (!r.ok) { setError(r.mensaje); return; }
     setV(VACIO);
@@ -66,7 +75,12 @@ function Confirmar({ fila, tipo, alTerminar, alCancelar }) {
   const [repetir, setRepetir] = useState("");
   const [error, setError] = useState(null);
   const [enviando, setEnviando] = useState(false);
+  const vivo = useVivo();
+  const ref = useRef(null);
   const nombre = fila.nombre || fila.usuario;
+
+  // Al abrir, el foco va al primer campo o botón; al cancelar, el botón que la abrió lo recupera (alCancelar).
+  useEffect(() => { ref.current?.querySelector("input, button")?.focus(); }, []);
 
   async function enviar(ev) {
     ev.preventDefault();
@@ -77,13 +91,14 @@ function Confirmar({ fila, tipo, alTerminar, alCancelar }) {
     setError(null);
     setEnviando(true);
     const r = await enviarUsuarios(urlUsuario(fila.usuario), "PUT", tipo === "clave" ? { clave } : { activo: false });
+    if (!vivo.current) return;
     setEnviando(false);
     if (!r.ok) { setError(r.mensaje); return; }
     alTerminar(tipo === "clave" ? `Contraseña de ${nombre} cambiada; sus sesiones se cerraron.` : `${nombre} desactivado; sus sesiones se cerraron.`);
   }
 
   return (
-    <form onSubmit={enviar} noValidate role="group" aria-label={tipo === "clave" ? `Resetear la contraseña de ${nombre}` : `Desactivar a ${nombre}`}
+    <form ref={ref} onSubmit={enviar} noValidate role="group" aria-label={tipo === "clave" ? `Resetear la contraseña de ${nombre}` : `Desactivar a ${nombre}`}
       className="rounded-xl border border-atencion bg-tarjeta p-3">
       {tipo === "clave" ? (
         <>
@@ -112,6 +127,12 @@ function Fila({ fila, yo, ocupado, accion, setAccion, cambiar, alTerminar }) {
   const esYo = fila.usuario === yo;
   const abierta = accion?.usuario === fila.usuario;
   const nombre = fila.nombre || fila.usuario;
+  const botones = useRef({});
+  const cancelar = () => {
+    const tipo = accion.tipo;
+    setAccion(null);
+    setTimeout(() => botones.current[tipo]?.focus(), 0);
+  };
   return (
     <>
       <tr className="border-t border-borde align-middle">
@@ -132,11 +153,15 @@ function Fila({ fila, yo, ocupado, accion, setAccion, cambiar, alTerminar }) {
         </td>
         <td className="px-2 py-1">
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={ocupado} className={BOTON} onClick={() => setAccion({ usuario: fila.usuario, tipo: "clave" })}>
-              <KeyRound aria-hidden="true" size={16} />Resetear contraseña<span className="solo-lector"> de {nombre}</span>
-            </button>
+            {esYo ? (
+              <Link to="/cuenta" className={BOTON}><KeyRound aria-hidden="true" size={16} />Cambiar mi contraseña</Link>
+            ) : (
+              <button type="button" ref={(el) => { botones.current.clave = el; }} disabled={ocupado} className={BOTON} onClick={() => setAccion({ usuario: fila.usuario, tipo: "clave" })}>
+                <KeyRound aria-hidden="true" size={16} />Resetear contraseña<span className="solo-lector"> de {nombre}</span>
+              </button>
+            )}
             {fila.activo && !esYo && (
-              <button type="button" disabled={ocupado} className={BOTON} onClick={() => setAccion({ usuario: fila.usuario, tipo: "desactivar" })}>
+              <button type="button" ref={(el) => { botones.current.desactivar = el; }} disabled={ocupado} className={BOTON} onClick={() => setAccion({ usuario: fila.usuario, tipo: "desactivar" })}>
                 <PowerOff aria-hidden="true" size={16} />Desactivar<span className="solo-lector"> a {nombre}</span>
               </button>
             )}
@@ -151,7 +176,7 @@ function Fila({ fila, yo, ocupado, accion, setAccion, cambiar, alTerminar }) {
       {abierta && (
         <tr>
           <td colSpan={4} className="px-2 pb-2">
-            <Confirmar fila={fila} tipo={accion.tipo} alTerminar={alTerminar} alCancelar={() => setAccion(null)} />
+            <Confirmar fila={fila} tipo={accion.tipo} alTerminar={alTerminar} alCancelar={cancelar} />
           </td>
         </tr>
       )}
@@ -166,6 +191,7 @@ export default function Usuarios() {
   const [accion, setAccion] = useState(null);
   const [aviso, setAviso] = useState(null); // { tipo: "ok" | "error", texto }
   const [ocupado, setOcupado] = useState(false);
+  const vivo = useVivo();
 
   const alTerminar = (texto) => { setAccion(null); setAviso({ tipo: "ok", texto }); api.reintentar(); };
 
@@ -173,6 +199,7 @@ export default function Usuarios() {
     setOcupado(true);
     setAviso(null);
     const r = await enviarUsuarios(urlUsuario(fila.usuario), "PUT", cambios);
+    if (!vivo.current) return;
     setOcupado(false);
     if (r.ok) { setAviso({ tipo: "ok", texto: textoOk ?? `Rol de ${fila.nombre || fila.usuario} cambiado.` }); api.reintentar(); return; }
     setAviso({ tipo: "error", texto: r.mensaje });

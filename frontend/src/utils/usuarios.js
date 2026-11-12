@@ -58,16 +58,16 @@ const ERRORES = {
 
 export const mensajeError = (codigo, status = null) => ERRORES[codigo] ?? `El servidor respondió con error ${status ?? "desconocido"}`;
 
-// Escritura JSON a la API de usuarios o de sesión. Nunca lanza: { ok, datos, mensaje }.
+// Escritura JSON a la API de usuarios o de sesión. Nunca lanza: { ok, datos, codigo, mensaje } (codigo: el error del servidor).
 export async function enviarUsuarios(url, method, cuerpo, pedir = pedirEscritura) {
   let res;
   try {
     res = await pedir(url, { method, headers: { Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
   } catch {
-    return { ok: false, datos: null, mensaje: "No se pudo conectar con el servidor" };
+    return { ok: false, datos: null, codigo: null, mensaje: "No se pudo conectar con el servidor" };
   }
-  if (res.ok) return { ok: true, datos: await res.json().catch(() => null), mensaje: null };
-  if (res.status === 401) return { ok: false, datos: null, mensaje: mensajeError("sin_sesion") };
+  if (res.ok) return { ok: true, datos: await res.json().catch(() => null), codigo: null, mensaje: null };
+  if (res.status === 401) return { ok: false, datos: null, codigo: "sin_sesion", mensaje: mensajeError("sin_sesion") };
   const codigo = (await res.json().catch(() => null))?.error ?? null;
-  return { ok: false, datos: null, mensaje: mensajeError(codigo, res.status) };
+  return { ok: false, datos: null, codigo, mensaje: mensajeError(codigo, res.status) };
 }

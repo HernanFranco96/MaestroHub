@@ -1,5 +1,4 @@
 // Funciones puras de la pantalla Ahora: filas de la grilla, texto de celdas, alarmas y acciones.
-import { pedirEscritura } from "../hooks/useApi.js";
 const BUCKET_MS = 300000; // columnas de 5 minutos
 const GRAVEDAD_ESTADO = { normal: 0, sin_datos: 1, evento: 2, sin_contacto: 3 };
 const comparar = (a, b) => String(a).localeCompare(String(b), "es");
@@ -96,20 +95,6 @@ export const rutaAlarma = (a) => `/${esEvento(a) ? "eventos" : "incidentes"}/${e
 // Dónde se ve la alarma: una alarma guardada tiene el mismo id que su evento; el incidente tiene su propia pantalla.
 export const enlaceAlarma = (a) => (esEvento(a) ? `/alarmas/${encodeURIComponent(a.id)}` : `/incidentes/${encodeURIComponent(a.id)}`);
 export const rutaReconocer = (a) => `/api${rutaAlarma(a)}/reconocer`;
-
-// POST de reconocer. Nunca lanza: devuelve { ok, mensaje } para mostrarlo junto al botón.
-export async function reconocer(alarma, pedir = pedirEscritura) {
-  let res;
-  try {
-    res = await pedir(rutaReconocer(alarma), { method: "POST", headers: { Accept: "application/json" } });
-  } catch {
-    return { ok: false, mensaje: "No se pudo conectar con el servidor" };
-  }
-  if (res.ok) return { ok: true, mensaje: null };
-  if (res.status === 409) return { ok: false, mensaje: "Ya estaba cerrada, no se puede reconocer" };
-  if (res.status === 404) return { ok: false, mensaje: "La alarma ya no existe" };
-  return { ok: false, mensaje: `El servidor respondió con error ${res.status}` };
-}
 
 const SIN_MUESTRAS = "No se están tomando muestras.";
 const TEXTO_ERROR = {

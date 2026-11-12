@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  agruparAlarmas, avisoCeguera, estabilizarFilas, gravedadEfectiva, filaVista, filtrarYOrdenar, opcionesFiltro, reconocer,
+  agruparAlarmas, avisoCeguera, estabilizarFilas, gravedadEfectiva, filaVista, filtrarYOrdenar, opcionesFiltro,
   enlaceAlarma, resumenVista, rutaAlarma, rutaReconocer, textoCelda,
 } from "./ahora.js";
 import { fusionarFoto } from "./fusion.js";
@@ -104,25 +104,6 @@ test("rutas: ids codificados, evento o incidente", () => {
   assert.equal(enlaceAlarma(inc), "/incidentes/torre%7CT%201%7C1700");
   assert.equal(rutaReconocer(ev), "/api/eventos/aa%3Abb%7C1700/reconocer");
   assert.equal(rutaReconocer(inc), "/api/incidentes/torre%7CT%201%7C1700/reconocer");
-});
-
-const resp = (status) => async () => ({ ok: status >= 200 && status < 300, status });
-test("reconocer: exito, conflicto, no encontrado, error y red", async () => {
-  const ev = { id: "a|1", alcance: "ap" };
-  assert.deepEqual(await reconocer(ev, resp(200)), { ok: true, mensaje: null });
-  const c409 = await reconocer(ev, resp(409));
-  assert.equal(c409.ok, false);
-  assert.match(c409.mensaje, /cerrada/);
-  assert.match((await reconocer(ev, resp(404))).mensaje, /ya no existe/i);
-  assert.match((await reconocer(ev, resp(500))).mensaje, /500/);
-  const r = await reconocer(ev, async () => { throw new Error("x"); });
-  assert.equal(r.ok, false);
-  assert.match(r.mensaje, /conectar/);
-});
-test("reconocer: llama por POST a la ruta codificada", async () => {
-  let visto;
-  await reconocer({ id: "a|1", alcance: "ap" }, async (url, opc) => { visto = [url, opc.method]; return { ok: true, status: 200 }; });
-  assert.deepEqual(visto, ["/api/eventos/a%7C1/reconocer", "POST"]);
 });
 
 test("avisoCeguera: nada si no hay ceguera ni error vigente", () => {

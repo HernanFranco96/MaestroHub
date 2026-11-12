@@ -27,7 +27,7 @@ export default function Cuenta() {
       setEstado({ fase: "ok" });
       return;
     }
-    if (/actual/.test(r.mensaje)) setErrores({ actual: r.mensaje });
+    if (r.codigo === "clave_actual") setErrores({ actual: r.mensaje });
     setEstado({ fase: "error", mensaje: r.mensaje });
   }
 

@@ -1,4 +1,5 @@
-// GET/PUT /api/config: umbrales, modelos con umbrales propios y equipos excluidos, con historial de cambios.
+// GET/PUT /api/config: umbrales, modelos con umbrales propios y lista negra (`excluidos`), con historial de cambios.
+// El GET y la respuesta del PUT traen además `nombresExcluidos` { mac: nombre }, solo de lectura: el PUT no lo acepta.
 // Va detrás de exigirSesion: leer puede cualquiera con sesión; guardar, solo el administrador. El historial
 // registra el usuario de la sesión.
 import express, { Router } from "express";
@@ -29,11 +30,22 @@ export function crearRutaConfig({ repos, servicio, alCambiar = () => {}, ahora =
   const manejar = crearManejar(logger);
   let cola = Promise.resolve(); // un PUT a la vez: leer, fusionar y escribir sin pisarse
 
-  const cuerpo = (cfg, historial) => ({ umbrales: claves(cfg.umbrales), porModelo: cfg.porModelo, excluidos: cfg.excluidos, historial });
+  // Los nombres son para mostrar la lista: si no se pueden leer, la lista sale igual, con las MAC.
+  async function nombres(macs) {
+    try {
+      return repos.leerNombresAps ? await repos.leerNombresAps(macs) : {};
+    } catch (err) {
+      logger.warn({ err }, "Config: no se pudo leer el nombre de los AP en lista negra");
+      return {};
+    }
+  }
+  const cuerpo = async (cfg, historial) => ({
+    umbrales: claves(cfg.umbrales), porModelo: cfg.porModelo, excluidos: cfg.excluidos, nombresExcluidos: await nombres(cfg.excluidos), historial,
+  });
 
   router.get("/config", manejar(async (_req, res) => {
     const cfg = await servicio.refrescar();
-    res.json(cuerpo(cfg, await repos.listarHistorial()));
+    res.json(await cuerpo(cfg, await repos.listarHistorial()));
   }));
 
   async function guardar(req, res) {
@@ -42,7 +54,7 @@ export function crearRutaConfig({ repos, servicio, alCambiar = () => {}, ahora =
     const r = validarConfig(req.body, base);
     if (!r.ok) return res.status(400).json({ error: "config_invalida", errores: r.errores });
     const dif = diferencias(base, r.valor);
-    if (!dif.hay) return res.json(cuerpo(actual, await repos.listarHistorial()));
+    if (!dif.hay) return res.json(await cuerpo(actual, await repos.listarHistorial()));
     const ts = ahora();
     const usuario = req.usuario.usuario;
     const doc = { umbrales: r.valor.umbrales, porModelo: aLista(r.valor.porModelo), excluidos: r.valor.excluidos, ts, usuario };
@@ -55,7 +67,7 @@ export function crearRutaConfig({ repos, servicio, alCambiar = () => {}, ahora =
     }
     const vigente = await servicio.refrescar();
     alCambiar();
-    return res.json(cuerpo(vigente, await repos.listarHistorial()));
+    return res.json(await cuerpo(vigente, await repos.listarHistorial()));
   }
 
   router.put("/config", exigirAdmin, express.json({ limit: "100kb" }), manejar(async (req, res) => {

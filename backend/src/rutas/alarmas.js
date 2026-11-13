@@ -1,7 +1,8 @@
 // Alarmas guardadas: lista, detalle y clasificación (causa y nota del operador). Va detrás de exigirSesion (app.js).
 import express, { Router } from "express";
 import {
-  CLASES, ESTADOS, ID_EVENTO_RE, MAC_RE, ErrorHttp, crearManejar, entero, enLista, erroresCuerpo, leerCuerpo, leerQuery, malPedido, texto, validarParam,
+  CLASES, ESTADOS, ID_EVENTO_RE, MAC_RE, ErrorHttp, crearManejar, entero, enLista, erroresCuerpo, leerCuerpo, leerListaNegra, leerQuery, malPedido, marcaListaNegra,
+  sinListaNegra, texto, validarParam,
 } from "./comun.js";
 import { filtroAlarmas } from "../repos/lecturas.js";
 import { docAlarmaNueva } from "../alarmas/armador.js";
@@ -55,13 +56,14 @@ export async function asegurarAlarma(repos, id, ahora) {
   return true;
 }
 
-export function crearRutaAlarmas({ repos, ahora = () => Date.now(), logger = loggerPorDefecto }) {
+export function crearRutaAlarmas({ repos, leerConfig, ahora = () => Date.now(), logger = loggerPorDefecto }) {
   const router = Router();
   const manejar = crearManejar(logger);
 
   router.get("/alarmas", manejar(async (req, res) => {
     const q = leerQuery(req, FILTROS);
-    const filtro = filtroAlarmas(leerFiltros(q));
+    // Sin las alarmas de los AP en lista negra, también las viejas: ni en la lista ni en el total.
+    const filtro = sinListaNegra(filtroAlarmas(leerFiltros(q)), await leerListaNegra(leerConfig));
     const pagina = q.pagina === undefined ? 1 : entero(q.pagina, { min: 1, max: PAGINA_MAXIMA });
     // Si el conteo no responde a tiempo, la lista sale igual y el total queda en null.
     const contar = repos.contarAlarmas(filtro).catch((err) => {
@@ -85,7 +87,7 @@ export function crearRutaAlarmas({ repos, ahora = () => Date.now(), logger = log
     const id = validarParam(req.params.id, ID_EVENTO_RE);
     const alarma = await repos.leerAlarma(id);
     if (!alarma) throw new ErrorHttp(404, "alarma_no_encontrada");
-    res.json({ ...alarma, id: alarma._id });
+    res.json({ ...alarma, id: alarma._id, ...(await marcaListaNegra(leerConfig, alarma.mac, logger)) });
   }));
 
   router.put("/alarmas/:id/clasificacion", express.json({ limit: "10kb" }), manejar(async (req, res) => {

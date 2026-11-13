@@ -24,11 +24,11 @@ const apM = (mac, clientes, o = {}) => ({
 });
 const identidad = (mac, torre = "T1") => ({ mac, nombre: `AP ${mac}`, ip: "10.0.0.1", modelo: "F300", firmware: "4.7", torre, red: "R", serie: "S" });
 
-function nuevo({ over = {}, anillo = crearAnilloSm(10), logger = mudo, publicar } = {}) {
+function nuevo({ over = {}, anillo = crearAnilloSm(10), logger = mudo, publicar, leerConfig } = {}) {
   const pub = [];
   const motor = crearMotor({
     repos: { ...R, ...E, leerEvento: async () => { throw new Error("la ronda no debe leer el evento completo"); }, ...over },
-    umbrales, anillo, logger, esperaReintentoMs: 1,
+    umbrales, anillo, logger, esperaReintentoMs: 1, leerConfig,
     publicar: publicar ?? ((ev, d) => { pub.push([ev, d]); }),
   });
   return {
@@ -1550,6 +1550,62 @@ describe("motor", { skip: motivoSalto }, () => {
       assert.equal(inc.inicioTs, T0 + S, "sin un AP visto caer, el incidente arranca cuando se formó");
       assert.deepEqual(ctx.alarmas().map((a) => [a.alcance, a.estado]), [["torre", "abierto"]]);
       await ctx.motor.esperarTareas();
+    });
+  });
+  describe("lista negra", () => {
+    const config = (excluidos) => async () => ({ umbrales, porModelo: {}, excluidos });
+
+    it("resumen y delta de la ronda sin el AP en lista negra", async () => {
+      await db().collection("aps").deleteMany({});
+      await R.guardarIdentidades(["A1", "N1"].map((m) => identidad(m)));
+      let excluidos = [];
+      const ctx = nuevo({ leerConfig: async () => config(excluidos)() });
+      await ronda(ctx, T0, [apM("A1", 20), apM("N1", 7)]);
+      assert.deepEqual(ctx.rondas().at(-1).deltaGrilla.map((d) => d.mac).sort(), ["A1", "N1"]);
+      excluidos = ["N1"];
+      await ronda(ctx, T0 + S, [apM("A1", 20), apM("N1", 8, { enLinea: false })]);
+      const r = ctx.rondas().at(-1);
+      assert.deepEqual(r.resumen, { aps: 1, apsEnLinea: 1, apsSinContacto: 0, clientes: 20 });
+      // El navegador lo tenía en la grilla: el delta le dice que lo quite, una sola vez.
+      assert.deepEqual(r.deltaGrilla, [{ mac: "N1", quitar: true }]);
+      await ronda(ctx, T0 + 2 * S, [apM("A1", 21), apM("N1", 9)]);
+      assert.deepEqual(ctx.rondas().at(-1).deltaGrilla, [{ mac: "A1", valor: 21, estado: "normal" }]);
+      // Al sacarlo vuelve a la grilla.
+      excluidos = [];
+      await ronda(ctx, T0 + 3 * S, [apM("A1", 21), apM("N1", 9)]);
+      assert.deepEqual(ctx.rondas().at(-1).deltaGrilla, [{ mac: "N1", valor: 9, estado: "normal" }]);
+    });
+
+    it("la ronda ciega tampoco cuenta al AP en lista negra en el resumen", async () => {
+      const macs = ["A1", "A2", "A3", "N1"];
+      await db().collection("aps").deleteMany({});
+      await R.guardarIdentidades(macs.map((m) => identidad(m)));
+      const ctx = nuevo({ leerConfig: config(["N1"]) });
+      await ronda(ctx, T0, [apM("N1", 5)]); // llega 1 de 4: ceguera
+      const r = ctx.rondas().at(-1);
+      assert.equal(r.ceguera, true, "la salud del feed cuenta a todos los AP, también los de la lista negra");
+      assert.deepEqual(r.resumen, { aps: 3, apsEnLinea: 0, apsSinContacto: 0, clientes: 0 });
+    });
+
+    it("el porcentaje de red de agrupar no cuenta a los AP en lista negra", async () => {
+      const caen = ["A1", "A2", "A3", "B1"];
+      const negros = Array.from({ length: 12 }, (_, i) => `N${i}`);
+      const torre = (m) => (m[0] === "B" ? "T2" : "T1");
+      const correr = async (excluidos) => {
+        for (const c of ["eventos", "incidentes", "estado_motor", "estado_ap", "aps"]) await db().collection(c).deleteMany({});
+        await R.guardarIdentidades([...caen, ...negros].map((m) => identidad(m, torre(m))));
+        const ctx = nuevo({ leerConfig: config(excluidos) });
+        const lista = (c) => [...caen.map((m) => apM(m, c, { torre: torre(m) })), ...negros.map((m) => apM(m, 20))];
+        let t = T0;
+        for (let i = 0; i < 6; i++, t += S) await ronda(ctx, t, lista(20));
+        await ronda(ctx, t, lista(5));
+        await ctx.motor.esperarTareas();
+        return (await incidentes()).map((i) => i.alcance).sort();
+      };
+      // 4 de 16 AP conocidos es el 25 %: no pasa de redPct.
+      assert.ok(!(await correr([])).includes("red"));
+      // Sin los 12 de la lista negra son 4 de 4.
+      assert.ok((await correr(negros)).includes("red"));
     });
   });
 });

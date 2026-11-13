@@ -79,6 +79,43 @@ export function crearManejar(logger = loggerPorDefecto) {
   };
 }
 
+// --- Lista negra (config.excluidos): MAC de AP que no se muestran en ninguna lista ni cuentan en totales ni reportes. ---
+
+// La lista vigente, leída en cada pedido. Sin `leerConfig` (pruebas, scripts) no hay lista. Si leer falla, el error sigue
+// y la ruta responde como ante cualquier error de base: nunca se muestra todo sin decirlo.
+export async function leerListaNegra(leerConfig) {
+  if (!leerConfig) return [];
+  const c = await leerConfig();
+  return Array.isArray(c?.excluidos) ? c.excluidos : [];
+}
+
+// La lista se guarda en mayúsculas; la MAC de los documentos queda como la informó cnMaestro. Para filtrar en Mongo
+// van las dos formas.
+export const variantesMac = (lista) => [...new Set(lista.flatMap((m) => [m.toUpperCase(), m.toLowerCase()]))];
+
+// (mac) => true si está en la lista, sin distinguir mayúsculas.
+export function enListaNegra(lista) {
+  const set = new Set(lista.map((m) => m.toUpperCase()));
+  return (mac) => typeof mac === "string" && set.has(mac.toUpperCase());
+}
+
+// Agrega al filtro de Mongo `mac` fuera de la lista; si el filtro ya pedía una MAC, se exigen las dos cosas.
+export function sinListaNegra(filtro, lista) {
+  if (!lista.length) return filtro;
+  const nin = variantesMac(lista);
+  return { ...filtro, mac: filtro.mac === undefined ? { $nin: nin } : { $eq: filtro.mac, $nin: nin } };
+}
+
+// En las rutas de detalle (acceso por enlace) la marca es informativa: si la configuración no se lee, se omite.
+export async function marcaListaNegra(leerConfig, mac, logger) {
+  try {
+    return enListaNegra(await leerListaNegra(leerConfig))(mac) ? { listaNegra: true } : {};
+  } catch (err) {
+    logger.warn({ err }, "Lista negra: no se pudo leer la configuración; el detalle sale sin la marca");
+    return {};
+  }
+}
+
 export const conId = ({ _id, ...resto }) => ({ id: _id, ...resto });
 
 // Reduce a lo sumo `max` puntos. Cada cubeta toma el instante de su primera muestra.

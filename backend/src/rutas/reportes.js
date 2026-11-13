@@ -2,7 +2,7 @@
 // guarda 10 minutos por rango, las pedidas simultáneas de la misma clave comparten una sola promesa y solo se
 // calcula un reporte a la vez: otra clave recibe 503 `calculo_en_curso` en lugar de sumar carga a Mongo.
 import { Router } from "express";
-import { ErrorHttp, crearManejar, entero, leerQuery, malPedido, texto } from "./comun.js";
+import { ErrorHttp, crearManejar, entero, leerListaNegra, leerQuery, malPedido, sinListaNegra, texto } from "./comun.js";
 import { celdaCsv } from "./eventos.js";
 import { MAX_EVENTOS_REPORTE } from "../repos/lecturas.js";
 import { NOTAS, armarReporte, elegirPares, generarControl, MIN_CONTROLES, PRESUPUESTO_CONTROL_MS } from "../reportes/coincidencias.js";
@@ -56,7 +56,7 @@ export function armarCsvReporte(filas) {
   return `\uFEFF${lineas.join("\r\n")}\r\n`;
 }
 
-export function crearRutaReportes({ repos, ahora = () => Date.now(), reloj = () => performance.now(), logger = loggerPorDefecto }) {
+export function crearRutaReportes({ repos, leerConfig, ahora = () => Date.now(), reloj = () => performance.now(), logger = loggerPorDefecto }) {
   const router = Router();
   const manejar = crearManejar(logger);
   const cache = new Map(); // clave → { t, promesa }
@@ -72,9 +72,10 @@ export function crearRutaReportes({ repos, ahora = () => Date.now(), reloj = () 
     return { desde, hasta, torre };
   }
 
-  async function calcular({ desde, hasta, torre }) {
+  // Los eventos de los AP en lista negra no entran: no cuentan en ningún número ni se eligen para el control.
+  async function calcular({ desde, hasta, torre, listaNegra }) {
     const inicio = reloj(); // el presupuesto de 20 s cuenta desde acá, lecturas incluidas
-    const filtro = { inicioTs: { $gte: desde, $lte: hasta }, ...(torre !== null ? { torre } : {}) };
+    const filtro = sinListaNegra({ inicioTs: { $gte: desde, $lte: hasta }, ...(torre !== null ? { torre } : {}) }, listaNegra);
     const [eventos, vecinos, identidadesLista] = await Promise.all([
       repos.leerEventosReporte(filtro), repos.leerEventosVecinos({ desde, hasta, torre }), repos.leerIdentidades(),
     ]);
@@ -95,8 +96,9 @@ export function crearRutaReportes({ repos, ahora = () => Date.now(), reloj = () 
     };
   }
 
+  // La lista negra va en la clave: cambiarla en Ajustes se ve en la pedida siguiente, sin esperar a que venza el caché.
   function obtener(params) {
-    const clave = `${params.desde}|${params.hasta}|${params.torre ?? ""}`;
+    const clave = `${params.desde}|${params.hasta}|${params.torre ?? ""}|${[...params.listaNegra].sort().join(",")}`;
     const t = ahora();
     const previo = cache.get(clave);
     if (previo && t - previo.t < CACHE_MS) return previo.promesa;
@@ -113,12 +115,14 @@ export function crearRutaReportes({ repos, ahora = () => Date.now(), reloj = () 
     return promesa;
   }
 
+  const parametros = async (req) => ({ ...leerParametros(req), listaNegra: await leerListaNegra(leerConfig) });
+
   router.get("/reportes/coincidencias", manejar(async (req, res) => {
-    res.json(await obtener(leerParametros(req)));
+    res.json(await obtener(await parametros(req)));
   }));
 
   router.get("/reportes/coincidencias.csv", manejar(async (req, res) => {
-    const filas = filasCsv(await obtener(leerParametros(req)));
+    const filas = filasCsv(await obtener(await parametros(req)));
     res.set("Content-Type", "text/csv; charset=utf-8");
     res.set("Content-Disposition", 'attachment; filename="coincidencias.csv"');
     if (filas.length > MAX_FILAS_CSV) res.set("X-Truncado", "true");

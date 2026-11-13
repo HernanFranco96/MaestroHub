@@ -263,14 +263,13 @@ describe("ajustes", { skip: motivoSalto }, () => {
     assert.ok(docs.flatMap((d) => d.m).some((m) => m.ts === ts + 8 * S));
   });
 
-  it("un_ap_excluido_no_abre_eventos_y_se_marca_en_la_grilla_de_ronda", async () => {
+  it("un_ap_en_lista_negra_no_abre_eventos_ni_va_en_la_grilla_de_ronda", async () => {
     await put({ excluidos: [MAC] });
     const ts = await estable(MAC, T0);
     await ronda(ts, [apM(MAC, 5)]);
     assert.equal((await eventos()).length, 0);
-    const delta = pub.filter(([e]) => e === "ronda").at(-1)[1].deltaGrilla;
-    // M3: el mismo estado que en /api/ahora (según la muestra) más la marca de excluido.
-    assert.deepEqual(delta.find((d) => d.mac === MAC), { mac: MAC, valor: 5, estado: "normal", excluido: true });
+    const rondas = pub.filter(([e]) => e === "ronda").map(([, d]) => d);
+    assert.ok(rondas.every((r) => !r.deltaGrilla.some((d) => d.mac === MAC)), "la lista negra no se muestra");
   });
 
   it("al_sacarlo_de_excluidos_vuelve_a_evaluarse_desde_cero", async () => {
@@ -295,7 +294,7 @@ describe("ajustes", { skip: motivoSalto }, () => {
     assert.deepEqual(evs.map((e) => e.mac), [MAC2], "F300 exige 50 %; el otro modelo usa el 30 % general");
   });
 
-  it("ahora_marca_excluido_con_gravedad_cero", async () => {
+  it("ahora_no_muestra_al_ap_en_lista_negra", async () => {
     const identidad = (mac) => ({ _id: mac, nombre: mac, modelo: "F300", torre: "T1", red: "R", actualizado: new Date() });
     await db().collection("aps").insertMany([identidad(MAC), identidad(MAC2)]);
     const fin = Math.floor(Date.now() / S) * S;
@@ -316,12 +315,9 @@ describe("ajustes", { skip: motivoSalto }, () => {
     const s = await new Promise((r) => { const x = app.listen(0, "127.0.0.1", () => r(x)); });
     try {
       const b = await (await fetch(`http://127.0.0.1:${s.address().port}/api/ahora`)).json();
-      const f = (mac) => b.grilla.filas.find((x) => x.mac === mac);
-      assert.equal(f(MAC).excluido, true);
-      assert.equal(f(MAC).gravedad, 0);
-      assert.equal(f(MAC2).excluido, undefined);
-      assert.equal(f(MAC2).gravedad, 2);
-      assert.equal(f(MAC).valores.at(-1), 5, "la muestra se sigue mostrando");
+      assert.deepEqual(b.grilla.filas.map((x) => [x.mac, x.gravedad]), [[MAC2, 2]]);
+      assert.deepEqual(b.alarmas.map((a) => a.clave), [MAC2]);
+      assert.equal(b.resumen.aps, 1);
     } finally {
       await new Promise((r) => s.close(r));
     }

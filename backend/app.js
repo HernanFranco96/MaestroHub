@@ -107,10 +107,10 @@ app.use("/api", sesiones.exigirSesion);
 const reposRutas = { ...repos, ...reposEventos, ...reposLecturas, ...reposAlarmas };
 rutaAhora = crearRutaAhora({ repos: reposRutas, colector, leerConfig: servicioConfig.obtener });
 app.use("/api", rutaAhora);
-app.use("/api", crearRutaEventos({ repos: reposRutas, motor, anillo, alCambiar: rutaAhora.invalidar }));
-app.use("/api", crearRutaAlarmas({ repos: reposRutas }));
-app.use("/api", crearRutaAps({ repos: reposRutas }));
-app.use("/api", crearRutaReportes({ repos: reposRutas }));
+app.use("/api", crearRutaEventos({ repos: reposRutas, motor, anillo, leerConfig: servicioConfig.obtener, alCambiar: rutaAhora.invalidar }));
+app.use("/api", crearRutaAlarmas({ repos: reposRutas, leerConfig: servicioConfig.obtener }));
+app.use("/api", crearRutaAps({ repos: reposRutas, leerConfig: servicioConfig.obtener }));
+app.use("/api", crearRutaReportes({ repos: reposRutas, leerConfig: servicioConfig.obtener }));
 app.use("/api", crearRutaConfig({ repos: reposConfig, servicio: servicioConfig, alCambiar: rutaAhora.invalidar })); // PUT: exigirAdmin
 app.use("/api", crearRutaUsuarios({ sesiones })); // todas sus rutas: exigirAdmin
 

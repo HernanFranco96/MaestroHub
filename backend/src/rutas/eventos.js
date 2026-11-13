@@ -2,7 +2,8 @@
 // Va detrás de exigirSesion (app.js); las acciones vuelven a exigir req.usuario por si el router se monta sin ella.
 import express, { Router } from "express";
 import {
-  CLASES, ESTADOS, ID_EVENTO_RE, ID_INCIDENTE_RE, MAC_RE, ErrorHttp, conId, crearManejar, entero, enLista, erroresCuerpo, leerQuery, malPedido, texto, validarParam,
+  CLASES, ESTADOS, ID_EVENTO_RE, ID_INCIDENTE_RE, MAC_RE, ErrorHttp, conId, crearManejar, enListaNegra, entero, enLista, erroresCuerpo, leerListaNegra, leerQuery,
+  malPedido, marcaListaNegra, sinListaNegra, texto, validarParam,
 } from "./comun.js";
 import { filtroEventos, MAX_CAIDAS_SM, MAX_CSV } from "../repos/lecturas.js";
 import { VENTANA_INICIO_MS, clientesAlCerrar, clientesAlLeer } from "../motor/clientesEvento.js";
@@ -60,7 +61,7 @@ function conUsuario(req, res, next) {
   return next();
 }
 
-export function crearRutaEventos({ repos, motor, anillo, ahora = () => Date.now(), alCambiar = () => {}, logger = loggerPorDefecto }) {
+export function crearRutaEventos({ repos, motor, anillo, leerConfig, ahora = () => Date.now(), alCambiar = () => {}, logger = loggerPorDefecto }) {
   const router = Router();
   const manejar = crearManejar(logger);
 
@@ -69,14 +70,15 @@ export function crearRutaEventos({ repos, motor, anillo, ahora = () => Date.now(
     const filtros = leerFiltros(q);
     const page = q.page === undefined ? 1 : entero(q.page, { min: 1, max: PAGINA_MAXIMA });
     const limit = q.limit === undefined ? LIMITE_POR_DEFECTO : Math.min(entero(q.limit, { min: 1 }), LIMITE_MAXIMO);
-    const filas = await repos.listarEventos(filtroEventos(filtros), { skip: (page - 1) * limit, limit });
+    const filtro = sinListaNegra(filtroEventos(filtros), await leerListaNegra(leerConfig));
+    const filas = await repos.listarEventos(filtro, { skip: (page - 1) * limit, limit });
     res.json({ eventos: filas.slice(0, limit).map(conId), page, limit, hayMas: filas.length > limit });
   }));
 
   // Antes que /eventos/:id, para que "eventos.csv" no se tome por un id.
   router.get("/eventos.csv", manejar(async (req, res) => {
     const filtros = leerFiltros(leerQuery(req, FILTROS));
-    const filas = await repos.listarEventosCsv(filtroEventos(filtros));
+    const filas = await repos.listarEventosCsv(sinListaNegra(filtroEventos(filtros), await leerListaNegra(leerConfig)));
     const truncado = filas.length > MAX_CSV;
     res.set("Content-Type", "text/csv; charset=utf-8");
     res.set("Content-Disposition", 'attachment; filename="eventos.csv"');
@@ -94,7 +96,7 @@ export function crearRutaEventos({ repos, motor, anillo, ahora = () => Date.now(
     } catch (err) {
       logger.warn({ err, ruta: "eventos/:id" }, "Eventos: no se pudo recalcular los clientes; se muestra lo guardado");
     }
-    res.json({ ...conId(evento), repeticionesPrevias: await repeticionesDeEvento(evento) });
+    res.json({ ...conId(evento), repeticionesPrevias: await repeticionesDeEvento(evento), ...(await marcaListaNegra(leerConfig, evento.mac, logger)) });
   }));
 
   // Si falla, el evento ya quedó cerrado: esos clientes se ven como "sin dato".
@@ -130,7 +132,9 @@ export function crearRutaEventos({ repos, motor, anillo, ahora = () => Date.now(
     const id = validarParam(req.params.id, ID_INCIDENTE_RE);
     const incidente = await repos.leerIncidente(id);
     if (!incidente) throw new ErrorHttp(404, "incidente_no_encontrado");
-    const eventos = await repos.leerEventosIncidente(incidente.eventoIds ?? []);
+    // Sus AP en lista negra no se listan ni cuentan en los clientes afectados.
+    const negro = enListaNegra(await leerListaNegra(leerConfig));
+    const eventos = (await repos.leerEventosIncidente(incidente.eventoIds ?? [])).filter((e) => !negro(e.mac));
     eventos.sort((a, b) => b.inicioTs - a.inicioTs);
     const clientesAfectados = await contarClientes(eventos);
     let repeticionesPrevias = null;
@@ -141,7 +145,8 @@ export function crearRutaEventos({ repos, motor, anillo, ahora = () => Date.now(
         logger.warn({ err, ruta: "incidentes/:id" }, "Incidentes: no se pudo contar las repeticiones");
       }
     }
-    res.json({ ...conId(incidente), eventos: eventos.map(conId), repeticionesPrevias, clientesAfectados });
+    const eventoIds = incidente.eventoIds?.filter((x) => !negro(x.slice(0, x.lastIndexOf("|"))));
+    res.json({ ...conId(incidente), ...(eventoIds ? { eventoIds } : {}), eventos: eventos.map(conId), repeticionesPrevias, clientesAfectados });
   }));
 
   // SM caídos por evento, desde transiciones_sm (5 min antes del inicio hasta el fin o ahora), con una sola consulta.

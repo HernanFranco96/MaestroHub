@@ -1,6 +1,8 @@
 // Listado de AP y detalle de un AP por rango: clientes (estado_ap), métricas (metricas_ap) y eventos.
 import { Router } from "express";
-import { MAC_RE, ErrorHttp, conId, crearManejar, entero, leerQuery, malPedido, reducirSeries, validarParam } from "./comun.js";
+import {
+  MAC_RE, ErrorHttp, conId, crearManejar, enListaNegra, entero, leerListaNegra, leerQuery, malPedido, marcaListaNegra, reducirSeries, validarParam,
+} from "./comun.js";
 import loggerPorDefecto from "../config/logger.js";
 
 const DIA_MS = 86400000;
@@ -37,13 +39,15 @@ export function serieMetricas(docs) {
   return { ts: docs.map((d) => d.lstUpd), series };
 }
 
-export function crearRutaAps({ repos, ahora = () => Date.now(), logger = loggerPorDefecto }) {
+export function crearRutaAps({ repos, leerConfig, ahora = () => Date.now(), logger = loggerPorDefecto }) {
   const router = Router();
   const manejar = crearManejar(logger);
 
   router.get("/aps", manejar(async (req, res) => {
     leerQuery(req, []);
-    const lista = (await repos.leerIdentidades()).map(publica);
+    const [identidades, listaNegra] = await Promise.all([repos.leerIdentidades(), leerListaNegra(leerConfig)]);
+    const negro = enListaNegra(listaNegra);
+    const lista = identidades.filter((a) => !negro(a._id)).map(publica);
     lista.sort((a, b) => (a.nombre ?? a.mac).localeCompare(b.nombre ?? b.mac, "es"));
     res.json(lista);
   }));
@@ -57,11 +61,13 @@ export function crearRutaAps({ repos, ahora = () => Date.now(), logger = loggerP
     if (hasta - desde > MAX_RANGO_MS) throw malPedido("rango_excesivo");
 
     // Un AP que aparece en las rondas antes de que llegue su identidad (o que la identidad no trae) se muestra con su MAC.
-    const [identidad, estados, metricas, eventos] = await Promise.all([
+    // Un AP en lista negra se sigue viendo por enlace (así se lo puede sacar), con la marca.
+    const [identidad, estados, metricas, eventos, marca] = await Promise.all([
       repos.leerIdentidad(mac),
       repos.leerEstadosDeAp(mac, desde, hasta),
       repos.leerMetricasDeAp(mac, desde, hasta),
       repos.leerEventosDeAp(mac, desde, hasta),
+      marcaListaNegra(leerConfig, mac, logger),
     ]);
     if (!identidad && !estados.length && !metricas.length && !eventos.length) throw new ErrorHttp(404, "ap_no_encontrado");
 
@@ -82,6 +88,7 @@ export function crearRutaAps({ repos, ahora = () => Date.now(), logger = loggerP
       eventos: eventos.map(conId),
       rango: { desde, hasta },
       reducido: cr.reducido || mr.reducido,
+      ...marca,
     });
   }));
 

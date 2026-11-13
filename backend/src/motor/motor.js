@@ -14,7 +14,8 @@ const PROLONGADO_MS = 86400000;
 const ROTULO_DUDA = "Posible falla de cnMaestro o de su enlace";
 const ARRANQUE_INTENTOS = 5;
 
-// aps = AP conocidos (como /api/ahora), no los que llegaron en esta ronda.
+// aps = AP conocidos (como /api/ahora), no los que llegaron en esta ronda. Quien llama ya sacó a los de la lista negra
+// de las dos cosas: no cuentan en ningún total.
 const resumir = (aps, conocidos = 0) => ({
   aps: Math.max(conocidos, aps.length),
   apsEnLinea: aps.filter((a) => a.enLinea === true).length,
@@ -29,7 +30,7 @@ const tipoDeError = (error) => {
 };
 
 export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, publicar, anillo, logger = loggerPorDefecto, esperaReintentoMs = 2000 }) {
-  // Configuración vigente: umbrales, umbrales por modelo y excluidos. Se relee al comienzo de cada ronda;
+  // Configuración vigente: umbrales, umbrales por modelo y lista negra (`excluidos`). Se relee al comienzo de cada ronda;
   // si la lectura falla o devuelve algo inservible se sigue con la última buena.
   let cfg = { umbrales, porModelo: {}, excluidos: [] };
   let excluidos = new Set();
@@ -111,12 +112,17 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
     }
   }
 
+  // { todos, medibles }: `todos` mide la salud del feed (clasificarRonda); `medibles` deja afuera a la lista negra y es el
+  // que va a los totales y al porcentaje de red del agrupador.
   async function apsConocidos() {
     try {
-      return await repos.contarAps();
+      const todos = await repos.contarAps();
+      const enLista = excluidos.size && repos.contarApsEn ? await repos.contarApsEn([...excluidos]) : 0;
+      return { todos, medibles: Math.max(0, todos - enLista) };
     } catch (err) {
       logger.warn({ err }, "Motor: no se pudo contar los AP conocidos");
-      return Object.keys(detectores).length;
+      const macs = Object.keys(detectores);
+      return { todos: macs.length, medibles: macs.filter((m) => !esExcluido(m)).length };
     }
   }
 
@@ -124,7 +130,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
   const estabaEnLinea = (st) => st != null && st.ultimoTs != null && st.falsas === 0;
 
   // Sin datos: cada AP recibe una muestra hueco (el detector no cambia con ella, no hace falta evaluarla).
-  async function rondaCiega(ronda, aps, replay, conocidos) {
+  async function rondaCiega(ronda, aps, replay, medibles) {
     const { ts } = ronda;
     try {
       await repos.marcarHuecos(ts, [...new Set([...Object.keys(detectores), ...aps.map((a) => a.mac)])]);
@@ -132,7 +138,8 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
       logger.error({ err }, "Motor: no se pudieron marcar los huecos");
     }
     await guardarEstado(ts, false);
-    if (!replay) await emitir("ronda", { ts, hueco: true, ceguera: true, error: tipoDeError(ronda.error), resumen: resumir(aps, conocidos), deltaGrilla: [] });
+    const resumen = resumir(aps.filter((a) => !esExcluido(a.mac)), medibles);
+    if (!replay) await emitir("ronda", { ts, hueco: true, ceguera: true, error: tipoDeError(ronda.error), resumen, deltaGrilla: [] });
     return { salud: "ceguera" };
   }
 
@@ -187,7 +194,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
     return { efectos, paraAgrupar };
   }
 
-  // Un AP excluido no se evalúa: su evento abierto se cierra con cierre "excluido" y el detector vuelve a cero
+  // Un AP en lista negra no se evalúa: su evento abierto se cierra con cierre "excluido" y el detector vuelve a cero
   // (si se lo saca de la lista empieza limpio). Si la escritura falla el detector no avanza y se reintenta en la ronda siguiente.
   async function cerrarExcluidos(aps, ts) {
     const efectos = [];
@@ -277,25 +284,30 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
   }
 
   // Un AP conocido (publicado antes o con detector) que no llegó en la ronda pasa a sin_datos: si no, el navegador
-  // arrastraría su último valor como vigente.
+  // arrastraría su último valor como vigente. Un AP en lista negra no va en el delta; si el navegador ya lo tenía
+  // (entró a la lista ahora), va una sola vez { mac, quitar: true } para que lo saque de la grilla.
   function deltaGrilla(aps) {
     const delta = [];
+    for (const mac of [...ultimaGrilla.keys()]) {
+      if (!esExcluido(mac)) continue;
+      ultimaGrilla.delete(mac);
+      delta.push({ mac, quitar: true });
+    }
     const llegaron = new Set(aps.map((a) => a.mac));
     for (const mac of new Set([...ultimaGrilla.keys(), ...Object.keys(detectores)])) {
-      if (llegaron.has(mac) || ultimaGrilla.get(mac)?.estado === "sin_datos") continue;
+      if (esExcluido(mac) || llegaron.has(mac) || ultimaGrilla.get(mac)?.estado === "sin_datos") continue;
       ultimaGrilla.set(mac, { valor: null, estado: "sin_datos" });
       delta.push({ mac, valor: null, estado: "sin_datos" });
     }
-    // Un excluido lleva el estado de su muestra, como en /api/ahora, y la marca aparte: la interfaz no lo cuenta como problema.
     for (const a of aps) {
-      const excluido = esExcluido(a.mac);
+      if (esExcluido(a.mac)) continue;
       const estado = a.enLinea === false ? "sin_contacto"
-        : !excluido && detectores[a.mac]?.evento ? "evento"
+        : detectores[a.mac]?.evento ? "evento"
         : a.enLinea == null || a.clientesOnline == null ? "sin_datos" : "normal";
       const previo = ultimaGrilla.get(a.mac);
-      if (previo?.valor === a.clientesOnline && previo?.estado === estado && previo?.excluido === excluido) continue;
-      ultimaGrilla.set(a.mac, { valor: a.clientesOnline, estado, excluido });
-      delta.push({ mac: a.mac, valor: a.clientesOnline, estado, ...(excluido ? { excluido: true } : {}) });
+      if (previo?.valor === a.clientesOnline && previo?.estado === estado) continue;
+      ultimaGrilla.set(a.mac, { valor: a.clientesOnline, estado });
+      delta.push({ mac: a.mac, valor: a.clientesOnline, estado });
     }
     return delta;
   }
@@ -306,12 +318,14 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
     await cargarConfig();
     const { umbrales } = cfg;
     const evaluables = aps.filter((a) => !esExcluido(a.mac));
-    const conocidos = await apsConocidos();
+    const { todos: conocidos, medibles } = await apsConocidos();
     const sinContactoNuevos = evaluables.filter((a) => a.enLinea === false && estabaEnLinea(detectores[a.mac])).length;
+    // La salud mide el feed de cnMaestro: apsRecibidos y apsConocidos cuentan todos los AP, también los de la lista negra
+    // (siguen llegando en el feed; sacarlos de un lado y no del otro haría parecer una caída del feed, o la taparía).
     const salud = clasificarRonda({
       error: error || hueco, apsRecibidos: aps.length, apsConocidos: conocidos, sinContactoNuevos,
     }, umbrales);
-    if (salud === "ceguera") return rondaCiega(ronda, aps, replay, conocidos);
+    if (salud === "ceguera") return rondaCiega(ronda, aps, replay, medibles);
 
     // Los eventos de contacto abren recién en la 2.ª muestra false, cuando ya no son "nuevos":
     // la duda sigue vigente durante la ventana del incidente.
@@ -326,7 +340,8 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
     paraAgrupar.push(...(await revisarProlongados(evaluables, ts)));
 
     const previo = agrupador;
-    const { estado: nuevo, cambios } = agrupar(previo, paraAgrupar, ts, conocidos || aps.length, umbrales, dudaTs != null ? { rotulo: ROTULO_DUDA } : {});
+    // El porcentaje de red es sobre los AP fuera de la lista negra.
+    const { estado: nuevo, cambios } = agrupar(previo, paraAgrupar, ts, medibles || evaluables.length, umbrales, dudaTs != null ? { rotulo: ROTULO_DUDA } : {});
     agrupador = nuevo;
     const alarmasIncidente = await incidentes.aplicar(cambios, ts, previo, nuevo);
     const alarmas = [...alarmasIncidente, ...(await alarmasDeEfectos(efectos, previo, nuevo, ts))];
@@ -336,7 +351,7 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
 
     await retirarAlarmasDeAp(cambios);
     for (const a of alarmas) await emitirAlarma(a);
-    if (!replay) await emitir("ronda", { ts, hueco: false, ceguera: false, resumen: resumir(aps, conocidos), deltaGrilla: deltaGrilla(aps) });
+    if (!replay) await emitir("ronda", { ts, hueco: false, ceguera: false, resumen: resumir(evaluables, medibles), deltaGrilla: deltaGrilla(aps) });
     return { salud };
   }
 

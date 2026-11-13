@@ -1,6 +1,6 @@
 // GET /api/ahora: salud, resumen, alarmas y grilla de la última hora. Se recalcula una vez por ronda del colector.
 import { Router } from "express";
-import { crearManejar, leerQuery } from "./comun.js";
+import { crearManejar, enListaNegra, leerListaNegra, leerQuery } from "./comun.js";
 import { armarSalud } from "./salud.js";
 import { alarmaDeEvento, alarmaDeIncidente } from "../repos/eventos.js";
 import loggerPorDefecto from "../config/logger.js";
@@ -43,9 +43,31 @@ const porMac = (lista) => {
   return m;
 };
 
+const macDeId = (id) => id.slice(0, id.lastIndexOf("|"));
+
+// Saca todo lo de los AP en lista negra: filas, muestras (resumen), eventos y sus lugares en los incidentes.
+// Un incidente al que no le queda ningún AP no se lista.
+function sinListaNegra({ identidades, estados, abiertos, cerrados, incidentes }, excluidos) {
+  if (!excluidos.length) return { identidades, estados, abiertos, cerrados, incidentes };
+  const negro = enListaNegra(excluidos);
+  const fuera = (lista, campo) => lista.filter((x) => !negro(x[campo]));
+  return {
+    identidades: fuera(identidades, "_id"), estados: fuera(estados, "mac"), abiertos: fuera(abiertos, "mac"), cerrados: fuera(cerrados, "mac"),
+    incidentes: incidentes.flatMap((i) => {
+      const ids = i.eventoIds ?? [];
+      const quedan = ids.filter((id) => !negro(macDeId(id)));
+      if (ids.length && !quedan.length) return [];
+      return [quedan.length === ids.length ? i : { ...i, eventoIds: quedan }];
+    }),
+  };
+}
+
 // Arma la grilla, el resumen y las alarmas a partir de lo que leyó la ronda. Sin base ni reloj.
-export function armarAhora({ identidades, estados, abiertos, cerrados, incidentes, fin, excluidos = [] }) {
-  const excluidosSet = new Set(excluidos);
+// `excluidos` es la lista negra: esos AP no aparecen ni cuentan en nada de lo que se arma acá.
+export function armarAhora({ excluidos = [], fin, ...leido }) {
+  // apsConocidos va a la salud del feed de cnMaestro y cuenta a todos, como clasificarRonda en el motor.
+  const apsConocidos = leido.identidades.length;
+  const { identidades, estados, abiertos, cerrados, incidentes } = sinListaNegra(leido, excluidos);
   const inicio = fin - (PASOS - 1) * PASO_MS;
   const pasos = Array.from({ length: PASOS }, (_, i) => inicio + i * PASO_MS);
 
@@ -76,12 +98,9 @@ export function armarAhora({ identidades, estados, abiertos, cerrados, incidente
       return m && m.hueco !== true && typeof m.clientes === "number" ? m.clientes : null;
     });
     const estados_ = pasos.map((ts, i) => estadoDelPaso(serie[i], ts, intervalos.get(a._id)));
-    // Un AP excluido sigue visible con sus muestras, pero no cuenta como problema.
-    const excluido = excluidosSet.has(a._id);
     return {
       mac: a._id, nombre: a.nombre ?? null, torre: a.torre ?? null, red: a.red ?? null,
-      valores, estados: estados_, gravedad: excluido ? 0 : gravedadDe(activosPorAp.get(a._id) ?? [], cerradosPorAp.get(a._id) ?? []),
-      ...(excluido ? { excluido: true } : {}),
+      valores, estados: estados_, gravedad: gravedadDe(activosPorAp.get(a._id) ?? [], cerradosPorAp.get(a._id) ?? []),
     };
   });
   filas.sort((x, y) => y.gravedad - x.gravedad || (x.nombre ?? x.mac).localeCompare(y.nombre ?? y.mac, "es"));
@@ -115,7 +134,7 @@ export function armarAhora({ identidades, estados, abiertos, cerrados, incidente
     ...(e.inicioIncierto === true ? { inicioIncierto: true } : {}),
   }));
 
-  return { apsConocidos: identidades.length, cuerpo: { resumen, alarmas, sinContactoProlongado, grilla: { pasos, filas } } };
+  return { apsConocidos, cuerpo: { resumen, alarmas, sinContactoProlongado, grilla: { pasos, filas } } };
 }
 
 // El colector mueve ultimaRondaTs antes de que corra el motor: un GET en esa ventana cachea una foto sin la alarma
@@ -142,12 +161,12 @@ export function crearRutaAhora({ repos, colector, leerConfig, ahora = () => Date
   async function calcular(ultimaRondaTs) {
     const fin = Math.floor((ultimaRondaTs ?? ahora()) / PASO_MS) * PASO_MS;
     const desde = fin - (PASOS - 1) * PASO_MS;
-    const [identidades, estados, abiertos, incidentes, cerrados, config] = await Promise.all([
+    const [identidades, estados, abiertos, incidentes, cerrados, listaNegra] = await Promise.all([
       repos.leerIdentidades(), repos.leerEstadosGrilla(desde), repos.leerEventosAbiertos(),
       repos.leerIncidentesAbiertos(), repos.leerCerradosDesde(fin - HORA_MS),
-      leerConfig ? leerConfig().catch(() => null) : null, // sin config se muestra todo como siempre
+      leerListaNegra(leerConfig), // si falla, la ruta responde error: no se muestra la lista negra sin decirlo
     ]);
-    return armarAhora({ identidades, estados, abiertos, cerrados, incidentes, fin, excluidos: config?.excluidos ?? [] });
+    return armarAhora({ identidades, estados, abiertos, cerrados, incidentes, fin, excluidos: listaNegra });
   }
 
   function datos() {

@@ -154,3 +154,10 @@ export async function leerPrimeraMetricaDesde(mac, desde) {
 export async function contarAps() {
   return Ap.collection.countDocuments({}, { maxTimeMS: MAX_TIME_MS });
 }
+
+// Cuántos AP conocidos hay entre estas MAC (la lista negra, en mayúsculas); busca también la forma en minúsculas.
+export async function contarApsEn(macs) {
+  if (!macs?.length) return 0;
+  const variantes = [...new Set(macs.flatMap((m) => [m.toUpperCase(), m.toLowerCase()]))];
+  return Ap.collection.countDocuments({ _id: { $in: variantes } }, { maxTimeMS: MAX_TIME_MS });
+}

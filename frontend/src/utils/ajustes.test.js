@@ -25,7 +25,7 @@ test("el formulario muestra minutos y no milisegundos", () => {
   assert.equal(f.campos.incidenteCierreMs, "15");
   assert.equal(f.campos.huecoReiniciaMs, "10");
   assert.equal(f.campos.caidaPct, "30");
-  assert.equal(f.excluidos, "AA:BB:CC:DD:EE:FF\n00:11:22:33:44:55");
+  assert.deepEqual(f.excluidos, ["AA:BB:CC:DD:EE:FF", "00:11:22:33:44:55"]);
   assert.deepEqual(f.modelos, [{ modelo: "F300", caidaPct: "40", caidaMin: "" }, { modelo: "X", caidaPct: "20", caidaMin: "8" }]);
 });
 
@@ -72,17 +72,17 @@ test("minMuestras no supera la ventana", () => {
   assert.match(validarFormulario(f).errores["umbrales.minMuestras"], /valor normal [(]4[)]/);
 });
 
-test("excluidos: separadores variados, mayúsculas y sin repetir", () => {
+test("lista negra: mayúsculas y sin repetir", () => {
   const f = aFormulario(config());
-  f.excluidos = "aa:bb:cc:dd:ee:ff, 00:11:22:33:44:55\n\nAA:BB:CC:DD:EE:FF; 11:22:33:44:55:66  ";
+  f.excluidos = ["aa:bb:cc:dd:ee:ff", "00:11:22:33:44:55", "AA:BB:CC:DD:EE:FF", " 11:22:33:44:55:66 "];
   const r = validarFormulario(f);
   assert.deepEqual(r.errores, {});
   assert.deepEqual(r.cuerpo.excluidos, ["AA:BB:CC:DD:EE:FF", "00:11:22:33:44:55", "11:22:33:44:55:66"]);
 });
 
-test("excluidos: señala cuáles no son MAC", () => {
+test("lista negra: señala cuáles no son MAC", () => {
   const f = aFormulario(config());
-  f.excluidos = "AA:BB:CC:DD:EE:FF\nhola\nAA:BB";
+  f.excluidos = ["AA:BB:CC:DD:EE:FF", "hola", "AA:BB"];
   const r = validarFormulario(f);
   assert.equal(r.cuerpo, null);
   assert.match(r.errores.excluidos, /HOLA/);
@@ -90,9 +90,9 @@ test("excluidos: señala cuáles no son MAC", () => {
   assert.match(r.errores.excluidos, /no son MAC/);
 });
 
-test("excluidos: más de 500 se rechaza", () => {
+test("lista negra: más de 500 se rechaza", () => {
   const f = aFormulario(config());
-  f.excluidos = Array.from({ length: 501 }, (_, i) => `AA:00:00:00:${String(i >> 8).padStart(2, "0")}:${(i & 255).toString(16).padStart(2, "0")}`).join("\n");
+  f.excluidos = Array.from({ length: 501 }, (_, i) => `AA:00:00:00:${String(i >> 8).padStart(2, "0")}:${(i & 255).toString(16).padStart(2, "0")}`);
   assert.match(validarFormulario(f).errores.excluidos, /500/);
 });
 
@@ -136,7 +136,7 @@ test("describirCambio dice qué cambió, con etiquetas y unidades", () => {
   });
   assert.ok(l.some((x) => /30 % a 40 %/.test(x) && /Caída/i.test(x)), l.join("|"));
   assert.ok(l.some((x) => /30 min a 60 min/.test(x)), l.join("|"));
-  assert.ok(l.some((x) => /Equipos excluidos/.test(x) && /2 agregados/.test(x)));
+  assert.ok(l.some((x) => /Lista negra/.test(x) && /2 agregados/.test(x)));
   assert.ok(l.some((x) => /por modelo/i.test(x) && /F300/.test(x)));
   assert.deepEqual(describirCambio({ antes: null, despues: undefined }), ["Sin detalle del cambio."]);
 });

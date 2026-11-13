@@ -5,7 +5,7 @@ import Ayuda from "../componentes/Ayuda.jsx";
 import CargaApi from "../componentes/CargaApi.jsx";
 import CampoAjuste, { MensajeError } from "../componentes/CampoAjuste.jsx";
 import HistorialAjustes from "../componentes/HistorialAjustes.jsx";
-import { CajaExcluidos, TablaModelos } from "../componentes/ListasAjustes.jsx";
+import { CajaListaNegra, TablaModelos } from "../componentes/ListasAjustes.jsx";
 import { pedirEscritura, useApi } from "../hooks/useApi.js";
 import { aFormulario, erroresDeServidor, GRUPOS, validarFormulario } from "../utils/ajustes.js";
 
@@ -69,7 +69,7 @@ function Formulario({ config, alGuardar }) {
         </fieldset>
       ))}
       <TablaModelos modelos={form.modelos} errores={errores} onCambio={(modelos) => setForm((f) => ({ ...f, modelos }))} />
-      <CajaExcluidos texto={form.excluidos} error={errores.excluidos} onCambio={(excluidos) => setForm((f) => ({ ...f, excluidos }))} />
+      <CajaListaNegra lista={form.excluidos} nombres={config.nombresExcluidos} error={errores.excluidos} onCambio={(excluidos) => setForm((f) => ({ ...f, excluidos }))} />
       <MensajeError id="error-general" texto={errores.general} />
 
       <div className="sticky bottom-0 mt-8 flex flex-wrap items-center gap-3 border-t border-borde bg-fondo py-3">
@@ -89,7 +89,7 @@ function Formulario({ config, alGuardar }) {
   );
 }
 
-// Ajustes: umbrales del comparador, umbrales por modelo y equipos excluidos, con historial de cambios.
+// Ajustes: umbrales del comparador, umbrales por modelo y lista negra de AP, con historial de cambios.
 export default function Ajustes() {
   const api = useApi("/api/config");
   const [guardada, setGuardada] = useState(null);

@@ -2,7 +2,8 @@
 const PASO_MS = 30000;
 const VACIO = "sin_datos";
 
-// delta: [{mac, valor, estado}] con lo que cambió en la última ronda. Con `ts` posterior al último paso la ventana
+// delta: [{mac, valor, estado}] con lo que cambió en la última ronda; { mac, quitar: true } saca la fila (el AP entró
+// a la lista negra). Con `ts` posterior al último paso la ventana
 // avanza (el largo no cambia) y las filas sin cambio arrastran su último valor; sin `ts`, o con un `ts` que no es
 // posterior, solo se corrige el último paso. Un salto de varios pasos deja los intermedios como sin datos.
 export function aplicarDelta(grilla, delta, ts) {
@@ -33,19 +34,15 @@ export function aplicarDelta(grilla, delta, ts) {
     return { valores: v, estados: e };
   };
 
-  const filas = grilla.filas.map((f) => {
+  const filas = grilla.filas.filter((f) => cambios.get(f.mac)?.quitar !== true).map((f) => {
     const d = cambios.get(f.mac);
     cambios.delete(f.mac);
-    const fila = { ...f, ...nueva(f.valores, f.estados, d) };
-    if (d) {
-      if (d.excluido === true) fila.excluido = true;
-      else delete fila.excluido;
-    }
-    return fila;
+    return { ...f, ...nueva(f.valores, f.estados, d) };
   });
   for (const d of cambios.values()) {
+    if (d.quitar === true) continue;
     const vacios = Array(largo).fill(null);
-    filas.push({ mac: d.mac, nombre: null, torre: null, red: null, gravedad: 0, ...nueva(vacios, Array(largo).fill(VACIO), d), ...(d.excluido === true ? { excluido: true } : {}) });
+    filas.push({ mac: d.mac, nombre: null, torre: null, red: null, gravedad: 0, ...nueva(vacios, Array(largo).fill(VACIO), d) });
   }
   return { pasos, filas };
 }

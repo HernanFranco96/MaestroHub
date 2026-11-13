@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AlertTriangle, ChevronRight, GitCompare, Loader2, Tag } from "lucide-react";
 import AccionesEvento from "../componentes/AccionesEvento.jsx";
+import AvisoListaNegra from "../componentes/AvisoListaNegra.jsx";
 import Ayuda from "../componentes/Ayuda.jsx";
 import CargaApi from "../componentes/CargaApi.jsx";
 import Etiqueta from "../componentes/Etiqueta.jsx";
@@ -20,7 +21,7 @@ import {
 import { formatoValor } from "../utils/metricas.js";
 
 const SYNC = "alarma";
-const CIERRES = { recuperado: "recuperado", sin_recuperacion: "sin recuperación", operador: "cerrado por un operador", excluido: "excluido" };
+const CIERRES = { recuperado: "recuperado", sin_recuperacion: "sin recuperación", operador: "cerrado por un operador", excluido: "en lista negra" };
 const SERIES_CLIENTES = [
   { clave: "valores", nombre: "En línea", color: "var(--color-m-clientes)" },
   { clave: "offline", nombre: "Fuera de línea", color: "var(--color-sin-datos)", trazo: "5 3" },
@@ -97,6 +98,7 @@ export default function Alarma() {
           {datos.map((d, i) => <span key={d}>{i > 0 && " · "}<span className="numero break-all">{d}</span></span>)}
         </p>
         {clasif?.nota && <p className="mt-1 break-words text-sm"><span className="text-secundario">Nota: </span>{clasif.nota}</p>}
+        {(e.listaNegra === true || al?.listaNegra === true) && <AvisoListaNegra />}
       </header>
 
       <AccionesEvento base={`/api/eventos/${url}`} estado={e.estado} puedeCerrar csv={urlCsv({ mac: e.mac })} alHecho={recargar} alarmaId={e.id}

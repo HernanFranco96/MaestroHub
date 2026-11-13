@@ -144,15 +144,6 @@ test("filtrarYOrdenar: una fila cuyo ultimo estado es evento o sin contacto cuen
   assert.equal(filaVista(conUltimo("s", "sin_contacto"), [T0], true).gravedad, 3);
   assert.equal(filaVista(conUltimo("e", "evento"), [T0], true).gravedad, 2);
 });
-test("filaVista: un AP excluido se marca y cambia la fila estabilizada", () => {
-  const pasos = [T0, T0 + 30000];
-  const normal = filaVista({ ...fila("m", 0), valores: [5, 5], estados: ["normal", "normal"] }, pasos, true);
-  const excl = filaVista({ ...fila("m", 0), excluido: true, valores: [5, 5], estados: ["normal", "normal"] }, pasos, true);
-  assert.equal(normal.excluido, undefined);
-  assert.equal(excl.excluido, true);
-  assert.equal(estabilizarFilas(new Map([["m", normal]]), [excl])[0], excl, "no reutiliza la fila sin marca");
-});
-
 test("I4: aviso de lista corta al recargar", () => {
   const foto = { salud: { ultimaExitosaTs: 1000, ultimoError: { tipo: "lista_corta", mensaje: "x", ts: 2000 } }, alarmas: [] };
   const { ronda } = fusionarFoto(foto, []);
@@ -160,7 +151,6 @@ test("I4: aviso de lista corta al recargar", () => {
   assert.equal(avisoCeguera(ronda, foto.salud).texto, "cnMaestro devolvió muy pocos AP. No se están tomando muestras.");
 });
 
-test("M3: un AP excluido no sube en gravedad aunque esté sin contacto", () => {
-  assert.equal(gravedadEfectiva({ gravedad: 0, excluido: true, estados: ["sin_contacto"] }), 0);
+test("M3: un AP sin contacto sube en gravedad aunque la foto diga 0", () => {
   assert.equal(gravedadEfectiva({ gravedad: 0, estados: ["sin_contacto"] }), 3);
 });

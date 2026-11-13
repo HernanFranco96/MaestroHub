@@ -54,7 +54,8 @@ export function aFormulario(config) {
   const modelos = Object.entries(config.porModelo ?? {}).map(([modelo, v]) => ({
     modelo, caidaPct: v.caidaPct == null ? "" : String(v.caidaPct), caidaMin: v.caidaMin == null ? "" : String(v.caidaMin),
   }));
-  return { campos, modelos, excluidos: (config.excluidos ?? []).join("\n") };
+  // excluidos: la lista negra, como lista de MAC (se edita con el selector de Ajustes).
+  return { campos, modelos, excluidos: [...(config.excluidos ?? [])] };
 }
 
 function leerUmbrales(campos, errores) {
@@ -97,8 +98,8 @@ function leerModelos(filas, errores) {
   return porModelo;
 }
 
-function leerExcluidos(texto, errores) {
-  const piezas = texto.split(/[\s,;]+/).filter(Boolean).map((p) => p.toUpperCase());
+function leerExcluidos(lista, errores) {
+  const piezas = (Array.isArray(lista) ? lista : []).map((p) => String(p).trim().toUpperCase());
   const malas = [...new Set(piezas.filter((p) => !MAC_RE.test(p)))];
   const unicas = [...new Set(piezas.filter((p) => MAC_RE.test(p)))];
   if (malas.length) errores.excluidos = `Estas entradas no son MAC válidas (formato AA:BB:CC:DD:EE:FF): ${malas.slice(0, 5).join(", ")}${malas.length > 5 ? "…" : ""}.`;
@@ -156,7 +157,7 @@ export function describirCambio({ antes, despues } = {}) {
     const despuesL = new Set(despues.excluidos);
     const mas = [...despuesL].filter((m) => !antesL.has(m)).length;
     const menos = [...antesL].filter((m) => !despuesL.has(m)).length;
-    lineas.push(`Equipos excluidos: ${mas} agregados, ${menos} quitados (ahora ${despuesL.size})`);
+    lineas.push(`Lista negra: ${mas} agregados, ${menos} quitados (ahora ${despuesL.size})`);
   }
   return lineas.length ? lineas : ["Sin detalle del cambio."];
 }

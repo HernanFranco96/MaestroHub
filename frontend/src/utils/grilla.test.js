@@ -68,12 +68,10 @@ test("alarma cerrada que no estaba no rompe", () => {
   assert.deepEqual(aplicarAlarma([al("a")], al("z", { estado: "cerrado" })).map((x) => x.id), ["a"]);
 });
 
-test("M3: el delta pone y quita la marca de excluido", () => {
-  const g = { pasos: [0, 30000], filas: [{ mac: "a", valores: [1, 1], estados: ["normal", "normal"], gravedad: 0 }] };
-  const con = aplicarDelta(g, [{ mac: "a", valor: 1, estado: "sin_contacto", excluido: true }], 60000);
-  assert.equal(con.filas[0].excluido, true);
-  const sin = aplicarDelta(con, [{ mac: "a", valor: 1, estado: "normal" }], 90000);
-  assert.equal(sin.filas[0].excluido, undefined);
-  const igual = aplicarDelta(con, [], 90000);
-  assert.equal(igual.filas[0].excluido, true, "sin delta conserva la marca");
+test("lista negra: el delta con quitar saca la fila y no agrega una nueva", () => {
+  const fila = (mac) => ({ mac, valores: [1, 1], estados: ["normal", "normal"], gravedad: 0 });
+  const g = { pasos: [0, 30000], filas: [fila("a"), fila("b")] };
+  const r = aplicarDelta(g, [{ mac: "a", quitar: true }, { mac: "z", quitar: true }, { mac: "b", valor: 2, estado: "normal" }], 60000);
+  assert.deepEqual(r.filas.map((f) => f.mac), ["b"]);
+  assert.equal(r.filas[0].valores.at(-1), 2);
 });

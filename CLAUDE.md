@@ -51,7 +51,7 @@ Variables del backend (`app.js` exige las cinco primeras): `MONGO_URI`, `CNMAEST
 5. `rutas/`: `sesion`, `usuarios`, `ahora`, `aps`, `eventos`, `alarmas`, `reportes`, `config` y `salud`. Todas validan la query con `leerQuery` (cada clave una sola vez, claves desconocidas dan 400). `reportes/coincidencias.js` calcula el reporte; `rutas/reportes.js` guarda 10 minutos por rango, comparte la promesa entre pedidas iguales y responde 503 `calculo_en_curso` si ya hay otro cálculo.
 6. `sockets.js`: solo emite `ronda` y `alarma`; no manda estado al conectar (la interfaz lo pide por REST). El handshake exige la cookie de sesión y el mismo origen; una sesión vencida o un usuario desactivado recibe `sesion_vencida` y se desconecta.
 
-Los umbrales iniciales están en `config/umbrales.js`; los efectivos se editan desde `/ajustes` (`PUT /api/config`, validación en `config/ajustes.js`, valor vigente en `config/servicioConfig.js`). Si la base falla se sigue con lo último conocido: un ajuste nunca detiene una ronda.
+Los umbrales iniciales están en `config/umbrales.js`; los efectivos se editan desde `/ajustes` (`PUT /api/config`, validación en `config/ajustes.js`, valor vigente en `config/servicioConfig.js`). Si la base falla se sigue con lo último conocido: un ajuste nunca detiene una ronda. `excluidos` es la lista negra de AP: el motor no los evalúa (cierra su evento con cierre `excluido`) ni los cuenta en el resumen ni en el porcentaje de red (la salud del feed sí los cuenta), y las rutas de lista y reportes los filtran en cada pedido (`sinListaNegra` en `rutas/comun.js`); por enlace directo se ven con `listaNegra: true`.
 
 ### Datos (MongoDB 4.4, driver nativo en `repos/`, esquemas e índices en `modelos/`)
 

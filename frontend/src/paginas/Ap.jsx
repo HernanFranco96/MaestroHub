@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { CheckCircle2, HelpCircle, Loader2, RefreshCw, Siren } from "lucide-react";
+import AvisoListaNegra from "../componentes/AvisoListaNegra.jsx";
 import Ayuda from "../componentes/Ayuda.jsx";
 import CargaApi from "../componentes/CargaApi.jsx";
 import Etiqueta from "../componentes/Etiqueta.jsx";
@@ -117,6 +118,7 @@ export default function Ap() {
             {datos.map(([k, v], i) => <span key={k}>{i > 0 && " · "}<span className="numero break-all" title={k}>{v}</span></span>)}
             {estado.edadS !== null && <span> · última muestra hace {formatearAntiguedad(estado.edadS)}</span>}
           </p>
+          {d.listaNegra === true && <AvisoListaNegra />}
         </div>
         <div className="flex items-center gap-2">
           <SelectorRango valor={rango} alCambiar={cambiar} />

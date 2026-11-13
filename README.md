@@ -49,7 +49,7 @@ El reporte de coincidencias compara lo que había en los AP antes de los eventos
 | `/comparar` | Alarmas elegidas en la lista, alineadas en la caída |
 | `/incidentes/:id` | Incidente de torre o de red |
 | `/reportes` | Reporte de coincidencias y descarga en CSV |
-| `/ajustes` | Umbrales, modelos con umbrales propios y equipos excluidos, con historial de cambios (solo admin) |
+| `/ajustes` | Umbrales, modelos con umbrales propios y lista negra de AP, con historial de cambios (solo admin). Un AP en lista negra no se evalúa ni se muestra en ninguna lista, alarma, reporte ni total; sus muestras se siguen guardando y su página se ve solo por enlace, con un aviso |
 | `/ajustes/usuarios` | Alta, cambio de rol, desactivación y reseteo de clave (solo admin) |
 | `/cuenta` | Mi contraseña |
 
@@ -249,7 +249,7 @@ Todo bajo `/api` y con sesión, salvo `GET /api`, `GET /salud` y `POST /sesion`.
 | `GET` | `/alarmas/:id` | Alarma guardada con la historia del AP y de sus clientes |
 | `PUT` | `/alarmas/:id/clasificacion` | Causa y nota (500 caracteres como máximo) |
 | `POST` | `/eventos/:id/reconocer`, `/eventos/:id/cerrar`, `/incidentes/:id/reconocer` | Acciones del operador (reconocer lleva causa y nota) |
-| `GET` | `/config` | Umbrales, modelos con umbrales propios, excluidos e historial |
+| `GET` | `/config` | Umbrales, modelos con umbrales propios, lista negra (`excluidos`, con `nombresExcluidos` de solo lectura) e historial |
 | `PUT` | `/config` | Guarda los ajustes con validación estricta (solo admin) |
 | `GET` | `/reportes/coincidencias?desde=&hasta=&torre=` | Reporte de coincidencias (30 días por defecto, máximo 90; caché de 10 minutos; un solo cálculo a la vez, si hay otro responde 503) |
 | `GET` | `/reportes/coincidencias.csv` | Lo mismo en CSV (UTF-8 con BOM) |

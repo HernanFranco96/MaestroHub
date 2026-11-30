@@ -1,6 +1,7 @@
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { execFileSync } from "node:child_process";
 import express from "express";
 import mongoose from "mongoose";
 import { conectarMongoPrueba } from "./conectarMongo.js";
@@ -23,7 +24,8 @@ const { crearRutaSesion } = await import("../src/rutas/sesion.js");
 
 const db = () => mongoose.connection.db;
 const S = 30000, MIN = 60000, H = 3600000, DIA = 86400000;
-const NOW = Math.floor(Date.now() / S) * S;
+// Fijo a la media hora de la hora en curso: el minuto del reloj no cambia el resultado (p. ej. cuántos huecos caen en un documento).
+const NOW = Math.floor(Date.now() / H) * H + 30 * MIN;
 const M = (n) => `AA:00:00:00:00:${String(n).padStart(2, "0")}`;
 const q = encodeURIComponent;
 
@@ -414,6 +416,21 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
       assert.equal(b[M(1)].alarmas7d, 2);
       assert.equal(b[M(2)].alarmas7d, 1);
       assert.equal(b[M(4)].alarmas7d, 0);
+    });
+
+    it("alarmas7d usa la misma ventana que la ficha y el pedido: siete dias calendario desde la medianoche local", async () => {
+      // La misma cuenta que rangoPeriodo("7d") del frontend con la hora de Buenos Aires (UTC-3 fijo).
+      const out = execFileSync(process.execPath, ["--input-type=module", "-e",
+        `import { rangoPeriodo } from "${process.cwd().replace(/\\/g, "/")}/../frontend/src/utils/periodo.js"; console.log(rangoPeriodo("7d", ${NOW}).desde);`],
+      { env: { ...process.env, TZ: "America/Argentina/Buenos_Aires" } });
+      const desde = Number(out.toString().trim());
+      await db().collection("alarmas_vista").insertMany([
+        vista("dentro", [M(1)], { estado: "cerrado", inicioTs: desde }),
+        vista("fuera", [M(2)], { estado: "cerrado", inicioTs: desde - 1 }),
+      ]);
+      const b = await porMac();
+      assert.equal(b[M(1)].alarmas7d, 1, "la medianoche local de hace 6 dias entra");
+      assert.equal(b[M(2)].alarmas7d, 0, "un ms antes, no");
     });
 
     it("conserva campos y orden", async () => {

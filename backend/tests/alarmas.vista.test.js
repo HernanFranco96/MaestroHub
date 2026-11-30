@@ -181,4 +181,14 @@ describe("armarVista", () => {
     assert.equal(arma([a, c]).prolongado, false);
     assert.equal(arma([c]).prolongado, false);
   });
+  it("los clientes se redondean a entero (promedios del mapa y referencias con decimales)", () => {
+    const eventos = [evento(1, 10.4), evento(2, 20.6)];
+    const unidad = { _id: "inc1", alcance: "torre", clave: "Torre A", estado: "abierto", inicioTs: 1, eventoIds: eventos.map((e) => e._id) };
+    const v = armarVista({ unidad, eventos, clientesPorMac: new Map([["m1", 2.5], ["m2", 3.4]]), apsDeTorre: 5, clasificaciones: new Map(), ahora: AHORA });
+    assert.deepEqual(v.aps.map((a) => [a.antes, a.ahora]), [[10, 3], [21, 3]]);
+    assert.equal(v.clientesAntes, 31);
+    assert.equal(v.clientesAhora, 6);
+    assert.equal(v.clientesPerdidos, 25);
+    for (const n of [v.clientesAntes, v.clientesAhora, v.clientesPerdidos]) assert.ok(Number.isInteger(n));
+  });
 });

@@ -124,6 +124,9 @@ function causaMasRepetida(eventos, clasificaciones) {
   return mejor ? mejor[0] : null;
 }
 
+// El mapa promedia y las referencias pueden traer decimales: la pantalla muestra clientes enteros.
+const entero = (n) => (n == null ? null : Math.round(n));
+
 const primero = (xs, f) => xs.map(f).find((x) => x != null) ?? null;
 
 export function armarVista({ unidad, eventos, clientesPorMac, apsDeTorre, clasificaciones, ahora }) {
@@ -140,7 +143,7 @@ export function armarVista({ unidad, eventos, clientesPorMac, apsDeTorre, clasif
     return clientesPorMac ? (clientesPorMac.get(e.mac) ?? null) : null;
   };
   const aps = eventos.map((e) => ({
-    eventoId: e._id, mac: e.mac, nombre: e.nombreAp ?? null, antes: e.referencia ?? null, ahora: ahoraDe(e),
+    eventoId: e._id, mac: e.mac, nombre: e.nombreAp ?? null, antes: entero(e.referencia), ahora: entero(ahoraDe(e)),
   }));
   const clientesAntes = sumar(aps.map((a) => a.antes));
   const clientesAhora = sumar(aps.map((a) => a.ahora));

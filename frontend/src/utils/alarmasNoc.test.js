@@ -1,0 +1,51 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { ETIQUETA_GRAVEDAD, ETIQUETA_TIPO, ordenarActivas, textoClientes, textoDonde, textoEstado } from "./alarmasNoc.js";
+
+const incidente = {
+  id: "i1", alcance: "torre", torre: "Iglesia Adoración", nombre: "Iglesia Adoración", estado: "reconocido", apAfectados: 9, apTorre: 9,
+  clientesAntes: 270, clientesAhora: 8, clientesPerdidos: 262, reconocidoPor: "ana", gravedad: "critica",
+};
+const cerrado = { id: "e1", alcance: "ap", torre: "Nahuel Huapi", nombre: "AP217", estado: "cerrado", clientesAntes: 12, clientesAhora: 12, reconocidoPor: null };
+const sinReferencia = { id: "e2", alcance: "ap", torre: null, nombre: "AP9", estado: "abierto", clientesAntes: null, clientesAhora: 3 };
+
+test("etiquetas de gravedad y tipo", () => {
+  assert.deepEqual(ETIQUETA_GRAVEDAD, { critica: "Crítica", alta: "Alta", media: "Media", info: "Info" });
+  assert.equal(ETIQUETA_TIPO.torre_sin_contacto, "Torre sin contacto (luz o enlace)");
+  assert.equal(ETIQUETA_TIPO.toda_la_torre, "Toda la torre");
+  assert.equal(ETIQUETA_TIPO.ap_sin_respuesta, "AP sin respuesta");
+  assert.equal(ETIQUETA_TIPO.caida_clientes, "Caída de clientes");
+});
+
+test("textoEstado: activa sin reconocer, reconocida y cerrada", () => {
+  assert.equal(textoEstado(sinReferencia), "Activa · sin reconocer");
+  assert.equal(textoEstado(incidente), "Activa · reconocida");
+  assert.equal(textoEstado(cerrado), "Cerrada · se recuperó");
+  assert.equal(textoEstado({ ...cerrado, reconocidoPor: "luis" }), "Cerrada · luis");
+});
+
+test("textoClientes: antes y ahora, con ? si falta la referencia", () => {
+  assert.equal(textoClientes(incidente), "270 → 8");
+  assert.equal(textoClientes(sinReferencia), "? → 3");
+  assert.equal(textoClientes({ clientesAntes: 4, clientesAhora: null }), "4 → ?");
+});
+
+test("textoDonde: incidente con AP de la torre, sin total, y evento", () => {
+  assert.equal(textoDonde(incidente), "Iglesia Adoración · 9 de 9 AP");
+  assert.equal(textoDonde({ ...incidente, apTorre: null }), "Iglesia Adoración · 9 AP");
+  assert.equal(textoDonde(cerrado), "AP217 · Nahuel Huapi");
+  assert.equal(textoDonde(sinReferencia), "AP9");
+});
+
+test("ordenarActivas: crítica antes que alta, más perdidos primero, null al final; no muta", () => {
+  const v = [
+    { id: "a", gravedad: "alta", clientesPerdidos: 50 },
+    { id: "b", gravedad: "critica", clientesPerdidos: null },
+    { id: "c", gravedad: "critica", clientesPerdidos: 10 },
+    { id: "d", gravedad: "critica", clientesPerdidos: 200 },
+    { id: "e", gravedad: "info", clientesPerdidos: 999 },
+  ];
+  const copia = [...v];
+  assert.deepEqual(ordenarActivas(v).map((x) => x.id), ["d", "c", "b", "a", "e"]);
+  assert.deepEqual(v, copia);
+});

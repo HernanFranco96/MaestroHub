@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  CAUSAS, MOTIVOS, clienteSeries, cuerpoReconocer, etiquetasCambio, filasClientes, guardarClasificacion, reconocerConClasificacion,
+  CAUSAS, MOTIVOS, clienteSeries, cuerpoReconocer, etiquetasCambio, filasClientes, guardarClasificacion, reconocerConClasificacion, clasificarIncidente, confirmarMotivo,
   seriesAlarma, textoCompactada, textoMotivo, textoParcial, textoSinAlarma,
 } from "./alarma.js";
 import { METRICAS_AP } from "./metricas.js";
@@ -224,4 +224,32 @@ test("textoCompactada: solo para las alarmas viejas a las que se les borró el d
   assert.equal(textoCompactada({ compactada: false }), null);
   assert.equal(textoCompactada({}), null);
   assert.equal(textoCompactada(null), null);
+});
+
+test("clasificarIncidente y confirmarMotivo: evento una llamada; incidente reconoce y clasifica; reconocida solo clasifica", async () => {
+  const llamadas = [];
+  const pedir = async (url, op) => { llamadas.push([url, op.method, op.body]); return { ok: true, status: 200, json: async () => ({}) }; };
+  let r = await clasificarIncidente("i1", { causa: "radio_ap", nota: "" }, pedir);
+  assert.equal(r.ok, true);
+  assert.deepEqual(llamadas.at(-1), ["/api/incidentes/i1/clasificacion", "PUT", JSON.stringify({ causa: "radio_ap", nota: null })]);
+
+  llamadas.length = 0;
+  r = await confirmarMotivo({ id: "e1", alcance: "ap", estado: "abierto", causaSugerida: "radio_ap", eventoIds: ["e1"] }, pedir);
+  assert.equal(r.ok, true);
+  assert.deepEqual(llamadas, [["/api/eventos/e1/reconocer", "POST", JSON.stringify({ causa: "radio_ap" })]]);
+
+  llamadas.length = 0;
+  await confirmarMotivo({ id: "i1", alcance: "torre", estado: "abierto", causaSugerida: "radio_ap", eventoIds: ["e1", "e2"] }, pedir);
+  assert.deepEqual(llamadas.map((l) => [l[0], l[1]]), [["/api/incidentes/i1/reconocer", "POST"], ["/api/incidentes/i1/clasificacion", "PUT"]]);
+
+  llamadas.length = 0;
+  await confirmarMotivo({ id: "e1", alcance: "ap", estado: "reconocido", causaSugerida: "radio_ap", eventoIds: ["e1"] }, pedir);
+  assert.deepEqual(llamadas.map((l) => [l[0], l[1]]), [["/api/alarmas/e1/clasificacion", "PUT"]]);
+
+  // si reconocer falla, no se clasifica
+  llamadas.length = 0;
+  const falla = async (url, op) => { llamadas.push([url, op.method]); return { ok: false, status: 409, json: async () => ({ error: "incidente_cerrado" }) }; };
+  r = await confirmarMotivo({ id: "i1", alcance: "red", estado: "abierto", causaSugerida: "radio_ap", eventoIds: [] }, falla);
+  assert.equal(r.ok, false);
+  assert.equal(llamadas.length, 1);
 });

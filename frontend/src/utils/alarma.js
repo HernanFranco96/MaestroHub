@@ -258,6 +258,29 @@ export const reconocerConClasificacion = (url, valores, pedir = pedirEscritura) 
 export const guardarClasificacion = (id, { causa, nota }, pedir = pedirEscritura) =>
   enviar(`/api/alarmas/${encodeURIComponent(id)}/clasificacion`, "PUT", { causa: causa || null, nota: (typeof nota === "string" ? nota.trim() : "") || null }, pedir);
 
+// PUT de la clasificación de un incidente (misma forma que la del evento).
+export const clasificarIncidente = (id, { causa, nota }, pedir = pedirEscritura) =>
+  enviar(`/api/incidentes/${encodeURIComponent(id)}/clasificacion`, "PUT", { causa: causa || null, nota: (typeof nota === "string" ? nota.trim() : "") || null }, pedir);
+
+// Evento o incidente de una vista: de dónde cuelgan reconocer y clasificar.
+export const esIncidenteVista = (vista) => vista?.alcance === "torre" || vista?.alcance === "red";
+export const baseVista = (vista) => (esIncidenteVista(vista) ? `/api/incidentes/${encodeURIComponent(vista.id)}` : `/api/eventos/${encodeURIComponent(vista.eventoIds?.[0] ?? vista.id)}`);
+
+// "Confirmar motivo": toma la causa sugerida como la clasificación de la alarma. Evento sin reconocer: una sola llamada
+// (reconocer con causa). Incidente: reconocer y después clasificar; si reconocer falla no se clasifica. Ya reconocida: solo clasifica.
+export async function confirmarMotivo(vista, pedir = pedirEscritura) {
+  const causa = vista?.causaSugerida;
+  if (!causa) return { ok: false, mensaje: "No hay motivo sugerido", recargar: false };
+  const incidente = esIncidenteVista(vista);
+  const reconocida = vista.estado === "reconocido";
+  if (!incidente && !reconocida) return reconocerConClasificacion(`${baseVista(vista)}/reconocer`, { causa }, pedir);
+  if (incidente && !reconocida) {
+    const r = await reconocerConClasificacion(`${baseVista(vista)}/reconocer`, {}, pedir);
+    if (!r.ok) return r;
+  }
+  return incidente ? clasificarIncidente(vista.id, { causa }, pedir) : guardarClasificacion(vista.eventoIds?.[0] ?? vista.id, { causa }, pedir);
+}
+
 // Historial de clasificación, del más nuevo al más viejo.
 export const historialVista = (historial) => [...(historial ?? [])].reverse().map((h) => ({
   cuando: fechaLocal(h.ts), usuario: h.usuario ?? "sin usuario", causa: etiquetaCausa(h.causa) ?? "sin causa", nota: h.nota ?? null,

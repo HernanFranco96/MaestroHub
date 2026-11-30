@@ -108,3 +108,10 @@ test("sobre-acento (texto de los botones de acento) cumple 4.5 sobre el acento e
     assert.ok(c >= 4.5, `${tema}: sobre-acento sobre acento: ${c.toFixed(2)}`);
   }
 });
+test("index.css pone color-scheme: dark en el tema oscuro, después del :root claro (si no, el claro gana por orden)", () => {
+  const base = readFileSync(new URL("../index.css", import.meta.url), "utf8");
+  const iClaro = base.search(/:root\s*\{[^}]*color-scheme:\s*light/);
+  const iOscuro = base.search(/\[data-tema="oscuro"\]\s*\{[^}]*color-scheme:\s*dark/);
+  assert.ok(iClaro >= 0, "falta color-scheme: light en :root");
+  assert.ok(iOscuro > iClaro, "falta [data-tema=oscuro] { color-scheme: dark } después de :root");
+});

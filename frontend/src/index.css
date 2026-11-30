@@ -8,6 +8,12 @@
   color-scheme: light;
 }
 
+/* Controles nativos (scrollbars, select, date, autocompletado) acordes al tema. Va después de :root para ganarle por orden.
+   El meta color-scheme de index.html queda en "light": manda el tema de la app, no el del sistema. */
+[data-tema="oscuro"] {
+  color-scheme: dark;
+}
+
 body {
   margin: 0;
   background: var(--color-fondo);

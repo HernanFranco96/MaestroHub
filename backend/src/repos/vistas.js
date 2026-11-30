@@ -1,0 +1,133 @@
+// Colección `alarmas_vista`: una fila chica por alarma (un incidente, o un evento suelto) para que las pantallas listen y
+// filtren sin leer los documentos pesados de `alarmas`. _id = id de la unidad (incidente o evento). TTL de 1 año sobre `fecha`.
+// Driver nativo, como los demás repos: toda lectura lleva límite y maxTimeMS.
+import mongoose from "mongoose";
+import { armarVista } from "../alarmas/vista.js";
+
+const MAX_TIME_MS = 10000;
+const MAX_TIME_LISTA_MS = 5000;
+const MAX_ACTIVAS = 500;
+const MAX_EVENTOS = 2000;
+const MAX_TOTAL = 100000;
+const ACTIVOS = ["abierto", "reconocido"];
+const col = (nombre = "alarmas_vista") => mongoose.connection.db.collection(nombre);
+
+export async function asegurarIndicesVistas() {
+  const c = col();
+  await c.createIndex({ inicioTs: -1 });
+  await c.createIndex({ estado: 1, inicioTs: -1 });
+  await c.createIndex({ gravedad: 1, inicioTs: -1 });
+  await c.createIndex({ eventoIds: 1 });
+  await c.createIndex({ fecha: 1 }, { expireAfterSeconds: 365 * 86400 });
+}
+
+// Id de la unidad que contiene a `id`: el incidente si es un evento que pertenece a uno que existe; si no, el mismo id.
+export async function unidadDe(id) {
+  const inc = await col("incidentes").findOne({ _id: id }, { projection: { _id: 1 }, maxTimeMS: MAX_TIME_MS });
+  if (inc) return id;
+  const ev = await col("eventos").findOne({ _id: id }, { projection: { incidenteId: 1 }, maxTimeMS: MAX_TIME_MS });
+  if (!ev) return null;
+  if (ev.incidenteId) {
+    const padre = await col("incidentes").findOne({ _id: ev.incidenteId }, { projection: { _id: 1 }, maxTimeMS: MAX_TIME_MS });
+    if (padre) return ev.incidenteId;
+  }
+  return id;
+}
+
+// La unidad y sus eventos, o null si no existe.
+async function leerUnidad(id) {
+  const inc = await col("incidentes").findOne({ _id: id }, { maxTimeMS: MAX_TIME_MS });
+  if (inc) {
+    const eventos = await col("eventos")
+      .find({ _id: { $in: inc.eventoIds ?? [] } }, { limit: MAX_EVENTOS, maxTimeMS: MAX_TIME_MS }).toArray();
+    return { unidad: inc, eventos };
+  }
+  const ev = await col("eventos").findOne({ _id: id }, { maxTimeMS: MAX_TIME_MS });
+  return ev ? { unidad: ev, eventos: [ev] } : null;
+}
+
+// Solo lo que hace falta de las alarmas de estos eventos: nunca sus series.
+async function leerClasificaciones(ids) {
+  const mapa = new Map();
+  if (!ids.length) return mapa;
+  const filas = await col("alarmas")
+    .find({ _id: { $in: ids } }, {
+      projection: { "clasificacion.causa": 1, "clasificacion.usuario": 1, reconocidoPor: 1 }, limit: ids.length, maxTimeMS: MAX_TIME_MS,
+    }).toArray();
+  for (const a of filas) {
+    const causa = a.clasificacion?.causa ?? null;
+    const usuario = a.reconocidoPor ?? a.clasificacion?.usuario ?? null;
+    if (causa || usuario) mapa.set(a._id, { causa, usuario });
+  }
+  return mapa;
+}
+
+async function contarApsDeTorre(torre, excluidos) {
+  if (!torre) return null;
+  return col("aps").countDocuments({ torre, _id: { $nin: [...excluidos] } }, { limit: MAX_EVENTOS, maxTimeMS: MAX_TIME_MS });
+}
+
+// Un AP activo sin dato en `clientesPorMac` está «desconocido»: se queda con lo que la vista ya tenía de esa MAC.
+function mezclarClientes(clientesPorMac, previa) {
+  const mezcla = new Map();
+  for (const a of previa?.aps ?? []) if (a.ahora != null) mezcla.set(a.mac, a.ahora);
+  if (clientesPorMac) for (const [mac, n] of clientesPorMac) if (n != null) mezcla.set(mac, n);
+  return mezcla;
+}
+
+// Rearma la vista de la unidad de cada id (evento o incidente) y la guarda. Devuelve cuántas escribió.
+export async function refrescarVistas({ ids, clientesPorMac, excluidos = new Set(), ahora }) {
+  const unidades = new Set();
+  for (const id of ids ?? []) {
+    const u = await unidadDe(id);
+    if (u) unidades.add(u);
+    // Un evento que ya pertenece a un incidente no tiene vista propia.
+    if (u && u !== id) await col().deleteOne({ _id: id });
+  }
+  let escritas = 0;
+  for (const id of unidades) {
+    const leida = await leerUnidad(id);
+    if (!leida) continue;
+    const eventos = leida.eventos.filter((e) => !excluidos.has(e.mac));
+    if (!eventos.length) {
+      await col().deleteOne({ _id: id });
+      continue;
+    }
+    const { unidad } = leida;
+    const incidente = Array.isArray(unidad.eventoIds);
+    // Los eventos del incidente ya no tienen vista suelta.
+    if (incidente) await col().deleteMany({ _id: { $in: eventos.map((e) => e._id), $ne: id } });
+    const previa = await col().findOne({ _id: id }, { projection: { aps: 1 }, maxTimeMS: MAX_TIME_MS });
+    const torre = (incidente && unidad.alcance === "torre" ? unidad.clave : null) ?? eventos.find((e) => e.torre)?.torre ?? null;
+    const vista = armarVista({
+      unidad: { ...unidad, ...(incidente ? { eventoIds: eventos.map((e) => e._id) } : {}) },
+      eventos,
+      clientesPorMac: mezclarClientes(clientesPorMac, previa),
+      apsDeTorre: await contarApsDeTorre(torre, excluidos),
+      clasificaciones: await leerClasificaciones(eventos.map((e) => e._id)),
+      ahora,
+    });
+    await col().replaceOne({ _id: id }, { ...vista, fecha: new Date(vista.inicioTs) }, { upsert: true });
+    escritas++;
+  }
+  return escritas;
+}
+
+export async function idsActivos() {
+  const filas = await col()
+    .find({ estado: { $in: ACTIVOS } }, { projection: { _id: 1 }, limit: MAX_ACTIVAS, maxTimeMS: MAX_TIME_MS }).toArray();
+  return filas.map((f) => f._id);
+}
+
+// Pide uno más que `limit` para saber si hay otra página. Orden por inicioTs (índice).
+export async function listarVistas(filtro, { skip, limit }) {
+  return col().find(filtro, { sort: { inicioTs: -1 }, skip, limit: limit + 1, maxTimeMS: MAX_TIME_LISTA_MS }).toArray();
+}
+
+// Total para la paginación (acotado: nunca cuenta más de MAX_TOTAL).
+export const contarVistas = (filtro) => col().countDocuments(filtro, { limit: MAX_TOTAL, maxTimeMS: MAX_TIME_LISTA_MS });
+
+export async function leerVistas(ids) {
+  if (!ids?.length) return [];
+  return col().find({ _id: { $in: ids } }, { limit: ids.length, maxTimeMS: MAX_TIME_MS }).toArray();
+}

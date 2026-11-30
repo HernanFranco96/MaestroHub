@@ -340,6 +340,70 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
     assert.equal(b[0].torre, "T1");
   });
 
+  describe("aps_estado", () => {
+    const vista = (id, macs, o = {}) => ({ _id: id, macs, estado: "abierto", prolongado: false, inicioTs: NOW - H, fecha: new Date(NOW), ...o });
+    const porMac = async () => Object.fromEntries((await (await get("/aps")).json()).map((a) => [a.mac, a]));
+    beforeEach(async () => {
+      await db().collection("aps").insertMany([1, 2, 3, 4, 5].map((n) => identidad(M(n), `AP${n}`)));
+    });
+
+    it("estado y clientes por la ultima muestra no hueco de la hora previa", async () => {
+      await sembrarEstado(M(2), NOW - 10 * MIN, NOW - 10 * MIN + S, (ts) => (ts === NOW - 10 * MIN ? { clientes: 9 } : { enLinea: false, clientes: 0 }));
+      await sembrarEstado(M(3), NOW - 5 * MIN, NOW - 5 * MIN + S, (ts) => (ts === NOW - 5 * MIN ? { clientes: 4 } : { hueco: true, clientes: 99 }));
+      const b = await porMac();
+      assert.equal(b[M(2)].estado, "sin_contacto");
+      assert.equal(b[M(2)].clientes, null);
+      assert.equal(b[M(3)].estado, "en_linea");
+      assert.equal(b[M(3)].clientes, 4, "el hueco no cuenta");
+      assert.equal(b[M(4)].estado, "sin_datos");
+      assert.equal(b[M(4)].clientes, null);
+    });
+
+    it("muestra de hace mas de dos horas no cuenta", async () => {
+      await sembrarEstado(M(1), NOW - 3 * H, NOW - 3 * H + S);
+      assert.equal((await porMac())[M(1)].estado, "sin_datos");
+    });
+
+    it("alarma activa gana aunque este en linea; prolongada no marca", async () => {
+      await sembrarEstado(M(1), NOW - MIN, NOW);
+      await sembrarEstado(M(2), NOW - MIN, NOW);
+      await db().collection("alarmas_vista").insertMany([
+        vista("v1", [M(1).toLowerCase()]),
+        vista("v2", [M(2)], { prolongado: true }),
+        vista("v3", [M(3)], { estado: "cerrado" }),
+        vista("v4", [M(5)], { estado: "reconocido" }),
+      ]);
+      const b = await porMac();
+      assert.equal(b[M(1)].estado, "alarma");
+      assert.equal(b[M(1)].alarmaActiva, true);
+      assert.equal(b[M(1)].clientes, 20);
+      assert.equal(b[M(2)].estado, "en_linea");
+      assert.equal(b[M(2)].alarmaActiva, false);
+      assert.equal(b[M(2)].alarmas7d, 0);
+      assert.equal(b[M(3)].alarmaActiva, false);
+      assert.equal(b[M(3)].alarmas7d, 1);
+      assert.equal(b[M(5)].estado, "alarma");
+    });
+
+    it("alarmas7d cuenta una vez por vista y respeta la ventana", async () => {
+      await db().collection("alarmas_vista").insertMany([
+        vista("a", [M(1), M(1)], { estado: "cerrado" }),
+        vista("b", [M(1), M(2)], { estado: "cerrado", inicioTs: NOW - 6 * DIA }),
+        vista("c", [M(1)], { estado: "cerrado", inicioTs: NOW - 8 * DIA }),
+      ]);
+      const b = await porMac();
+      assert.equal(b[M(1)].alarmas7d, 2);
+      assert.equal(b[M(2)].alarmas7d, 1);
+      assert.equal(b[M(4)].alarmas7d, 0);
+    });
+
+    it("conserva campos y orden", async () => {
+      const b = await (await get("/aps")).json();
+      assert.deepEqual(Object.keys(b[0]).slice(0, 7), ["mac", "nombre", "ip", "modelo", "firmware", "torre", "red"]);
+      assert.deepEqual(b.map((a) => a.nombre), ["AP1", "AP2", "AP3", "AP4", "AP5"]);
+    });
+  });
+
   it("eventos_limit_200", async () => {
     await db().collection("eventos").insertMany(Array.from({ length: 250 }, (_, i) => evento(M(1), NOW - (i + 1) * MIN)));
     const b = await (await get("/eventos?limit=1000")).json();

@@ -45,9 +45,21 @@ export function crearRutaAps({ repos, leerConfig, ahora = () => Date.now(), logg
 
   router.get("/aps", manejar(async (req, res) => {
     leerQuery(req, []);
-    const [identidades, listaNegra] = await Promise.all([repos.leerIdentidades(), leerListaNegra(leerConfig)]);
+    const t = ahora();
+    const [identidades, listaNegra, ultimos, activas, conteo] = await Promise.all([
+      repos.leerIdentidades(), leerListaNegra(leerConfig), repos.leerUltimosEstados(t),
+      repos.macsConAlarmaActiva(), repos.contarAlarmasPorMac({ desde: t - 7 * DIA_MS }),
+    ]);
     const negro = enListaNegra(listaNegra);
-    const lista = identidades.filter((a) => !negro(a._id)).map(publica);
+    const lista = identidades.filter((a) => !negro(a._id)).map((a) => {
+      const clave = String(a._id).toUpperCase();
+      const u = ultimos.get(clave);
+      const alarmaActiva = activas.has(clave);
+      // Alarma > sin contacto > en línea > sin datos (sin muestra reciente nunca se presenta como en línea).
+      const estado = alarmaActiva ? "alarma" : !u ? "sin_datos" : u.enLinea === false ? "sin_contacto" : u.enLinea === true ? "en_linea" : "sin_datos";
+      const clientes = u && u.enLinea !== false ? u.clientes : null;
+      return { ...publica(a), estado, clientes, alarmas7d: conteo.get(clave) ?? 0, alarmaActiva };
+    });
     lista.sort((a, b) => (a.nombre ?? a.mac).localeCompare(b.nombre ?? b.mac, "es"));
     res.json(lista);
   }));

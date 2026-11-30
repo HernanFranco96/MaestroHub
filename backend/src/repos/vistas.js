@@ -156,3 +156,26 @@ export async function leerVistas(ids) {
   if (!ids?.length) return [];
   return col().find({ _id: { $in: ids } }, { limit: ids.length, maxTimeMS: MAX_TIME_MS }).toArray();
 }
+
+const MAX_VISTAS_MACS = 20000;
+
+// Cuántas alarmas (no prolongadas) con inicio desde `desde` tuvo cada AP: una vez por vista aunque repita la MAC.
+// Map<mac en mayúsculas, n>.
+export async function contarAlarmasPorMac({ desde }) {
+  const filas = await col()
+    .find({ inicioTs: { $gte: desde }, prolongado: { $ne: true } }, { projection: { macs: 1 }, limit: MAX_VISTAS_MACS, maxTimeMS: MAX_TIME_LISTA_MS })
+    .toArray();
+  const mapa = new Map();
+  for (const v of filas) {
+    for (const mac of new Set((v.macs ?? []).map(mayus))) mapa.set(mac, (mapa.get(mac) ?? 0) + 1);
+  }
+  return mapa;
+}
+
+// MACs (en mayúsculas) con una vista abierta o reconocida, no prolongada.
+export async function macsConAlarmaActiva() {
+  const filas = await col()
+    .find({ estado: { $in: ACTIVOS }, prolongado: { $ne: true } }, { projection: { macs: 1 }, limit: MAX_ACTIVAS, maxTimeMS: MAX_TIME_LISTA_MS })
+    .toArray();
+  return new Set(filas.flatMap((v) => (v.macs ?? []).map(mayus)));
+}

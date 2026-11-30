@@ -277,6 +277,15 @@ test("decisión de Confirmar/Corregir según alcance y estado: reconocer solo si
   assert.deepEqual(llamadas.map((l) => l.slice(0, 2)), [["/api/alarmas/e1/clasificacion", "PUT"], ["/api/incidentes/x1/clasificacion", "PUT"]]);
 });
 
+test("Confirmar motivo sobre una alarma ya reconocida o cerrada no manda `nota` (el backend conserva la del operador)", async () => {
+  const cuerpos = [];
+  const pedir = async (url, op) => { cuerpos.push(JSON.parse(op.body)); return { ok: true, status: 200, json: async () => ({}) }; };
+  await confirmarMotivo({ id: "e1", alcance: "ap", estado: "reconocido", causaSugerida: "radio_ap", eventoIds: ["e1"] }, pedir);
+  await confirmarMotivo({ id: "i1", alcance: "torre", estado: "cerrado", causaSugerida: "radio_ap", eventoIds: ["e1"] }, pedir);
+  assert.deepEqual(cuerpos, [{ causa: "radio_ap" }, { causa: "radio_ap" }]);
+  assert.ok(cuerpos.every((c) => !("nota" in c)));
+});
+
 test("valoresCorreccion: preselección y nota vigente", () => {
   const ev = (estado, extra = {}) => ({ id: "e1", alcance: "ap", estado, causaSugerida: "radio_ap", causa: null, eventoIds: ["e1"], ...extra });
   // abierta: preselecciona la sugerida, sin aviso

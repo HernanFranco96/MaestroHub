@@ -277,15 +277,20 @@ export function pasosConfirmar(vista) {
   return ["reconocer_con_causa"]; // evento o incidente: el backend acepta { causa } al reconocer, en una sola llamada
 }
 
+// URL del PUT de clasificación de una vista: el del incidente o el de la alarma de su evento.
+const urlClasificacion = (vista) => (esIncidenteVista(vista)
+  ? `/api/incidentes/${encodeURIComponent(vista.id)}/clasificacion`
+  : `/api/alarmas/${encodeURIComponent(vista.eventoIds?.[0] ?? vista.id)}/clasificacion`);
+
 // "Confirmar motivo": toma la causa sugerida como la clasificación de la alarma. Si un paso falla no sigue.
+// Al clasificar no manda `nota`: sin esa clave el backend conserva la nota que ya tenga (mandarla en null la borraría).
 export async function confirmarMotivo(vista, pedir = pedirEscritura) {
   const causa = vista?.causaSugerida;
   if (!causa) return { ok: false, mensaje: "No hay motivo sugerido", recargar: false };
-  const incidente = esIncidenteVista(vista);
   let r = { ok: true, mensaje: null, recargar: false };
   for (const paso of pasosConfirmar(vista)) {
     if (paso === "reconocer_con_causa") r = await reconocerConClasificacion(`${baseVista(vista)}/reconocer`, { causa }, pedir);
-    else r = incidente ? await clasificarIncidente(vista.id, { causa }, pedir) : await guardarClasificacion(vista.eventoIds?.[0] ?? vista.id, { causa }, pedir);
+    else r = await enviar(urlClasificacion(vista), "PUT", { causa }, pedir);
     if (!r.ok) return r;
   }
   return r;

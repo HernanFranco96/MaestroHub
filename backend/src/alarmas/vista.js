@@ -37,8 +37,11 @@ const REGLAS = [
   {
     clave: "gps", texto: "Pérdida de GPS / sincronismo",
     dado: (ev) => {
-      const c = cambio(ev, ["gpsSync", "gpsSats"]);
-      return c && fuera(ev, ["gpsSync", "gpsSats"]) ? { valor: flecha(c) } : null;
+      // gpsSync perdido (cambio discreto) o gpsSats fuera de banda: basta una.
+      const c = cambio(ev, ["gpsSync"]);
+      if (c) return { valor: flecha(c) };
+      const f = fuera(ev, ["gpsSats"]);
+      return f ? { valor: texto(f.ultimo) } : null;
     },
   },
   {

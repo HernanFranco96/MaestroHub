@@ -21,6 +21,12 @@ describe("motivoDe", () => {
     assert.equal(motivoDe({ valores: [{ campo: "gpsSats", estado: "fuera" }], cambiosDiscretos: [{ campo: "gpsSats", antes: 9, despues: 0 }] }, "x").clave, "gps");
     assert.equal(motivoDe({ cambiosDiscretos: [{ campo: "firmware", antes: "a", despues: "b" }] }, "x").clave, "firmware");
   });
+  it("gps: solo cambio discreto de gpsSync", () => {
+    assert.equal(motivoDe({ cambiosDiscretos: [{ campo: "gpsSync", antes: 1, despues: 0 }] }, "x").clave, "gps");
+  });
+  it("gps: solo gpsSats fuera", () => {
+    assert.equal(motivoDe({ valores: [{ campo: "gpsSats", estado: "fuera" }] }, "x").clave, "gps");
+  });
   it("evidencia nula: sin_motivo y 7 señales ok", () => {
     const m = motivoDe(null, "caida_clientes");
     assert.equal(m.clave, "sin_motivo");

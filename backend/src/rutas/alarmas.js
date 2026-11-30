@@ -71,11 +71,12 @@ function leerFiltros(q) {
 }
 
 // { causa, nota } validados. `causa` es una clave de la lista o null (borra la clasificación); `nota`, texto de hasta 500.
+// Sin la clave `nota` queda undefined (la alarma conserva la que tenga); "" o null la borran.
 export function leerClasificacion(cuerpo, { causaObligatoria = true } = {}) {
   leerCuerpo(cuerpo, { obligatorias: causaObligatoria ? ["causa"] : [], opcionales: causaObligatoria ? ["nota"] : ["causa", "nota"] });
-  const { causa = null, nota = null } = cuerpo;
+  const { causa = null, nota } = cuerpo;
   if (causa !== null && !CLAVES_CAUSA.includes(causa)) throw malPedido("causa_invalida");
-  if (nota !== null && (typeof nota !== "string" || nota.length > NOTA_MAX)) throw malPedido("nota_invalida");
+  if (nota != null && (typeof nota !== "string" || nota.length > NOTA_MAX)) throw malPedido("nota_invalida");
   return { causa, nota: nota === "" ? null : nota };
 }
 
@@ -84,7 +85,7 @@ export function leerClasificacion(cuerpo, { causaObligatoria = true } = {}) {
 export function leerClasificacionReconocer(cuerpo) {
   if (cuerpo === undefined || (cuerpo && typeof cuerpo === "object" && !Array.isArray(cuerpo) && !Object.keys(cuerpo).length)) return null;
   const c = leerClasificacion(cuerpo, { causaObligatoria: false });
-  if (c.causa === null && c.nota === null) return null;
+  if (c.causa === null && c.nota == null) return null;
   // Sin la clave `causa` (solo nota) queda undefined: la alarma conserva la que tenga.
   return "causa" in cuerpo ? c : { ...c, causa: undefined };
 }

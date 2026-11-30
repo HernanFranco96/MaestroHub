@@ -17,7 +17,7 @@ const { hashClave } = await import("../src/auth/claves.js");
 const { crearSesiones, exigirMismoOrigen } = await import("../src/auth/sesiones.js");
 const { crearRutaSesion } = await import("../src/rutas/sesion.js");
 const { crearRutaEventos } = await import("../src/rutas/eventos.js");
-const { crearRutaAlarmas } = await import("../src/rutas/alarmas.js");
+const { crearRutaAlarmas, leerClasificacion } = await import("../src/rutas/alarmas.js");
 const { CAUSAS, CLAVES_CAUSA } = await import("../src/alarmas/causas.js");
 
 const db = () => mongoose.connection.db;
@@ -265,6 +265,28 @@ describe("api de alarmas", { skip: motivoSalto }, () => {
     assert.equal(doc.historialClasificacion[1].ts, NOW + MIN);
     const lista = await (await pedir("/alarmas")).json();
     assert.equal(lista.filas[0].causa, null);
+  });
+
+  it("clasificar sin la clave nota conserva la nota; nota vacía la borra", async () => {
+    const a = alarma(M(1), NOW - MIN);
+    await db().collection("alarmas").insertOne(a);
+    const ruta = `/alarmas/${q(a._id)}/clasificacion`;
+    assert.equal((await pedir(ruta, { metodo: "PUT", cuerpo: { causa: "enlace", nota: "cayó el backhaul" } })).status, 200);
+    assert.equal((await pedir(ruta, { metodo: "PUT", cuerpo: { causa: "radio_ap" } })).status, 200);
+    let doc = await db().collection("alarmas").findOne({ _id: a._id });
+    assert.equal(doc.clasificacion.causa, "radio_ap");
+    assert.equal(doc.clasificacion.nota, "cayó el backhaul");
+    assert.equal(doc.historialClasificacion.at(-1).nota, "cayó el backhaul");
+    assert.equal((await pedir(ruta, { metodo: "PUT", cuerpo: { causa: "radio_ap", nota: "" } })).status, 200);
+    doc = await db().collection("alarmas").findOne({ _id: a._id });
+    assert.equal(doc.clasificacion.nota, null);
+  });
+
+  it("leerClasificacion distingue nota ausente (undefined) de nota vacía o null (null)", () => {
+    assert.deepEqual(leerClasificacion({ causa: "otra" }), { causa: "otra", nota: undefined });
+    assert.deepEqual(leerClasificacion({ causa: "otra", nota: "" }), { causa: "otra", nota: null });
+    assert.deepEqual(leerClasificacion({ causa: "otra", nota: null }), { causa: "otra", nota: null });
+    assert.deepEqual(leerClasificacion({ causa: "otra", nota: "x" }), { causa: "otra", nota: "x" });
   });
 
   it("clasificar: validaciones", async () => {

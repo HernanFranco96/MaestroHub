@@ -15,6 +15,13 @@ test("estadoDeUrl: por defecto resumen y 7 días; ignora fechas fuera de persona
     { vista: "avanzado", periodo: "personalizado", desde: "2026-11-01", hasta: "2026-11-10", red: "Esquel" });
 });
 
+test("estadoDeUrl: una torre sin vista abre el análisis avanzado; con vista explícita se respeta", () => {
+  assert.equal(estadoDeUrl("?torre=Aguas").vista, "avanzado");
+  assert.equal(estadoDeUrl("?torre=Aguas&vista=resumen").vista, "resumen");
+  assert.equal(estadoDeUrl("?torre=").vista, "resumen");
+  assert.equal(estadoDeUrl("?periodo=30d").vista, "resumen");
+});
+
 test("urlDeEstado omite lo que vale por defecto y es la inversa de estadoDeUrl", () => {
   assert.equal(urlDeEstado({ vista: "resumen", periodo: "7d", desde: "", hasta: "", red: "" }), "");
   const e = { vista: "resumen", periodo: "personalizado", desde: "2026-11-01", hasta: "2026-11-10", red: "Gran Esquel" };

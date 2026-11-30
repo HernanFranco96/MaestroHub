@@ -13,12 +13,13 @@ export const PERIODO_DEFECTO = "7d";
 export const TOPE_VISIBLE = 15;
 const CLAVES_PERIODO = new Set(PERIODOS.map((p) => p.clave));
 
-// URL de la página → estado. `vista=avanzado` abre el análisis; un período desconocido cae en 7 días.
+// URL de la página → estado. `vista=avanzado` abre el análisis (también una `torre` sin vista: es un parámetro del análisis);
+// un período desconocido cae en 7 días.
 export function estadoDeUrl(search) {
   const p = new URLSearchParams(search);
   const periodo = CLAVES_PERIODO.has(p.get("periodo")) ? p.get("periodo") : PERIODO_DEFECTO;
   return {
-    vista: p.get("vista") === "avanzado" ? "avanzado" : "resumen",
+    vista: p.get("vista") === "avanzado" || (!p.get("vista") && p.get("torre")) ? "avanzado" : "resumen",
     periodo,
     desde: periodo === "personalizado" ? p.get("desde") ?? "" : "",
     hasta: periodo === "personalizado" ? p.get("hasta") ?? "" : "",

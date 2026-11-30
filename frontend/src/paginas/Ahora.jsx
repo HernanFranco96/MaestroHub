@@ -42,8 +42,8 @@ function Kpi({ valor, etiqueta }) {
 }
 
 // Franja superior: una frase con el estado (la única región que se anuncia) y las cifras de la red.
-function Franja({ ronda, conectado, activas, conDatos }) {
-  const frase = fraseEstado(activas);
+function Franja({ ronda, conectado, activas, conDatos, errorActivas }) {
+  const frase = fraseEstado(activas, { error: errorActivas });
   const nivel = conDatos ? frase.nivel : "sin_datos";
   const texto = conDatos ? frase.texto : activas.length ? `Sin datos vigentes · ${frase.texto}` : "Sin datos vigentes: no se puede confirmar si hay pérdidas";
   const { caja, texto: color, Icono } = NIVEL[nivel];
@@ -73,7 +73,7 @@ function Franja({ ronda, conectado, activas, conDatos }) {
 // Pantalla principal del NOC. Estado en vivo desde Marco (useOutletContext): franja, alarmas activas a la izquierda,
 // la elegida a la derecha (?alarma=<id>) y la grilla abajo. Con frescura "sin_datos" ninguna cifra se presenta como vigente.
 export default function Ahora() {
-  const { conectado, ronda, alarmasActivas, error, recargar } = useOutletContext();
+  const { conectado, ronda, alarmasActivas, alarmasActivasError, error, recargar } = useOutletContext();
   const [params, setParams] = useSearchParams();
   const frescura = useEstadoFrescura(ronda?.ultimaTs ?? null, conectado);
   const activas = useMemo(() => alarmasActivas ?? [], [alarmasActivas]);
@@ -121,10 +121,13 @@ export default function Ahora() {
           <p className="font-medium text-critico-texto">{aviso.texto}</p>
         </div>
       )}
-      <Franja ronda={ronda} conectado={conectado} activas={activas} conDatos={conDatos} />
+      <Franja ronda={ronda} conectado={conectado} activas={activas} conDatos={conDatos} errorActivas={alarmasActivasError === true} />
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(280px,360px)_1fr]">
-        <ListaAlarmasActivas alarmas={activas} elegidaId={elegidaId} alElegir={elegir} sinContacto={ronda.sinContactoProlongado} vigente={vigente} />
+        <ListaAlarmasActivas
+          alarmas={activas} elegidaId={elegidaId} alElegir={elegir} sinContacto={ronda.sinContactoProlongado} vigente={vigente}
+          errorLectura={alarmasActivasError === true}
+        />
         <div className="min-w-0">
           {elegidaId
             ? <PanelAlarma id={elegidaId} vistaLista={vistaElegida} alCambiar={recargar} alResolver={elegir} />

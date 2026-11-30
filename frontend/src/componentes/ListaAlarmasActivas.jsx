@@ -1,6 +1,6 @@
 import { memo } from "react";
 import { Link } from "react-router-dom";
-import { ChevronRight } from "lucide-react";
+import { AlertTriangle, ChevronRight } from "lucide-react";
 import ChipGravedad from "./ChipGravedad.jsx";
 import { ETIQUETA_TIPO } from "../utils/alarmasNoc.js";
 import { formatoMiles } from "../utils/ahoraNoc.js";
@@ -25,6 +25,11 @@ function Item({ alarma, elegido, alElegir }) {
           <span className="min-w-0 flex-1 truncate font-medium" title={alarma.nombre ?? ""}>{alarma.nombre ?? "sin nombre"}</span>
           {ap != null && <span className="numero shrink-0 text-sm text-secundario">{ap} AP</span>}
         </span>
+        {alarma.rotulo && (
+          <span className="mt-0.5 flex items-center gap-1 text-xs font-medium text-atencion-texto">
+            <AlertTriangle aria-hidden="true" size={12} className="shrink-0" />{alarma.rotulo}
+          </span>
+        )}
         <span className="mt-0.5 block text-sm">
           <span className="numero font-semibold">{textoPerdidos(alarma)}</span>
           <span className="text-secundario"> · {hace(alarma.inicioTs)}</span>
@@ -63,8 +68,8 @@ function SinContacto({ lista }) {
 }
 
 // Columna izquierda de Ahora: alarmas activas (ya ordenadas por gravedad y clientes perdidos) y el sin contacto prolongado.
-// vigente = datos frescos: solo entonces se afirma que no hay alarmas.
-function ListaAlarmasActivas({ alarmas, elegidaId, alElegir, sinContacto, vigente }) {
+// vigente = datos frescos: solo entonces se afirma que no hay alarmas. errorLectura: el servidor no pudo leerlas.
+function ListaAlarmasActivas({ alarmas, elegidaId, alElegir, sinContacto, vigente, errorLectura = false }) {
   const n = alarmas.length;
   return (
     <section aria-labelledby="titulo-activas">
@@ -72,7 +77,11 @@ function ListaAlarmasActivas({ alarmas, elegidaId, alElegir, sinContacto, vigent
         {n === 0 ? "Alarmas activas" : `${n} ${n === 1 ? "alarma activa" : "alarmas activas"}`}
       </h2>
       {!vigente && n > 0 && <p className="mt-1 text-sm text-critico-texto">Sin datos vigentes: es lo último que se supo.</p>}
-      {n === 0 ? (
+      {n === 0 && errorLectura ? (
+        <p className="mt-2 flex items-center gap-2 rounded-lg border border-atencion bg-atencion-fondo p-3 text-sm font-medium text-atencion-texto">
+          <AlertTriangle aria-hidden="true" size={16} className="shrink-0" />No se pudieron leer las alarmas activas.
+        </p>
+      ) : n === 0 ? (
         <p className="mt-2 rounded-lg border border-borde bg-tarjeta p-3 text-sm">
           {vigente ? "Ninguna alarma activa." : "Sin datos vigentes: no se puede confirmar si hay alarmas activas."}
         </p>

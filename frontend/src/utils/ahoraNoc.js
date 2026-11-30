@@ -22,8 +22,10 @@ export function variacionHora(grilla) {
 }
 
 // Una sola frase para la franja (y para el lector de pantalla). Crítico si alguna alarma es crítica.
-export function fraseEstado(alarmasActivas) {
+// error: el servidor no pudo leer las alarmas activas; la lista vacía no significa «sin pérdidas».
+export function fraseEstado(alarmasActivas, { error = false } = {}) {
   const lista = Array.isArray(alarmasActivas) ? alarmasActivas : [];
+  if (!lista.length && error) return { nivel: "atencion", texto: "No se pudieron leer las alarmas activas" };
   if (!lista.length) return { nivel: "bien", texto: "Sin pérdidas de clientes" };
   const n = lista.length;
   const conDato = lista.filter((a) => esNum(a.clientesPerdidos));
@@ -45,6 +47,7 @@ export function elegida(alarmasActivas, idEnUrl) {
 }
 
 // Con alarmas activas, cada ronda con datos pide la foto de nuevo para que «antes → ahora» siga al día;
-// sin alarmas las rondas solo aplican su delta.
-export const rondaPideRecarga = (alarmasActivas, ronda) =>
-  Array.isArray(alarmasActivas) && alarmasActivas.length > 0 && Boolean(ronda) && typeof ronda === "object" && ronda.hueco !== true;
+// sin alarmas las rondas solo aplican su delta. Si la última foto no pudo leer las activas (errorActivas), también reintenta.
+export const rondaPideRecarga = (alarmasActivas, ronda, errorActivas = false) =>
+  ((Array.isArray(alarmasActivas) && alarmasActivas.length > 0) || errorActivas === true)
+  && Boolean(ronda) && typeof ronda === "object" && ronda.hueco !== true;

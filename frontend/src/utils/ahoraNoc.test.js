@@ -27,6 +27,16 @@ test("fraseEstado: sin alarmas activas, bien", () => {
   assert.deepEqual(fraseEstado(null), { nivel: "bien", texto: "Sin pérdidas de clientes" });
 });
 
+test("fraseEstado: si no se pudieron leer las alarmas activas no dice «Sin pérdidas»", () => {
+  assert.deepEqual(fraseEstado([], { error: true }), { nivel: "atencion", texto: "No se pudieron leer las alarmas activas" });
+  assert.deepEqual(fraseEstado([], { error: false }), { nivel: "bien", texto: "Sin pérdidas de clientes" });
+});
+
+test("rondaPideRecarga: con la lectura de activas fallida, cada ronda con datos reintenta", () => {
+  assert.equal(rondaPideRecarga([], { ts: 1, hueco: false }, true), true);
+  assert.equal(rondaPideRecarga([], { ts: 1, hueco: true }, true), false);
+});
+
 test("fraseEstado: con una crítica el nivel es crítico y suma los clientes perdidos", () => {
   const activas = [{ id: "i1", gravedad: "critica", clientesPerdidos: 262 }, { id: "e1", gravedad: "alta", clientesPerdidos: 56 }];
   assert.deepEqual(fraseEstado(activas), { nivel: "critico", texto: "2 alarmas activas · 318 clientes perdidos" });

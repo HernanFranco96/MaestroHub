@@ -47,5 +47,9 @@ export function fusionarFoto(foto, bufer = []) {
     if (ev.tipo === "ronda" && typeof ev.datos?.ts === "number" && ev.datos.ts > corte) ronda = aplicarRonda(ronda, ev.datos);
     else if (ev.tipo === "alarma" && ev.datos?.id != null) alarmas = aplicarAlarma(alarmas, ev.datos);
   }
-  return { ronda, alarmas, alarmasActivas: Array.isArray(foto.alarmasActivas) ? foto.alarmasActivas : [] };
+  return {
+    ronda, alarmas,
+    alarmasActivas: Array.isArray(foto.alarmasActivas) ? foto.alarmasActivas : [],
+    alarmasActivasError: foto.alarmasActivasError === true, // el servidor no pudo leerlas: la lista vacía no es «sin alarmas»
+  };
 }

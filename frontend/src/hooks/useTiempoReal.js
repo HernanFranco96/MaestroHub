@@ -12,11 +12,13 @@ import { avisarSinSesion, pedirJson } from "./useApi.js";
 // por id en cada recarga. Al desmontar cierra el socket y cancela el pedido en curso.
 // ronda: { ultimaTs, hueco, ceguera, resumen, salud, grilla, sinContactoProlongado } o null hasta la primera carga.
 // alarmasActivas: vistas del NOC de la última foto (ordenadas por el servidor); alarmas queda para los consumidores viejos.
+// alarmasActivasError: la última foto no pudo leer las activas (la lista vacía no es «sin alarmas»).
 export function useTiempoReal() {
   const [conectado, setConectado] = useState(false);
   const [ronda, setRonda] = useState(null);
   const [alarmas, setAlarmas] = useState([]);
   const [alarmasActivas, setAlarmasActivas] = useState([]);
+  const [alarmasActivasError, setAlarmasActivasError] = useState(false);
   const [error, setError] = useState(null);
   const recargaRef = useRef(null);
 
@@ -30,6 +32,7 @@ export function useTiempoReal() {
     let intentos = 0;
     let temporizador = null;
     let activas = []; // las de la última foto: deciden si una ronda pide recargar
+    let errorActivas = false; // la última foto no pudo leerlas: cada ronda reintenta
 
     const cargar = async () => {
       clearTimeout(temporizador);
@@ -46,8 +49,10 @@ export function useTiempoReal() {
         bufer = [];
         intentos = 0;
         activas = fusion.alarmasActivas;
+        errorActivas = fusion.alarmasActivasError;
         setAlarmas(fusion.alarmas);
         setAlarmasActivas(fusion.alarmasActivas);
+        setAlarmasActivasError(fusion.alarmasActivasError);
         setRonda(fusion.ronda);
         setError(null);
       } catch (err) {
@@ -97,7 +102,7 @@ export function useTiempoReal() {
       if (cargando) bufer.push({ tipo: "ronda", datos: r });
       else {
         setRonda((previa) => aplicarRonda(previa, r));
-        if (rondaPideRecarga(activas, r)) recargaPorAlarma.pedir();
+        if (rondaPideRecarga(activas, r, errorActivas)) recargaPorAlarma.pedir();
       }
     });
     socket.on("alarma", (a) => {
@@ -120,7 +125,7 @@ export function useTiempoReal() {
     };
   }, []);
 
-  return { conectado, ronda, alarmas, alarmasActivas, error, recargar };
+  return { conectado, ronda, alarmas, alarmasActivas, alarmasActivasError, error, recargar };
 }
 
 // Frescura del último dato, recalculada cada segundo y cada vez que cambia la conexión.

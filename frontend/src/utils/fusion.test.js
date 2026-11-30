@@ -84,4 +84,6 @@ test("fusionarFoto lleva las alarmas activas de la foto (lista vacía si faltan)
   const activas = [{ id: "i1", gravedad: "critica" }];
   assert.deepEqual(fusionarFoto(foto({ alarmasActivas: activas })).alarmasActivas, activas);
   assert.deepEqual(fusionarFoto(foto()).alarmasActivas, []);
+  assert.equal(fusionarFoto(foto()).alarmasActivasError, false);
+  assert.equal(fusionarFoto(foto({ alarmasActivas: [], alarmasActivasError: true })).alarmasActivasError, true);
 });

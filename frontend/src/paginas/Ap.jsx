@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Loader2, RefreshCw } from "lucide-react";
 import AvisoListaNegra from "../componentes/AvisoListaNegra.jsx";
@@ -58,7 +58,8 @@ function ErrorPedido({ api, rango, alCambiar }) {
 function useAlarmasSemana(mac, rango) {
   const [estado, setEstado] = useState({ clave: null, alarmas: null, error: null });
   const [intento, setIntento] = useState(0);
-  const clave = `${mac}|${rango.desde}|${intento}`;
+  // El reintento recarga sin tirar lo ya mostrado: la clave de vigencia no lleva el intento.
+  const clave = `${mac}|${rango.desde}`;
   useEffect(() => {
     const c = new AbortController();
     cargarAlarmasPedido({ mac, desde: rango.desde, hasta: rango.hasta }, pedirJson, c.signal).then(
@@ -66,7 +67,7 @@ function useAlarmasSemana(mac, rango) {
       (error) => { if (error?.name !== "AbortError") setEstado({ clave, alarmas: null, error }); },
     );
     return () => c.abort();
-  }, [clave, mac, rango.desde, rango.hasta]);
+  }, [clave, intento, mac, rango.desde, rango.hasta]);
   const vigente = estado.clave === clave;
   return { alarmas: vigente ? estado.alarmas : null, error: vigente ? estado.error : null, reintentar: () => setIntento((n) => n + 1) };
 }
@@ -128,11 +129,20 @@ export default function Ap() {
   const semana = useAlarmasSemana(mac, semanaRango);
   // Estado y clientes de la cabecera: la misma fila que muestra la lista APs.
   const apsApi = useApi("/api/aps");
+  const { reintentar: recargarAps } = apsApi;
   // Al cambiar de rango useApi no devuelve datos: se conservan los últimos de este AP mientras carga.
   const [previos, setPrevios] = useState(null);
   const api = useApi(`/api/ap/${encodeURIComponent(mac)}${queryRango(rango, ancla)}`);
   if (api.datos && previos?.datos !== api.datos) setPrevios({ mac, datos: api.datos });
   const d = api.datos ?? (!api.error && previos?.mac === mac ? previos.datos : null);
+  // Cada vez que la ficha trae datos nuevos, la cabecera (estado y clientes de /api/aps) se vuelve a pedir; useApi cancela el
+  // pedido anterior, así que no se apilan.
+  const vistosAps = useRef(null);
+  useEffect(() => {
+    if (!api.datos || vistosAps.current === api.datos) return;
+    if (vistosAps.current !== null) recargarAps();
+    vistosAps.current = api.datos;
+  }, [api.datos, recargarAps]);
   useEffect(() => {
     const t = setInterval(() => setReloj(Date.now()), 15000);
     return () => clearInterval(t);
@@ -141,6 +151,13 @@ export default function Ap() {
   const cambiar = (r) => {
     setAncla(Date.now());
     setParams({ rango: r }, { replace: true });
+  };
+
+  // «Actualizar»: la ficha (que arrastra la cabecera) y las alarmas de 7 días.
+  const { reintentar: recargarSemana } = semana;
+  const actualizar = () => {
+    setAncla(Date.now());
+    recargarSemana();
   };
 
   const vistas = useMemo(() => {
@@ -189,7 +206,7 @@ export default function Ap() {
         </div>
         <div className="flex items-center gap-2">
           <SelectorRango valor={rango} alCambiar={cambiar} />
-          <button type="button" onClick={() => setAncla(Date.now())} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-borde bg-tarjeta px-3 text-sm hover:bg-fondo sm:min-h-9">
+          <button type="button" onClick={actualizar} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-borde bg-tarjeta px-3 text-sm hover:bg-fondo sm:min-h-9">
             <RefreshCw aria-hidden="true" size={16} />Actualizar
           </button>
         </div>

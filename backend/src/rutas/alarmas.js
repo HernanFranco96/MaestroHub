@@ -14,7 +14,10 @@ const POR_PAGINA = 50;
 const PAGINA_MAXIMA = 1000;
 const FILTROS = ["desde", "hasta", "red", "torre", "mac", "clase", "causa", "estado", "pagina"];
 // Lista agrupada (`agrupar=1`): una fila por alarma de la vista. Los otros filtros no aplican a esas filas.
-const FILTROS_VISTA = ["agrupar", "gravedad", "activas", "sinReconocer", "ocultarTorreSinContacto", "q", "desde", "hasta", "red", "pagina"];
+// `clase` no está: es de cada evento y acá la reemplaza `tipo`.
+const FILTROS_VISTA = ["agrupar", "gravedad", "activas", "sinReconocer", "ocultarTorreSinContacto", "q", "torre", "mac", "tipo", "causa", "estado", "desde", "hasta", "red", "pagina"];
+const TIPOS_VISTA = ["torre_sin_contacto", "toda_la_torre", "ap_sin_respuesta", "caida_clientes"];
+const igualSinMayusculas = (t) => new RegExp(`^${escaparRegex(t)}$`, "i");
 const Q_MAX = 64;
 const escaparRegex = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const marca = (v) => { if (v !== "1") throw malPedido(); return true; };
@@ -33,15 +36,23 @@ export function leerFiltrosVista(q, excluidos = []) {
     f.gravedad = { $in: lista };
   }
   // sinReconocer (solo abiertas) es más estricto que activas: si vienen las dos, manda sinReconocer.
+  // Un `estado` explícito manda sobre los dos atajos.
   if (q.activas !== undefined && marca(q.activas)) f.estado = { $in: ["abierto", "reconocido"] };
   if (q.sinReconocer !== undefined && marca(q.sinReconocer)) f.estado = "abierto";
+  if (q.estado !== undefined) f.estado = enLista(q.estado, ESTADOS);
+  if (q.torre !== undefined) f.torre = igualSinMayusculas(texto(q.torre));
+  if (q.tipo !== undefined) f.tipo = enLista(q.tipo, TIPOS_VISTA);
+  if (q.causa !== undefined) f.causa = enLista(q.causa, CLAVES_CAUSA);
+  const mac = q.mac === undefined ? null : validarParam(q.mac, MAC_RE, "parametro_invalido");
   if (q.ocultarTorreSinContacto !== undefined && marca(q.ocultarTorreSinContacto)) f.torreSinContacto = { $ne: true };
   if (q.q !== undefined) {
     const re = new RegExp(escaparRegex(texto(q.q, Q_MAX)), "i");
     f.$or = [{ nombre: re }, { torre: re }, { macs: re }];
   }
-  // Sin AP que mostrar (todos en la lista negra) la fila no aparece.
-  if (excluidos.length) f.macs = { $elemMatch: { $nin: variantesMac(excluidos) } };
+  // Sin AP que mostrar (todos en la lista negra) la fila no aparece. Con `mac` el elemento tiene que cumplir las dos cosas.
+  if (mac || excluidos.length) {
+    f.macs = { $elemMatch: { ...(mac ? { $regex: igualSinMayusculas(mac) } : {}), ...(excluidos.length ? { $nin: variantesMac(excluidos) } : {}) } };
+  }
   return f;
 }
 

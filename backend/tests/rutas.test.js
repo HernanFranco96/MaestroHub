@@ -196,6 +196,23 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
     assert.equal(llamadas.leerVistas ?? 0, antes, "segunda lectura sale de la caché");
   });
 
+  it("ahora_sin_alarmas_activas_si_falla_la_lectura_de_vistas", async () => {
+    const avisos = [];
+    const repos = { ...R, ...E, ...L, ...V, idsActivos: async () => { throw new Error("vistas caídas"); } };
+    const colector = { estado: () => ({ ultimaRondaTs: NOW, ultimaExitosaTs: NOW, ultimoError: null, rondasHoy: 1, huecosHoy: 0, apsEnLinea: 0 }) };
+    const app = express();
+    app.use("/api", crearRutaAhora({ repos, colector, ahora: () => NOW, logger: { info() {}, warn: (...a) => avisos.push(a), error() {}, debug() {} } }));
+    const srv = await new Promise((r) => { const x = app.listen(0, "127.0.0.1", () => r(x)); });
+    try {
+      const r = await pedir(`http://127.0.0.1:${srv.address().port}/api/ahora`);
+      assert.equal(r.status, 200);
+      const b = await r.json();
+      assert.deepEqual(b.alarmasActivas, []);
+      assert.ok(Array.isArray(b.alarmas) && b.grilla);
+      assert.equal(avisos[0][1], "Ahora: no se pudieron leer las alarmas activas");
+    } finally { await new Promise((r) => srv.close(r)); }
+  });
+
   it("ahora_cache_por_ronda", async () => {
     await db().collection("aps").insertOne(identidad(M(1), "A"));
     await sembrarEstado(M(1), NOW - S, NOW);

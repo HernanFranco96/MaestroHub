@@ -180,7 +180,13 @@ export function crearRutaAhora({ repos, colector, leerConfig, ahora = () => Date
     ]);
     const { apsConocidos, cuerpo } = armarAhora({ identidades, estados, abiertos, cerrados, incidentes, fin, excluidos: listaNegra });
     // Va en la misma caché que lo demás: se refresca con la ronda y al invalidar.
-    const alarmasActivas = ordenarVistasActivas(await repos.leerVistas(await repos.idsActivos()), listaNegra);
+    // Si las vistas fallan, el resto de la pantalla sale igual; la caché dura lo normal (30 s o la próxima ronda).
+    let alarmasActivas = [];
+    try {
+      alarmasActivas = ordenarVistasActivas(await repos.leerVistas(await repos.idsActivos()), listaNegra);
+    } catch (err) {
+      logger.warn({ err }, "Ahora: no se pudieron leer las alarmas activas");
+    }
     return { apsConocidos, cuerpo: { ...cuerpo, alarmasActivas } };
   }
 

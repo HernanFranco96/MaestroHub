@@ -159,9 +159,9 @@ describe("api de alarmas", { skip: motivoSalto }, () => {
     it("filtra por gravedad, estado, torre sin contacto y texto; expone id sin _id ni fecha", async () => {
       await db().collection("alarmas_vista").insertMany([
         vista("a", { gravedad: "critica", nombre: "Norte Alto", torre: "T1", macs: [M(1)] }),
-        vista("b", { gravedad: "media", estado: "reconocido", torre: "Sur", macs: [M(2)] }),
+        vista("b", { gravedad: "media", estado: "reconocido", torre: "Sur", macs: [M(2)], causa: "enlace" }),
         vista("c", { gravedad: "info", estado: "cerrado", torreSinContacto: true, torre: "Sur", macs: [M(3), M(4)] }),
-        vista("d", { gravedad: "alta", torreSinContacto: true, torre: "Este", macs: [M(5)] }),
+        vista("d", { gravedad: "alta", torreSinContacto: true, torre: "Este", macs: [M(5)], tipo: "torre_sin_contacto" }),
       ]);
       const j = await (await pedir("/alarmas?agrupar=1")).json();
       assert.equal(j.total, 4);
@@ -175,9 +175,17 @@ describe("api de alarmas", { skip: motivoSalto }, () => {
       assert.deepEqual(await ids("&q=norte"), ["a"]);
       assert.deepEqual(await ids(`&q=${q(M(4).toLowerCase())}`), ["c"]);
       assert.deepEqual(await ids("&q=."), [], "el texto es literal, no regex");
+      assert.deepEqual(await ids("&torre=sur"), ["b", "c"], "torre exacta, sin distinguir mayúsculas");
+      assert.deepEqual(await ids("&torre=su"), [], "torre es exacta, no parcial");
+      assert.deepEqual(await ids(`&mac=${M(4).toLowerCase()}`), ["c"]);
+      assert.deepEqual(await ids("&tipo=torre_sin_contacto"), ["d"]);
+      assert.deepEqual(await ids("&causa=enlace"), ["b"]);
+      assert.deepEqual(await ids("&estado=cerrado"), ["c"]);
+      assert.deepEqual(await ids("&activas=1&estado=cerrado"), ["c"], "estado manda sobre activas");
+      assert.deepEqual(await ids("&sinReconocer=1&estado=reconocido"), ["b"], "estado manda sobre sinReconocer");
       assert.deepEqual(await ids(`&red=R&desde=${NOW - 2 * MIN}&hasta=${NOW}`), ["a", "b", "c", "d"]);
       assert.deepEqual(await ids(`&desde=${NOW + MIN}`), []);
-      for (const mal of ["gravedad=urgente", "gravedad=", "activas=2", `q=${"x".repeat(65)}`, "pagina=0", "foo=1"]) assert.equal((await pedir(`/alarmas?agrupar=1&${mal}`)).status, 400, mal);
+      for (const mal of ["gravedad=urgente", "gravedad=", "activas=2", "tipo=otro", "causa=nada", "estado=x", "mac=zz", "clase=gradual", `q=${"x".repeat(65)}`, "pagina=0", "foo=1"]) assert.equal((await pedir(`/alarmas?agrupar=1&${mal}`)).status, 400, mal);
       assert.equal((await pedir("/alarmas?gravedad=critica")).status, 400, "los filtros nuevos solo con agrupar");
     });
 

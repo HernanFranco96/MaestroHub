@@ -79,3 +79,9 @@ test("foto con error anterior a la ultima muestra buena no marca ceguera", () =>
   assert.equal(r.ceguera, false);
   assert.equal(r.errorTipo, null);
 });
+
+test("fusionarFoto lleva las alarmas activas de la foto (lista vacía si faltan)", () => {
+  const activas = [{ id: "i1", gravedad: "critica" }];
+  assert.deepEqual(fusionarFoto(foto({ alarmasActivas: activas })).alarmasActivas, activas);
+  assert.deepEqual(fusionarFoto(foto()).alarmasActivas, []);
+});

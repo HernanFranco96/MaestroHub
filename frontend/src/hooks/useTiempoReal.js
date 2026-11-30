@@ -3,6 +3,7 @@ import { io } from "socket.io-client";
 import { aplicarAlarma } from "../utils/grilla.js";
 import { aplicarRonda, fusionarFoto } from "../utils/fusion.js";
 import { crearRecargaAgrupada } from "../utils/recargaAgrupada.js";
+import { rondaPideRecarga } from "../utils/ahoraNoc.js";
 import { edadSegundos, estadoFrescura } from "../utils/frescura.js";
 import { avisarSinSesion, pedirJson } from "./useApi.js";
 
@@ -10,10 +11,12 @@ import { avisarSinSesion, pedirJson } from "./useApi.js";
 // cambios que llegan por socket. El tamaño no crece: la grilla mantiene su ventana y las alarmas se reemplazan
 // por id en cada recarga. Al desmontar cierra el socket y cancela el pedido en curso.
 // ronda: { ultimaTs, hueco, ceguera, resumen, salud, grilla, sinContactoProlongado } o null hasta la primera carga.
+// alarmasActivas: vistas del NOC de la última foto (ordenadas por el servidor); alarmas queda para los consumidores viejos.
 export function useTiempoReal() {
   const [conectado, setConectado] = useState(false);
   const [ronda, setRonda] = useState(null);
   const [alarmas, setAlarmas] = useState([]);
+  const [alarmasActivas, setAlarmasActivas] = useState([]);
   const [error, setError] = useState(null);
   const recargaRef = useRef(null);
 
@@ -26,6 +29,7 @@ export function useTiempoReal() {
     let bufer = []; // eventos del socket que llegan mientras se pide la foto
     let intentos = 0;
     let temporizador = null;
+    let activas = []; // las de la última foto: deciden si una ronda pide recargar
 
     const cargar = async () => {
       clearTimeout(temporizador);
@@ -41,7 +45,9 @@ export function useTiempoReal() {
         cargando = false;
         bufer = [];
         intentos = 0;
+        activas = fusion.alarmasActivas;
         setAlarmas(fusion.alarmas);
+        setAlarmasActivas(fusion.alarmasActivas);
         setRonda(fusion.ronda);
         setError(null);
       } catch (err) {
@@ -59,6 +65,7 @@ export function useTiempoReal() {
     };
     recargaRef.current = cargar;
     // La gravedad de cada AP no viaja en el delta: tras una alarma se vuelve a pedir la foto, una vez cada 3 s como máximo.
+    // Con alarmas activas también tras cada ronda, para que sus clientes «antes → ahora» sigan al día (mismo agrupador).
     const recargaPorAlarma = crearRecargaAgrupada(() => { if (vivo) cargar(); }, 3000);
 
     // Solo websocket: el polling de Socket.IO no lleva Origin ni Sec-Fetch-Site por HTTP+IP y el backend lo rechaza (ver sockets.js).
@@ -88,7 +95,10 @@ export function useTiempoReal() {
     socket.on("ronda", (r) => {
       if (!r || typeof r !== "object") return;
       if (cargando) bufer.push({ tipo: "ronda", datos: r });
-      else setRonda((previa) => aplicarRonda(previa, r));
+      else {
+        setRonda((previa) => aplicarRonda(previa, r));
+        if (rondaPideRecarga(activas, r)) recargaPorAlarma.pedir();
+      }
     });
     socket.on("alarma", (a) => {
       if (!a || typeof a !== "object" || a.id == null) return;
@@ -110,7 +120,7 @@ export function useTiempoReal() {
     };
   }, []);
 
-  return { conectado, ronda, alarmas, error, recargar };
+  return { conectado, ronda, alarmas, alarmasActivas, error, recargar };
 }
 
 // Frescura del último dato, recalculada cada segundo y cada vez que cambia la conexión.

@@ -4,7 +4,7 @@ import BarraFrescura from "./BarraFrescura.jsx";
 import MenuLateral from "./MenuLateral.jsx";
 
 // Estructura común: menú lateral, barra de frescura y la pantalla. El estado en vivo se comparte con las pantallas
-// por el contexto de Outlet (useOutletContext): { conectado, ronda, alarmas, error, recargar }.
+// por el contexto de Outlet (useOutletContext): { conectado, ronda, alarmas, alarmasActivas, error, recargar }.
 // Solo se monta con sesión (RutaProtegida): el socket exige la cookie.
 export default function Marco() {
   const tiempoReal = useTiempoReal();

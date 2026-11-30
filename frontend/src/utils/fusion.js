@@ -38,6 +38,7 @@ export function aplicarRonda(previa, r) {
 // Une la foto de /api/ahora con lo que llego por socket mientras se pedia (bufer, en orden de llegada:
 // {tipo: "ronda"|"alarma", datos}). Las rondas se reaplican solo si son posteriores a la foto
 // (ts > salud.ultimaExitosaTs); las alarmas siempre, por id, porque la foto puede ser mas vieja que el cambio.
+// alarmasActivas (vistas del NOC) se toman tal cual de la foto: el socket no las trae, se renuevan recargando.
 export function fusionarFoto(foto, bufer = []) {
   const corte = foto.salud?.ultimaExitosaTs ?? -Infinity;
   let ronda = rondaDeFoto(foto);
@@ -46,5 +47,5 @@ export function fusionarFoto(foto, bufer = []) {
     if (ev.tipo === "ronda" && typeof ev.datos?.ts === "number" && ev.datos.ts > corte) ronda = aplicarRonda(ronda, ev.datos);
     else if (ev.tipo === "alarma" && ev.datos?.id != null) alarmas = aplicarAlarma(alarmas, ev.datos);
   }
-  return { ronda, alarmas };
+  return { ronda, alarmas, alarmasActivas: Array.isArray(foto.alarmasActivas) ? foto.alarmasActivas : [] };
 }

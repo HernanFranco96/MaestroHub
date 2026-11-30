@@ -1,17 +1,92 @@
-import { useOutletContext } from "react-router-dom";
-import { AlertOctagon, EyeOff, Loader2 } from "lucide-react";
+import { useCallback, useMemo } from "react";
+import { useOutletContext, useSearchParams } from "react-router-dom";
+import { AlertOctagon, AlertTriangle, CheckCircle2, EyeOff, Loader2 } from "lucide-react";
 import Ayuda from "../componentes/Ayuda.jsx";
-import Cifra from "../componentes/Cifra.jsx";
-import AlarmasAbiertas from "../componentes/AlarmasAbiertas.jsx";
 import GrillaAps from "../componentes/GrillaAps.jsx";
-import { useEstadoFrescura } from "../hooks/useTiempoReal.js";
-import { avisoCeguera, resumenVista } from "../utils/ahora.js";
+import ListaAlarmasActivas from "../componentes/ListaAlarmasActivas.jsx";
+import PanelAlarma, { UltimasCerradas } from "../componentes/PanelAlarma.jsx";
+import { useEstadoFrescura, useFrescura } from "../hooks/useTiempoReal.js";
+import { avisoCeguera } from "../utils/ahora.js";
+import { elegida, formatoMiles, fraseEstado, variacionHora } from "../utils/ahoraNoc.js";
+import { formatearAntiguedad } from "../utils/formato.js";
 
-// Pantalla principal. Estado en vivo desde Marco (useOutletContext). Con frescura "sin_datos" ninguna cifra ni celda
-// se presenta como vigente.
+const NIVEL = {
+  bien: { caja: "border-normal bg-normal-fondo", texto: "text-normal-texto", Icono: CheckCircle2 },
+  atencion: { caja: "border-atencion bg-atencion-fondo", texto: "text-atencion-texto", Icono: AlertTriangle },
+  critico: { caja: "border-critico bg-critico-fondo", texto: "text-critico-texto", Icono: AlertOctagon },
+  sin_datos: { caja: "border-borde bg-tarjeta", texto: "text-critico-texto", Icono: EyeOff },
+};
+
+// Edad de los datos, recalculada cada segundo; aparte para que solo se redibuje esta línea.
+function EnVivo({ ultimaTs, conectado }) {
+  const { estado, edadS } = useFrescura(ultimaTs, conectado);
+  const edad = edadS == null ? "sin muestras todavía" : `datos de hace ${formatearAntiguedad(edadS)}`;
+  if (estado === "vigente") {
+    return <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="size-2 rounded-full bg-normal" />En vivo · {edad}</span>;
+  }
+  const viejos = estado === "sin_datos";
+  return (
+    <span className={`inline-flex items-center gap-1.5 font-medium ${viejos ? "text-critico-texto" : "text-atencion-texto"}`}>
+      <AlertTriangle aria-hidden="true" size={14} />{viejos ? "Datos viejos" : "Datos demorados"} · {edad}
+    </span>
+  );
+}
+
+function Kpi({ valor, etiqueta }) {
+  return (
+    <div className="flex flex-col-reverse text-right">
+      <dt className="text-xs text-secundario">{etiqueta}</dt>
+      <dd className="numero text-lg font-semibold leading-tight">{valor}</dd>
+    </div>
+  );
+}
+
+// Franja superior: una frase con el estado (la única región que se anuncia) y las cifras de la red.
+function Franja({ ronda, conectado, activas, conDatos }) {
+  const frase = fraseEstado(activas);
+  const nivel = conDatos ? frase.nivel : "sin_datos";
+  const texto = conDatos ? frase.texto : activas.length ? `Sin datos vigentes · ${frase.texto}` : "Sin datos vigentes: no se puede confirmar si hay pérdidas";
+  const { caja, texto: color, Icono } = NIVEL[nivel];
+  const r = ronda.resumen;
+  const num = (v) => (conDatos && typeof v === "number" ? formatoMiles(v) : "sin datos");
+  const variacion = conDatos ? variacionHora(ronda.grilla) : null;
+  const textoVariacion = variacion == null ? "sin dato" : `${variacion > 0 ? "+" : variacion < 0 ? "−" : ""}${Math.abs(variacion)} %`;
+  const aps = conDatos && typeof r?.apsEnLinea === "number" && typeof r?.aps === "number" ? `${formatoMiles(r.apsEnLinea)}/${formatoMiles(r.aps)}` : "sin datos";
+
+  return (
+    <div className={`mt-3 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl border p-3 ${caja}`}>
+      <div className="min-w-0 flex-1 basis-64">
+        <p className="text-xs text-secundario"><EnVivo ultimaTs={ronda.ultimaTs} conectado={conectado} /></p>
+        <p aria-live="polite" aria-atomic="true" className={`mt-0.5 flex items-center gap-2 text-lg font-semibold ${color}`}>
+          <Icono aria-hidden="true" size={20} className="shrink-0" />{texto}
+        </p>
+      </div>
+      <dl className="flex flex-wrap gap-x-6 gap-y-2">
+        <Kpi valor={aps} etiqueta="AP en línea" />
+        <Kpi valor={num(r?.clientes)} etiqueta="clientes en línea" />
+        <Kpi valor={textoVariacion} etiqueta="vs. hace 1 h" />
+      </dl>
+    </div>
+  );
+}
+
+// Pantalla principal del NOC. Estado en vivo desde Marco (useOutletContext): franja, alarmas activas a la izquierda,
+// la elegida a la derecha (?alarma=<id>) y la grilla abajo. Con frescura "sin_datos" ninguna cifra se presenta como vigente.
 export default function Ahora() {
-  const { conectado, ronda, alarmas, error, recargar } = useOutletContext();
+  const { conectado, ronda, alarmasActivas, error, recargar } = useOutletContext();
+  const [params, setParams] = useSearchParams();
   const frescura = useEstadoFrescura(ronda?.ultimaTs ?? null, conectado);
+  const activas = useMemo(() => alarmasActivas ?? [], [alarmasActivas]);
+  const idUrl = params.get("alarma");
+  const elegidaId = elegida(activas, idUrl);
+  const vistaElegida = activas.find((a) => a.id === elegidaId) ?? null;
+  const macsConAlarma = useMemo(() => new Set(activas.flatMap((a) => a.macs ?? [])), [activas]);
+
+  const elegir = useCallback((id) => setParams((p) => {
+    const n = new URLSearchParams(p);
+    n.set("alarma", id);
+    return n;
+  }, { replace: true }), [setParams]);
 
   if (!ronda) {
     return error ? (
@@ -33,7 +108,7 @@ export default function Ahora() {
 
   return (
     <div>
-      <h1 className="flex items-center gap-1 text-xl font-semibold">Ahora<Ayuda texto="Estado de los AP ePMP en la última ronda: cifras, alarmas abiertas y la grilla de la última hora." /></h1>
+      <h1 className="flex items-center gap-1 text-xl font-semibold">Ahora<Ayuda texto="Pérdidas de clientes ePMP en curso: a la izquierda las alarmas activas (la más grave primero), a la derecha la elegida y abajo la grilla de la última hora." /></h1>
       {error && (
         <p role="alert" className="mt-2 flex items-center gap-2 text-sm text-critico-texto">
           <AlertOctagon aria-hidden="true" size={16} />
@@ -46,13 +121,18 @@ export default function Ahora() {
           <p className="font-medium text-critico-texto">{aviso.texto}</p>
         </div>
       )}
-      <dl className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
-        {resumenVista(ronda.resumen, conDatos).map((t) => (
-          <Cifra key={t.clave} titulo={t.etiqueta} sinDatos={t.valor === "sin datos"}>{t.valor}</Cifra>
-        ))}
-      </dl>
-      <AlarmasAbiertas alarmas={alarmas} sinContacto={ronda.sinContactoProlongado} vigente={vigente} recargar={recargar} />
-      <GrillaAps grilla={ronda.grilla} vigente={conDatos} />
+      <Franja ronda={ronda} conectado={conectado} activas={activas} conDatos={conDatos} />
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(280px,360px)_1fr]">
+        <ListaAlarmasActivas alarmas={activas} elegidaId={elegidaId} alElegir={elegir} sinContacto={ronda.sinContactoProlongado} vigente={vigente} />
+        <div className="min-w-0">
+          {elegidaId
+            ? <PanelAlarma id={elegidaId} vistaLista={vistaElegida} alCambiar={recargar} alResolver={elegir} />
+            : <UltimasCerradas />}
+        </div>
+      </div>
+
+      <GrillaAps grilla={ronda.grilla} vigente={conDatos} macsConAlarma={macsConAlarma} />
     </div>
   );
 }

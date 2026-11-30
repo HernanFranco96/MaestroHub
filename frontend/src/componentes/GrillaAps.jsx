@@ -20,15 +20,19 @@ const Celda = ({ c, extra = "" }) => (
 );
 
 // Solo se vuelve a dibujar si cambió algo de la fila: estabilizarFilas reutiliza el objeto de la ronda anterior.
-const FilaAp = memo(function FilaAp({ fila }) {
+// conAlarma: el AP es parte de una alarma activa; se marca con un borde y con texto (el color solo no alcanza).
+const FilaAp = memo(function FilaAp({ fila, conAlarma }) {
+  const nombre = fila.nombre ?? fila.mac;
+  const detalle = `${GRAVEDAD[fila.gravedad] ?? ""}${fila.torre ? ` · ${fila.torre}` : ""}`;
   return (
-    <tr className="border-t border-borde">
-      <th scope="row" className="sticky left-0 z-10 max-w-48 border-r border-borde bg-tarjeta px-2 py-1 text-left text-sm font-normal">
+    <tr className={`border-t border-borde ${conAlarma ? "bg-g-critica-fondo/40" : ""}`}>
+      <th scope="row" title={`${nombre}${fila.torre ? ` · ${fila.torre}` : ""}${conAlarma ? " · alarma activa" : ""}`}
+        className={`sticky left-0 z-10 max-w-48 border-r border-borde bg-tarjeta px-2 py-1 text-left text-sm font-normal ${conAlarma ? "border-l-4 border-l-g-critica" : ""}`}>
         <Link to={`/ap/${encodeURIComponent(fila.mac)}`} className="block truncate underline underline-offset-2">
-          {fila.nombre ?? fila.mac}
+          {nombre}
         </Link>
         <span className="block truncate text-sm text-secundario">
-          {GRAVEDAD[fila.gravedad] ?? ""}{fila.torre ? ` · ${fila.torre}` : ""}
+          {conAlarma ? <span className="font-medium text-g-critica-texto">Alarma activa · </span> : null}{detalle}
         </span>
       </th>
       {fila.celdas.map((c) => <Celda key={c.ts} c={c} />)}
@@ -39,7 +43,8 @@ const FilaAp = memo(function FilaAp({ fila }) {
 
 // Grilla de AP por tiempo: última hora en tramos de 5 min y el último valor aparte. Por defecto solo las AP con
 // gravedad > 0; "Ver todos" muestra las demás. vigente = false deja todas las celdas en "sin datos".
-function GrillaAps({ grilla, vigente }) {
+// macsConAlarma: Set de MAC con alarma activa (se resaltan sus filas).
+function GrillaAps({ grilla, vigente, macsConAlarma = null }) {
   const [torre, setTorre] = useState("");
   const [red, setRed] = useState("");
   const [verTodos, setVerTodos] = useState(false);
@@ -86,7 +91,11 @@ function GrillaAps({ grilla, vigente }) {
           {verTodos ? "Solo con alarma" : `Ver todos (${total})`}
         </button>
       </div>
-      {ocultas > 0 && <p className="mt-2 text-sm text-secundario">{ocultas} AP sin eventos ocultas.</p>}
+      <p className="mt-2 text-sm text-secundario">
+        Cada celda: mínimo de clientes en 5 min. <span className="font-semibold text-critico-texto">S/C</span> sin contacto ·
+        {" "}<span className="font-semibold text-atencion-texto">12!</span> con evento · — sin datos.
+        {ocultas > 0 && ` ${ocultas} AP sin eventos ocultas.`}
+      </p>
 
       {visibles.length === 0 ? (
         <p className="mt-3 rounded-xl border border-borde bg-tarjeta p-3 text-sm">
@@ -104,7 +113,7 @@ function GrillaAps({ grilla, vigente }) {
               </tr>
             </thead>
             <tbody>
-              {visibles.map((f) => <FilaAp key={f.mac} fila={f} />)}
+              {visibles.map((f) => <FilaAp key={f.mac} fila={f} conAlarma={macsConAlarma?.has(f.mac) === true} />)}
             </tbody>
           </table>
         </div>

@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MAX_COMPARAR, POR_PAGINA, alternarId, filtrosActivos, motivoComparar, paginasDe, queryAlarmas, queryApi, textoTotal, urlComparar } from "./alarmas.js";
+import {
+  ATAJOS, MAX_COMPARAR, POR_PAGINA, alternarId, atajosDeUrl, filtrosActivos, filtrosDeUrl, motivoComparar, paginasDe, paramsDeAtajos, queryAlarmas, queryApi, queryPagina,
+  textoTotal, urlComparar,
+} from "./alarmas.js";
 
 test("queryAlarmas: solo claves con valor, en el orden de la API", () => {
   assert.equal(queryAlarmas({ causa: "radio_ap", torre: "" }), "?causa=radio_ap");
@@ -63,4 +66,71 @@ test("textoTotal y paginasDe con total null", () => {
 
 test("filtrosActivos cuenta sin la página", () => {
   assert.equal(filtrosActivos({ torre: "x", red: "", pagina: "2" }), 1);
+});
+
+// Lista agrupada (atajos). `ahora` fijo: 30/11/2026 15:20 hora local.
+const AHORA = new Date(2026, 10, 30, 15, 20).getTime();
+const MEDIANOCHE = new Date(2026, 10, 30).getTime();
+
+test("ATAJOS: las cinco claves en orden", () => {
+  assert.deepEqual(ATAJOS.map((a) => a.clave), ["hoy", "activas", "sinReconocer", "criticas", "ocultarTorreSinContacto"]);
+});
+
+test("paramsDeAtajos: siempre agrupar=1; críticas y activas", () => {
+  assert.equal(paramsDeAtajos(new Set()).toString(), "agrupar=1");
+  assert.equal(paramsDeAtajos(new Set(["criticas", "activas"])).toString(), "agrupar=1&activas=1&gravedad=critica");
+  assert.equal(paramsDeAtajos(new Set(["sinReconocer", "ocultarTorreSinContacto"])).toString(), "agrupar=1&sinReconocer=1&ocultarTorreSinContacto=1");
+});
+
+test("paramsDeAtajos: hoy pone desde a la medianoche local", () => {
+  const q = paramsDeAtajos(new Set(["hoy"]), {}, AHORA);
+  assert.equal(Number(q.get("desde")), MEDIANOCHE);
+});
+
+test("paramsDeAtajos: hoy y un desde del formulario: gana el más reciente", () => {
+  assert.equal(Number(paramsDeAtajos(new Set(["hoy"]), { desde: "2026-11-01" }, AHORA).get("desde")), MEDIANOCHE);
+  assert.equal(Number(paramsDeAtajos(new Set(), { desde: "2026-11-01" }, AHORA).get("desde")), new Date(2026, 10, 1).getTime());
+});
+
+test("paramsDeAtajos: filtros de la vista, fechas a ms; clase y fechas inválidas no pasan; página > 1", () => {
+  const q = paramsDeAtajos(new Set(), { hasta: "2026-11-02", red: "Salta", torre: "Tronador", mac: "AA:BB:CC:DD:EE:FF", tipo: "toda_la_torre", causa: "energia", estado: "cerrado", q: "AP2", clase: "gradual", pagina: "3" });
+  assert.equal(Number(q.get("hasta")), new Date(2026, 10, 3).getTime() - 1);
+  assert.equal(q.get("red"), "Salta");
+  assert.equal(q.get("torre"), "Tronador");
+  assert.equal(q.get("mac"), "AA:BB:CC:DD:EE:FF");
+  assert.equal(q.get("tipo"), "toda_la_torre");
+  assert.equal(q.get("causa"), "energia");
+  assert.equal(q.get("estado"), "cerrado");
+  assert.equal(q.get("q"), "AP2");
+  assert.equal(q.get("pagina"), "3");
+  assert.equal(q.has("clase"), false);
+  assert.equal(paramsDeAtajos(new Set(), { desde: "ayer", pagina: 1 }).toString(), "agrupar=1");
+});
+
+test("atajosDeUrl: ida y vuelta con paramsDeAtajos", () => {
+  for (const claves of [[], ["criticas", "activas"], ["hoy"], ["hoy", "activas", "sinReconocer", "criticas", "ocultarTorreSinContacto"]]) {
+    const s = new Set(claves);
+    assert.deepEqual(atajosDeUrl(paramsDeAtajos(s, {}, AHORA).toString(), AHORA), s);
+  }
+});
+
+test("atajosDeUrl: hoy=1 de la URL de la página; otro desde no es hoy; valores raros se ignoran", () => {
+  assert.deepEqual(atajosDeUrl("?hoy=1&gravedad=critica", AHORA), new Set(["hoy", "criticas"]));
+  assert.deepEqual(atajosDeUrl(`desde=${MEDIANOCHE - 1}`, AHORA), new Set());
+  assert.deepEqual(atajosDeUrl("desde=2026-11-30&activas=si&gravedad=alta", AHORA), new Set());
+});
+
+test("queryPagina y filtrosDeUrl: ida y vuelta con la URL de la página", () => {
+  const atajos = new Set(["hoy", "criticas"]);
+  const filtros = { desde: "2026-11-01", torre: "Tronador", tipo: "toda_la_torre", q: "AP2", pagina: "2" };
+  const s = queryPagina(atajos, filtros);
+  assert.equal(s, "?hoy=1&gravedad=critica&desde=2026-11-01&torre=Tronador&tipo=toda_la_torre&q=AP2&pagina=2");
+  assert.deepEqual(atajosDeUrl(s, AHORA), atajos);
+  const leidos = filtrosDeUrl(s);
+  assert.equal(leidos.desde, "2026-11-01");
+  assert.equal(leidos.tipo, "toda_la_torre");
+  assert.equal(leidos.q, "AP2");
+  assert.equal(leidos.pagina, "2");
+  assert.equal(leidos.mac, "");
+  assert.equal(queryPagina(new Set(), { pagina: 1, clase: "gradual" }), "");
 });

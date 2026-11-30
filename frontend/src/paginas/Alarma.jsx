@@ -11,6 +11,7 @@ import FilaMetrica from "../componentes/FilaMetrica.jsx";
 import GraficoArea from "../componentes/GraficoArea.jsx";
 import LineaTiempo from "../componentes/LineaTiempo.jsx";
 import QueCambio from "../componentes/QueCambio.jsx";
+import ResumenAlarma from "../componentes/ResumenAlarma.jsx";
 import TablaClientes from "../componentes/TablaClientes.jsx";
 import TablaSerie from "../componentes/TablaSerie.jsx";
 import { useApi } from "../hooks/useApi.js";
@@ -47,6 +48,8 @@ export default function Alarma() {
   const url = encodeURIComponent(id);
   const evento = useApi(`/api/eventos/${url}`);
   const alarma = useApi(`/api/alarmas/${url}`);
+  // Cabecera con motivo probable (la misma de «Ahora»). Si no hay vista (alarmas muy viejas: 404) no se muestra nada más.
+  const resumen = useApi(`/api/alarmas/vista/${url}`);
   const [elegido, setElegido] = useState(null); // inicioTs del episodio a ver; null = el último con evidencia
   const al = alarma.datos;
   const e = evento.datos;
@@ -54,7 +57,7 @@ export default function Alarma() {
 
   if (evento.error || !e) return <CargaApi {...evento} queEs="Alarma" />;
 
-  const recargar = () => { evento.reintentar(); alarma.reintentar(); };
+  const recargar = () => { evento.reintentar(); alarma.reintentar(); resumen.reintentar(); };
   const opciones = episodiosConEvidencia(e.episodios);
   const actual = opciones.find((o) => o.episodio.inicioTs === elegido) ?? opciones.at(-1) ?? null;
   const episodio = actual?.episodio ?? null;
@@ -79,6 +82,8 @@ export default function Alarma() {
         <ChevronRight aria-hidden="true" size={14} />
         <span aria-current="page" className="numero">{fechaMiga}</span>
       </nav>
+
+      {resumen.datos && <ResumenAlarma key={resumen.datos.id} vista={resumen.datos} alCambiar={recargar} />}
 
       <header>
         <h1 className="flex flex-wrap items-center gap-x-1 break-words text-xl font-semibold">

@@ -6,6 +6,7 @@ import Cifra from "../componentes/Cifra.jsx";
 import CargaApi from "../componentes/CargaApi.jsx";
 import EstadoBadge from "../componentes/EstadoBadge.jsx";
 import LineaTiempo from "../componentes/LineaTiempo.jsx";
+import ResumenAlarma from "../componentes/ResumenAlarma.jsx";
 import { useApi } from "../hooks/useApi.js";
 import { fechaLocal, filasApsIncidente, lineaIncidente, textoClientesIncidente, textoRepeticiones, textoRepite, urlCsv } from "../utils/evento.js";
 
@@ -13,14 +14,18 @@ import { fechaLocal, filasApsIncidente, lineaIncidente, textoClientesIncidente, 
 export default function Incidente() {
   const { id } = useParams();
   const api = useApi(`/api/incidentes/${encodeURIComponent(id)}`);
+  // Cabecera con motivo probable (la misma de «Ahora»). Si no hay vista (404) no se muestra nada más.
+  const resumen = useApi(`/api/alarmas/vista/${encodeURIComponent(id)}`);
   if (api.error || !api.datos) return <CargaApi {...api} queEs="Incidente" />;
 
   const i = api.datos;
   const aps = filasApsIncidente(i.eventos);
   const alcance = i.alcance === "red" ? "red" : "torre";
   const repite = textoRepite(i.repeticiones, i.inicioTs, i.ultimaRepeticionTs);
+  const recargar = () => { api.reintentar(); resumen.reintentar(); };
   return (
     <div>
+      {resumen.datos && <div className="mb-4"><ResumenAlarma key={resumen.datos.id} vista={resumen.datos} alCambiar={recargar} /></div>}
       <h1 className="text-xl font-semibold">Incidente de {alcance}: {i.clave}</h1>
       <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-secundario">
         <EstadoBadge estado={i.estado} />
@@ -42,7 +47,7 @@ export default function Incidente() {
           </Cifra>
         )}
       </dl>
-      <AccionesEvento base={`/api/incidentes/${encodeURIComponent(i.id)}`} estado={i.estado} puedeCerrar={false} csv={urlCsv({ incidenteId: i.id })} alHecho={api.reintentar} />
+      <AccionesEvento base={`/api/incidentes/${encodeURIComponent(i.id)}`} estado={i.estado} puedeCerrar={false} csv={urlCsv({ incidenteId: i.id })} alHecho={recargar} />
       <section aria-labelledby="titulo-tiempo" className="mt-6">
         <h2 id="titulo-tiempo" className="mb-2 flex items-center gap-1 text-lg font-semibold">
           Línea de tiempo

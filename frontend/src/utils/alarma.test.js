@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  CAUSAS, MOTIVOS, clienteSeries, cuerpoReconocer, etiquetasCambio, filasClientes, guardarClasificacion, reconocerConClasificacion, clasificarIncidente, confirmarMotivo, accionSobreVista, pasosConfirmar,
+  CAUSAS, MOTIVOS, clienteSeries, cuerpoReconocer, etiquetasCambio, filasClientes, guardarClasificacion, reconocerConClasificacion, clasificarIncidente, confirmarMotivo, accionSobreVista, pasosConfirmar, valoresCorreccion,
   seriesAlarma, textoCompactada, textoMotivo, textoParcial, textoSinAlarma,
 } from "./alarma.js";
 import { METRICAS_AP } from "./metricas.js";
@@ -226,7 +226,7 @@ test("textoCompactada: solo para las alarmas viejas a las que se les borró el d
   assert.equal(textoCompactada(null), null);
 });
 
-test("clasificarIncidente y confirmarMotivo: evento una llamada; incidente reconoce y clasifica; reconocida solo clasifica", async () => {
+test("clasificarIncidente y confirmarMotivo: evento una llamada; incidente abierto reconoce con causa; reconocida solo clasifica", async () => {
   const llamadas = [];
   const pedir = async (url, op) => { llamadas.push([url, op.method, op.body]); return { ok: true, status: 200, json: async () => ({}) }; };
   let r = await clasificarIncidente("i1", { causa: "radio_ap", nota: "" }, pedir);
@@ -240,13 +240,13 @@ test("clasificarIncidente y confirmarMotivo: evento una llamada; incidente recon
 
   llamadas.length = 0;
   await confirmarMotivo({ id: "i1", alcance: "torre", estado: "abierto", causaSugerida: "radio_ap", eventoIds: ["e1", "e2"] }, pedir);
-  assert.deepEqual(llamadas.map((l) => [l[0], l[1]]), [["/api/incidentes/i1/reconocer", "POST"], ["/api/incidentes/i1/clasificacion", "PUT"]]);
+  assert.deepEqual(llamadas.map((l) => [l[0], l[1]]), [["/api/incidentes/i1/reconocer", "POST"]]); // una sola llamada, con la causa
 
   llamadas.length = 0;
   await confirmarMotivo({ id: "e1", alcance: "ap", estado: "reconocido", causaSugerida: "radio_ap", eventoIds: ["e1"] }, pedir);
   assert.deepEqual(llamadas.map((l) => [l[0], l[1]]), [["/api/alarmas/e1/clasificacion", "PUT"]]);
 
-  // si reconocer falla, no se clasifica
+  // si reconocer falla, se informa el error
   llamadas.length = 0;
   const falla = async (url, op) => { llamadas.push([url, op.method]); return { ok: false, status: 409, json: async () => ({ error: "incidente_cerrado" }) }; };
   r = await confirmarMotivo({ id: "i1", alcance: "red", estado: "abierto", causaSugerida: "radio_ap", eventoIds: [] }, falla);
@@ -263,13 +263,33 @@ test("decisión de Confirmar/Corregir según alcance y estado: reconocer solo si
   assert.equal(accionSobreVista(v("torre", "reconocido")), "clasificar");
   assert.equal(accionSobreVista(v("red", "cerrado")), "clasificar");
   assert.deepEqual(pasosConfirmar(v("ap", "abierto")), ["reconocer_con_causa"]);
-  assert.deepEqual(pasosConfirmar(v("torre", "abierto")), ["reconocer", "clasificar"]);
+  assert.deepEqual(pasosConfirmar(v("torre", "abierto")), ["reconocer_con_causa"]);
   for (const e of ["reconocido", "cerrado"]) for (const a of ["ap", "torre"]) assert.deepEqual(pasosConfirmar(v(a, e)), ["clasificar"]);
 
   // llamadas reales para evento y incidente cerrados: solo PUT, nunca reconocer
   const llamadas = [];
   const pedir = async (url, op) => { llamadas.push([url, op.method]); return { ok: true, status: 200, json: async () => ({}) }; };
+  await confirmarMotivo(v("torre", "abierto"), pedir);
+  assert.deepEqual(llamadas, [["/api/incidentes/x1/reconocer", "POST"]]);
+  llamadas.length = 0;
   await confirmarMotivo(v("ap", "cerrado"), pedir);
   await confirmarMotivo(v("torre", "cerrado"), pedir);
-  assert.deepEqual(llamadas, [["/api/alarmas/e1/clasificacion", "PUT"], ["/api/incidentes/x1/clasificacion", "PUT"]]);
+  assert.deepEqual(llamadas.map((l) => l.slice(0, 2)), [["/api/alarmas/e1/clasificacion", "PUT"], ["/api/incidentes/x1/clasificacion", "PUT"]]);
+});
+
+test("valoresCorreccion: preselección y nota vigente", () => {
+  const ev = (estado, extra = {}) => ({ id: "e1", alcance: "ap", estado, causaSugerida: "radio_ap", causa: null, eventoIds: ["e1"], ...extra });
+  // abierta: preselecciona la sugerida, sin aviso
+  assert.deepEqual(valoresCorreccion(ev("abierto"), null), { causaInicial: "radio_ap", actual: { causa: "radio_ap", nota: "" }, avisoNota: null });
+  // reconocida con clasificación guardada: conserva causa y nota
+  const v = valoresCorreccion(ev("reconocido"), { clasificacion: { causa: "enlace", nota: "cable roto" } });
+  assert.deepEqual(v, { causaInicial: "enlace", actual: { causa: "enlace", nota: "cable roto" }, avisoNota: null });
+  // reconocida sin clasificación: la sugerida y nota vacía
+  assert.equal(valoresCorreccion(ev("cerrado"), { clasificacion: null }).causaInicial, "radio_ap");
+  // la causa de la vista gana a la sugerida
+  assert.equal(valoresCorreccion(ev("abierto", { causa: "corte_luz" }), null).causaInicial, "corte_luz");
+  // evento ya clasificable cuya alarma no se pudo leer: avisa
+  assert.match(valoresCorreccion(ev("reconocido"), null).avisoNota, /nota anterior/);
+  // incidente: nunca lee la alarma, sin aviso
+  assert.equal(valoresCorreccion({ id: "i1", alcance: "torre", estado: "reconocido", causaSugerida: "enlace" }, null).avisoNota, null);
 });

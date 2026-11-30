@@ -3,7 +3,8 @@ import { Link } from "react-router-dom";
 import { Check, Loader2, X } from "lucide-react";
 import ChipGravedad from "./ChipGravedad.jsx";
 import DialogoReconocer from "./DialogoReconocer.jsx";
-import { accionSobreVista, baseVista, confirmarMotivo, esIncidenteVista } from "../utils/alarma.js";
+import { pedirJson } from "../hooks/useApi.js";
+import { accionSobreVista, baseVista, confirmarMotivo, esIncidenteVista, valoresCorreccion } from "../utils/alarma.js";
 import { ETIQUETA_TIPO, textoClientes, textoDonde, textoEstado } from "../utils/alarmasNoc.js";
 
 const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-fondo disabled:opacity-60 sm:min-h-9";
@@ -11,7 +12,7 @@ const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-b
 // Resumen de una alarma (VistaAlarma): qué pasa, motivo probable con sus señales y las acciones para confirmarlo o corregirlo.
 // props: vista, alCambiar (se llama tras una escritura, o tras un 409, para recargar).
 export default function ResumenAlarma({ vista, alCambiar }) {
-  const [corrigiendo, setCorrigiendo] = useState(false);
+  const [corrigiendo, setCorrigiendo] = useState(null); // valores con que abre el diálogo, o null
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState(null);
   const incidente = esIncidenteVista(vista);
@@ -26,6 +27,17 @@ export default function ResumenAlarma({ vista, alCambiar }) {
     setEnviando(false);
     if (r.ok || r.recargar) alCambiar?.();
     if (!r.ok) setError(r.mensaje);
+  }
+
+  // En Guardar causa de un evento se lee primero la clasificación vigente: guardar sin su nota la borraría.
+  async function corregir() {
+    let alarma = null;
+    if (reconocida && !incidente) {
+      setEnviando(true);
+      try { alarma = await pedirJson(`/api/alarmas/${encodeURIComponent(eventoId)}`); } catch { /* se avisa en el diálogo */ }
+      setEnviando(false);
+    }
+    setCorrigiendo(valoresCorreccion(vista, alarma));
   }
 
   return (
@@ -60,14 +72,14 @@ export default function ResumenAlarma({ vista, alCambiar }) {
             Confirmar motivo
           </button>
         )}
-        <button type="button" className={BOTON} disabled={enviando} onClick={() => setCorrigiendo(true)}>Corregir</button>
+        <button type="button" className={BOTON} disabled={enviando} onClick={corregir}>Corregir</button>
         <Link to={detalle} className={BOTON}>Abrir detalle</Link>
       </div>
       {corrigiendo && (
         <DialogoReconocer
           base={baseVista(vista)} alarmaId={incidente ? null : eventoId} incidenteId={incidente ? vista.id : null} reconocida={reconocida}
-          actual={{ causa: vista.causaSugerida ?? "", nota: "" }}
-          alCerrar={() => setCorrigiendo(false)} alHecho={() => alCambiar?.()}
+          actual={corrigiendo.actual} causaInicial={corrigiendo.causaInicial} aviso={corrigiendo.avisoNota}
+          alCerrar={() => setCorrigiendo(null)} alHecho={() => alCambiar?.()}
         />
       )}
     </section>

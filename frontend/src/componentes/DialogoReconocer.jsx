@@ -7,8 +7,9 @@ const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-b
 // Diálogo de Reconocer (causa y nota opcionales) o, si la alarma ya estaba reconocida, de Guardar causa.
 // Es un <dialog> nativo en modo modal: atrapa el foco, Esc lo cierra y el foco vuelve al botón que lo abrió.
 // props: base ("/api/eventos/<id>" o "/api/incidentes/<id>"), alarmaId (para Guardar causa), reconocida, actual
-// ({ causa, nota } vigentes), historial, alCerrar, alHecho. incidenteId: Guardar causa de un incidente ya reconocido o cerrado.
-export default function DialogoReconocer({ base, alarmaId = null, incidenteId = null, reconocida = false, actual = null, historial = [], alCerrar, alHecho }) {
+// ({ causa, nota } vigentes), historial, alCerrar, alHecho. incidenteId: Guardar causa de un incidente ya reconocido o cerrado. causaInicial: causa preseleccionada en ambos modos
+// (sin ella, la vigente en Guardar causa y ninguna en Reconocer). aviso: texto corto bajo el título.
+export default function DialogoReconocer({ base, alarmaId = null, incidenteId = null, causaInicial = null, aviso = null, reconocida = false, actual = null, historial = [], alCerrar, alHecho }) {
   const ref = useRef(null);
   // El modo se fija al abrir: Guardar causa solo existe con una alarma guardada (alarmaId) o un incidente (incidenteId).
   // Aunque pase a reconocido tras un 409, el diálogo sigue en Reconocer y nunca hace PUT sin id.
@@ -16,7 +17,7 @@ export default function DialogoReconocer({ base, alarmaId = null, incidenteId = 
   const idNota = useId();
   const idContador = useId();
   const idError = useId();
-  const [causa, setCausa] = useState(guardar ? actual?.causa ?? "" : "");
+  const [causa, setCausa] = useState(causaInicial ?? (guardar ? actual?.causa ?? "" : ""));
   const [nota, setNota] = useState(guardar ? actual?.nota ?? "" : "");
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState(null);
@@ -61,6 +62,8 @@ export default function DialogoReconocer({ base, alarmaId = null, incidenteId = 
     >
       <form onSubmit={enviar}>
         <h2 id={`${idNota}-t`} className="text-lg font-semibold">{guardar ? "Causa de la alarma" : "Reconocer"}</h2>
+        {aviso && <p role="status" className="mt-1 text-sm text-secundario">{aviso}</p>}
+        {guardar && incidenteId != null && <p className="mt-1 text-sm text-secundario">La causa y la nota se aplican a todas las alarmas de esta torre.</p>}
         <fieldset disabled={enviando} className="mt-3 min-w-0">
           <legend className="text-sm font-medium">Causa (opcional)</legend>
           <div className="mt-1 grid gap-x-4 sm:grid-cols-2">

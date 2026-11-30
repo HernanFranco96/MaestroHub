@@ -114,7 +114,7 @@ app.get("/api", (_req, res) => res.json({ status: "ok" }));
 app.use("/api", crearRutaSalud({ colector, repos }));
 app.use("/api", crearRutaSesion({ sesiones }));
 app.use("/api", sesiones.exigirSesion);
-const reposRutas = { ...repos, ...reposEventos, ...reposLecturas, ...reposAlarmas };
+const reposRutas = { ...repos, ...reposEventos, ...reposLecturas, ...reposAlarmas, ...reposVistas };
 rutaAhora = crearRutaAhora({ repos: reposRutas, colector, leerConfig: servicioConfig.obtener });
 app.use("/api", rutaAhora);
 app.use("/api", crearRutaEventos({ repos: reposRutas, motor, anillo, leerConfig: servicioConfig.obtener, alCambiar: rutaAhora.invalidar, refrescarVistas: refrescarVistasDe }));

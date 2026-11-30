@@ -118,6 +118,9 @@ export async function marcaListaNegra(leerConfig, mac, logger) {
 
 export const conId = ({ _id, ...resto }) => ({ id: _id, ...resto });
 
+// Una VistaAlarma como la ve la pantalla: `id` en vez de `_id`, sin `fecha` (solo sirve al TTL). `senales` solo si se pide.
+export const vistaPublica = ({ _id, fecha, senales, ...resto }, { conSenales = false } = {}) => ({ id: _id, ...resto, ...(conSenales ? { senales } : {}) });
+
 // Reduce a lo sumo `max` puntos. Cada cubeta toma el instante de su primera muestra.
 // `modo[serie]`: "min" conserva el mínimo (las caídas no se promedian; en booleanos, un false gana);
 // cualquier otro valor promedia.

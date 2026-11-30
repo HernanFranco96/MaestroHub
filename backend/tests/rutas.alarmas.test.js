@@ -66,7 +66,7 @@ describe("api de alarmas", { skip: motivoSalto }, () => {
     await U.asegurarIndicesUsuarios();
     await RS.asegurarIndicesSesiones();
     await V.asegurarIndicesVistas();
-    const repos = { ...R, ...E, ...L, ...A };
+    const repos = { ...R, ...E, ...L, ...A, ...V };
     // Como en app.js: el repo real de vistas, con los mismos argumentos.
     const refrescarVistas = async (a) => {
       refrescos.push(a);
@@ -128,6 +128,104 @@ describe("api de alarmas", { skip: motivoSalto }, () => {
     j = await (await pedir(`/alarmas?mac=${M(2)}&desde=${NOW - 200 * MIN}&hasta=${NOW}&torre=T1&clase=clientes_en_linea`)).json();
     assert.equal(j.total, 1);
     for (const mal of ["causa=nada", "estado=x", "pagina=0", "foo=1", "mac=zz"]) assert.equal((await pedir(`/alarmas?${mal}`)).status, 400, mal);
+  });
+
+  describe("vista agrupada", () => {
+    const vista = (id, o = {}) => ({
+      _id: id, alcance: "ap", torre: "T1", red: "R", nombre: `AP ${id}`, macs: [M(1)], eventoIds: [id], estado: "abierto", inicioTs: NOW - MIN,
+      clientesAntes: 10, clientesAhora: 5, clientesPerdidos: 5, apAfectados: 1, apTorre: 3, todaLaTorre: false, torreSinContacto: false,
+      tipo: "caida_clientes", gravedad: "media", motivo: { clave: "x", texto: "x" }, senales: [{ clave: "s" }], causaSugerida: null, causa: null,
+      reconocidoPor: null, actualizada: NOW, aps: [], fecha: new Date(NOW - MIN), ...o,
+    });
+    const ids = async (qs) => (await (await pedir(`/alarmas?agrupar=1${qs}`)).json()).filas.map((f) => f.id).sort();
+    // Un servidor aparte con otra configuración (lista negra) o repos distintos.
+    async function conServidor(opciones, fn) {
+      const app = express();
+      const sesiones = crearSesiones({ logger: mudo });
+      app.use("/api", exigirMismoOrigen);
+      app.use("/api", crearRutaSesion({ sesiones, logger: mudo }));
+      app.use("/api", sesiones.exigirSesion);
+      app.use("/api", crearRutaAlarmas({ logger: mudo, ...opciones }));
+      const s2 = await new Promise((r) => { const x = app.listen(0, "127.0.0.1", () => r(x)); });
+      try {
+        const b2 = `http://127.0.0.1:${s2.address().port}/api`;
+        const origin = new URL(b2).origin;
+        const r = await fetch(`${b2}/sesion`, { method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify({ usuario: "ana", clave: "clave-de-prueba" }) });
+        const cookie = r.headers.get("set-cookie").split(";")[0];
+        await fn((ruta) => fetch(b2 + ruta, { headers: { origin, cookie } }));
+      } finally { await new Promise((r) => s2.close(r)); }
+    }
+
+    it("filtra por gravedad, estado, torre sin contacto y texto; expone id sin _id ni fecha", async () => {
+      await db().collection("alarmas_vista").insertMany([
+        vista("a", { gravedad: "critica", nombre: "Norte Alto", torre: "T1", macs: [M(1)] }),
+        vista("b", { gravedad: "media", estado: "reconocido", torre: "Sur", macs: [M(2)] }),
+        vista("c", { gravedad: "info", estado: "cerrado", torreSinContacto: true, torre: "Sur", macs: [M(3), M(4)] }),
+        vista("d", { gravedad: "alta", torreSinContacto: true, torre: "Este", macs: [M(5)] }),
+      ]);
+      const j = await (await pedir("/alarmas?agrupar=1")).json();
+      assert.equal(j.total, 4);
+      assert.ok(!("_id" in j.filas[0]) && !("fecha" in j.filas[0]) && j.filas[0].id);
+      assert.deepEqual(await ids("&gravedad=critica"), ["a"]);
+      assert.deepEqual(await ids("&gravedad=critica,media"), ["a", "b"]);
+      assert.deepEqual(await ids("&activas=1"), ["a", "b", "d"]);
+      assert.deepEqual(await ids("&sinReconocer=1"), ["a", "c", "d"].filter((x) => x !== "c"));
+      assert.deepEqual(await ids("&ocultarTorreSinContacto=1"), ["a", "b"]);
+      assert.deepEqual(await ids("&q=t1"), ["a"]);
+      assert.deepEqual(await ids("&q=norte"), ["a"]);
+      assert.deepEqual(await ids(`&q=${q(M(4).toLowerCase())}`), ["c"]);
+      assert.deepEqual(await ids("&q=."), [], "el texto es literal, no regex");
+      assert.deepEqual(await ids(`&red=R&desde=${NOW - 2 * MIN}&hasta=${NOW}`), ["a", "b", "c", "d"]);
+      assert.deepEqual(await ids(`&desde=${NOW + MIN}`), []);
+      for (const mal of ["gravedad=urgente", "gravedad=", "activas=2", `q=${"x".repeat(65)}`, "pagina=0", "foo=1"]) assert.equal((await pedir(`/alarmas?agrupar=1&${mal}`)).status, 400, mal);
+      assert.equal((await pedir("/alarmas?gravedad=critica")).status, 400, "los filtros nuevos solo con agrupar");
+    });
+
+    it("pagina de a 50 y oculta las filas cuyos AP están todos en la lista negra", async () => {
+      const docs = [];
+      for (let i = 0; i < 52; i++) docs.push(vista(`v${i}`, { inicioTs: NOW - (i + 1) * 1000 }));
+      docs.push(vista("neg", { macs: [M(8), M(9)] }), vista("mixta", { macs: [M(8), M(1)] }));
+      await db().collection("alarmas_vista").insertMany(docs);
+      assert.equal((await (await pedir("/alarmas?agrupar=1")).json()).filas.length, 50);
+      assert.equal((await (await pedir("/alarmas?agrupar=1&pagina=2")).json()).filas.length, 4);
+      await conServidor({ repos: { ...R, ...E, ...L, ...A, ...V }, leerConfig: async () => ({ excluidos: [M(8).toLowerCase(), M(9)] }) }, async (get) => {
+        const j = await (await get("/alarmas?agrupar=1&pagina=2")).json();
+        assert.deepEqual([j.total, j.filas.length], [53, 3], "neg fuera, mixta se queda");
+        assert.equal((await get("/alarmas/vista/neg")).status, 400, "id no válido igual que sin lista negra");
+      });
+    });
+
+    it("el conteo que falla deja total null", async () => {
+      await db().collection("alarmas_vista").insertOne(vista("a"));
+      await conServidor({ repos: { ...R, ...E, ...L, ...A, ...V, contarVistas: async () => { throw new Error("lento"); } } }, async (get) => {
+        const j = await (await get("/alarmas?agrupar=1")).json();
+        assert.equal(j.total, null);
+        assert.equal(j.filas.length, 1);
+      });
+    });
+
+    it("/alarmas/vista/:id resuelve evento a incidente, trae señales, 404 y 400; lista negra oculta", async () => {
+      const inc = "torre|T1|1000";
+      await db().collection("incidentes").insertOne({ _id: inc, alcance: "torre", clave: "T1", estado: "abierto", inicioTs: 1000, eventoIds: [`${M(1)}|1000`] });
+      await db().collection("eventos").insertOne(evento(M(1), 1000, { incidenteId: inc }));
+      await db().collection("alarmas_vista").insertOne(vista(inc, { alcance: "torre", eventoIds: [`${M(1)}|1000`] }));
+      for (const id of [inc, `${M(1)}|1000`]) {
+        const r = await pedir(`/alarmas/vista/${q(id)}`);
+        assert.equal(r.status, 200, id);
+        const j = await r.json();
+        assert.equal(j.id, inc);
+        assert.deepEqual(j.senales, [{ clave: "s" }]);
+        assert.ok(!("_id" in j) && !("fecha" in j));
+      }
+      const nf = await pedir(`/alarmas/vista/${q(`${M(7)}|5`)}`);
+      assert.equal(nf.status, 404);
+      assert.deepEqual(await nf.json(), { error: "alarma_no_encontrada" });
+      assert.equal((await pedir("/alarmas/vista/xx")).status, 400);
+      assert.equal((await pedir(`/alarmas/vista/${q(inc)}?a=1`)).status, 400);
+      await conServidor({ repos: { ...R, ...E, ...L, ...A, ...V }, leerConfig: async () => ({ excluidos: [M(1)] }) }, async (get) => {
+        assert.equal((await get(`/alarmas/vista/${q(inc)}`)).status, 404);
+      });
+    });
   });
 
   it("detalle completo y 404", async () => {

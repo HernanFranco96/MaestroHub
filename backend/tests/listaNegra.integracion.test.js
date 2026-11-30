@@ -11,6 +11,7 @@ const motivoSalto = await conectarMongoPrueba();
 const R = motivoSalto ? null : await import("../src/repos/muestras.js");
 const E = motivoSalto ? null : await import("../src/repos/eventos.js");
 const L = motivoSalto ? null : await import("../src/repos/lecturas.js");
+const V = motivoSalto ? null : await import("../src/repos/vistas.js");
 const A = motivoSalto ? null : await import("../src/repos/alarmas.js");
 const C = motivoSalto ? null : await import("../src/repos/config.js");
 const { crearRutaAhora } = motivoSalto ? {} : await import("../src/rutas/ahora.js");
@@ -60,7 +61,7 @@ describe("lista negra", { skip: motivoSalto }, () => {
     await E.asegurarIndicesEventos();
     await A.asegurarIndicesAlarmas();
     await C.asegurarIndicesConfig();
-    const repos = { ...R, ...E, ...L, ...A };
+    const repos = { ...R, ...E, ...L, ...A, ...V };
     const colector = { estado: () => ({ ultimaRondaTs: NOW, ultimaExitosaTs: NOW, ultimoError: null, rondasHoy: 1, huecosHoy: 0, apsEnLinea: 0 }) };
     const servicio = crearServicioConfig({ repos: C, logger: mudo, ttlMs: 0 });
     const app = express();

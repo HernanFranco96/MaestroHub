@@ -1,6 +1,7 @@
 // GET /api/ahora: salud, resumen, alarmas y grilla de la última hora. Se recalcula una vez por ronda del colector.
 import { Router } from "express";
-import { crearManejar, enListaNegra, leerListaNegra, leerQuery } from "./comun.js";
+import { crearManejar, enListaNegra, leerListaNegra, leerQuery, vistaPublica } from "./comun.js";
+import { GRAVEDADES } from "../alarmas/vista.js";
 import { armarSalud } from "./salud.js";
 import { alarmaDeEvento, alarmaDeIncidente } from "../repos/eventos.js";
 import loggerPorDefecto from "../config/logger.js";
@@ -153,6 +154,17 @@ export const rondaInvalidando = (procesar, invalidar) => async (ronda) => {
   }
 };
 
+// Las vistas activas, sin las de AP en lista negra, de la más grave a la menos; a igual gravedad, las que más clientes perdieron
+// (las de pérdida desconocida al final). Sin `senales`: se piden al elegir una.
+export function ordenarVistasActivas(vistas, excluidos = []) {
+  const negro = enListaNegra(excluidos);
+  const rango = (v) => { const i = GRAVEDADES.indexOf(v.gravedad); return i < 0 ? GRAVEDADES.length : i; };
+  return vistas
+    .filter((v) => !(excluidos.length && v.macs?.length && v.macs.every(negro)))
+    .sort((a, b) => rango(a) - rango(b) || (b.clientesPerdidos ?? -1) - (a.clientesPerdidos ?? -1))
+    .map((v) => vistaPublica(v));
+}
+
 export function crearRutaAhora({ repos, colector, leerConfig, ahora = () => Date.now(), logger = loggerPorDefecto }) {
   const router = Router();
   const manejar = crearManejar(logger);
@@ -166,7 +178,10 @@ export function crearRutaAhora({ repos, colector, leerConfig, ahora = () => Date
       repos.leerIncidentesAbiertos(), repos.leerCerradosDesde(fin - HORA_MS),
       leerListaNegra(leerConfig), // si falla, la ruta responde error: no se muestra la lista negra sin decirlo
     ]);
-    return armarAhora({ identidades, estados, abiertos, cerrados, incidentes, fin, excluidos: listaNegra });
+    const { apsConocidos, cuerpo } = armarAhora({ identidades, estados, abiertos, cerrados, incidentes, fin, excluidos: listaNegra });
+    // Va en la misma caché que lo demás: se refresca con la ronda y al invalidar.
+    const alarmasActivas = ordenarVistasActivas(await repos.leerVistas(await repos.idsActivos()), listaNegra);
+    return { apsConocidos, cuerpo: { ...cuerpo, alarmasActivas } };
   }
 
   function datos() {

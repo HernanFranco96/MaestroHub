@@ -11,6 +11,7 @@ const R = motivoSalto ? null : await import("../src/repos/muestras.js");
 const E = motivoSalto ? null : await import("../src/repos/eventos.js");
 const L = motivoSalto ? null : await import("../src/repos/lecturas.js");
 const A = motivoSalto ? null : await import("../src/repos/alarmas.js");
+const V = motivoSalto ? null : await import("../src/repos/vistas.js");
 const { crearRutaAhora, publicarInvalidando, rondaInvalidando } = motivoSalto ? {} : await import("../src/rutas/ahora.js");
 const { crearRutaEventos } = motivoSalto ? {} : await import("../src/rutas/eventos.js");
 const { crearRutaAps } = motivoSalto ? {} : await import("../src/rutas/aps.js");
@@ -62,7 +63,7 @@ function contar(repos) {
 
 const refrescos = [];
 async function levantar(over = {}) {
-  const repos = contar({ ...R, ...E, ...L, ...A, ...over });
+  const repos = contar({ ...R, ...E, ...L, ...A, ...V, ...over });
   const colector = { estado: () => ({ ultimaRondaTs: ultimaRonda, ultimaExitosaTs: ultimaRonda, ultimoError: null, rondasHoy: 1, huecosHoy: 0, apsEnLinea: 0 }) };
   const motor = { olvidarEvento: (...a) => { olvidados.push(a); } };
   const app = express();
@@ -107,7 +108,7 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
     await entrarDePrueba();
   });
   beforeEach(async () => {
-    for (const c of ["eventos", "incidentes", "estado_ap", "metricas_ap", "aps"]) await db().collection(c).deleteMany({});
+    for (const c of ["eventos", "incidentes", "estado_ap", "metricas_ap", "aps", "alarmas_vista"]) await db().collection(c).deleteMany({});
     llamadas = {}; olvidados = []; cambios = 0; ultimaRonda = NOW; reloj = () => NOW;
     rutaAhora.invalidar();
   });
@@ -173,6 +174,26 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
     assert.ok(b.alarmas.some((a) => a.id === `${M(3)}|${NOW - 3 * MIN}`));
     assert.equal(b.sinContactoProlongado.length, 1);
     assert.equal(b.sinContactoProlongado[0].mac, M(4));
+  });
+
+  it("ahora_alarmas_activas_vistas_ordenadas_sin_senales_y_cacheadas", async () => {
+    const vista = (id, o) => ({
+      _id: id, alcance: "ap", torre: "T1", red: "R", nombre: id, macs: [M(1)], eventoIds: [id], estado: "abierto", inicioTs: NOW - MIN,
+      clientesPerdidos: 5, gravedad: "media", senales: [{ clave: "x" }], fecha: new Date(NOW), aps: [], ...o,
+    });
+    await db().collection("alarmas_vista").insertMany([
+      vista("media-10", { gravedad: "media", clientesPerdidos: 10 }), vista("media-null", { gravedad: "media", clientesPerdidos: null }),
+      vista("critica-1", { gravedad: "critica", clientesPerdidos: 1 }), vista("media-30", { gravedad: "media", clientesPerdidos: 30 }),
+      vista("cerrada", { gravedad: "critica", estado: "cerrado" }),
+    ]);
+    reloj = () => NOW; rutaAhora.invalidar();
+    const b = await (await get("/ahora")).json();
+    assert.deepEqual(b.alarmasActivas.map((a) => a.id), ["critica-1", "media-30", "media-10", "media-null"]);
+    assert.ok(b.alarmasActivas.every((a) => !("senales" in a) && !("_id" in a) && !("fecha" in a)));
+    assert.ok(Array.isArray(b.alarmas), "el campo alarmas sigue");
+    const antes = llamadas.leerVistas ?? 0;
+    await get("/ahora");
+    assert.equal(llamadas.leerVistas ?? 0, antes, "segunda lectura sale de la caché");
   });
 
   it("ahora_cache_por_ronda", async () => {
@@ -596,7 +617,7 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
   describe("C2: la caché de /api/ahora no esconde una alarma", () => {
     // Reproduce la ventana: el colector ya movió ultimaRondaTs, un GET cachea la foto sin la alarma y recién después el motor la escribe.
     async function conFotoVieja() {
-      const repos = { ...R, ...E, ...L };
+      const repos = { ...R, ...E, ...L, ...V };
       const colector = { estado: () => ({ ultimaRondaTs: NOW, ultimaExitosaTs: NOW, ultimoError: null, rondasHoy: 1, huecosHoy: 0, apsEnLinea: 0 }) };
       const ruta = crearRutaAhora({ repos, colector, ahora: () => NOW, logger: { info() {}, warn() {}, error() {}, debug() {} } });
       const app = express();

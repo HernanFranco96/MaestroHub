@@ -1,9 +1,10 @@
 // Alarmas guardadas: lista, detalle y clasificación (causa y nota del operador). Va detrás de exigirSesion (app.js).
 import express, { Router } from "express";
 import {
-  CLASES, ESTADOS, ID_EVENTO_RE, MAC_RE, ErrorHttp, crearManejar, entero, enLista, erroresCuerpo, leerCuerpo, leerListaNegra, leerQuery, malPedido, marcaListaNegra,
-  sinListaNegra, texto, validarParam,
+  CLASES, ESTADOS, ID_EVENTO_RE, ID_INCIDENTE_RE, MAC_RE, ErrorHttp, crearManejar, enListaNegra, entero, enLista, erroresCuerpo, leerCuerpo, leerListaNegra,
+  leerQuery, malPedido, marcaListaNegra, sinListaNegra, texto, validarParam, variantesMac, vistaPublica,
 } from "./comun.js";
+import { GRAVEDADES } from "../alarmas/vista.js";
 import { filtroAlarmas } from "../repos/lecturas.js";
 import { docAlarmaNueva } from "../alarmas/armador.js";
 import { CLAVES_CAUSA, NOTA_MAX } from "../alarmas/causas.js";
@@ -12,6 +13,37 @@ import loggerPorDefecto from "../config/logger.js";
 const POR_PAGINA = 50;
 const PAGINA_MAXIMA = 1000;
 const FILTROS = ["desde", "hasta", "red", "torre", "mac", "clase", "causa", "estado", "pagina"];
+// Lista agrupada (`agrupar=1`): una fila por alarma de la vista. Los otros filtros no aplican a esas filas.
+const FILTROS_VISTA = ["agrupar", "gravedad", "activas", "sinReconocer", "ocultarTorreSinContacto", "q", "desde", "hasta", "red", "pagina"];
+const Q_MAX = 64;
+const escaparRegex = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const marca = (v) => { if (v !== "1") throw malPedido(); return true; };
+
+// Filtro de Mongo sobre `alarmas_vista`. Lo que no es válido da 400.
+export function leerFiltrosVista(q, excluidos = []) {
+  const f = {};
+  const desde = q.desde === undefined ? undefined : entero(q.desde);
+  const hasta = q.hasta === undefined ? undefined : entero(q.hasta);
+  if (desde !== undefined && hasta !== undefined && desde > hasta) throw malPedido();
+  if (desde !== undefined || hasta !== undefined) f.inicioTs = { ...(desde !== undefined ? { $gte: desde } : {}), ...(hasta !== undefined ? { $lte: hasta } : {}) };
+  if (q.red !== undefined) f.red = texto(q.red);
+  if (q.gravedad !== undefined) {
+    const lista = q.gravedad.split(",");
+    for (const g of lista) enLista(g, GRAVEDADES);
+    f.gravedad = { $in: lista };
+  }
+  // sinReconocer (solo abiertas) es más estricto que activas: si vienen las dos, manda sinReconocer.
+  if (q.activas !== undefined && marca(q.activas)) f.estado = { $in: ["abierto", "reconocido"] };
+  if (q.sinReconocer !== undefined && marca(q.sinReconocer)) f.estado = "abierto";
+  if (q.ocultarTorreSinContacto !== undefined && marca(q.ocultarTorreSinContacto)) f.torreSinContacto = { $ne: true };
+  if (q.q !== undefined) {
+    const re = new RegExp(escaparRegex(texto(q.q, Q_MAX)), "i");
+    f.$or = [{ nombre: re }, { torre: re }, { macs: re }];
+  }
+  // Sin AP que mostrar (todos en la lista negra) la fila no aparece.
+  if (excluidos.length) f.macs = { $elemMatch: { $nin: variantesMac(excluidos) } };
+  return f;
+}
 
 function leerFiltros(q) {
   const f = {};
@@ -60,8 +92,26 @@ export function crearRutaAlarmas({ repos, leerConfig, ahora = () => Date.now(), 
   const router = Router();
   const manejar = crearManejar(logger);
 
+  async function listaAgrupada(q, res) {
+    const excluidos = await leerListaNegra(leerConfig);
+    const filtro = leerFiltrosVista(q, excluidos);
+    const pagina = q.pagina === undefined ? 1 : entero(q.pagina, { min: 1, max: PAGINA_MAXIMA });
+    const contar = repos.contarVistas(filtro).catch((err) => {
+      logger.warn({ err }, "Alarmas: no se pudo contar el total agrupado; se devuelve la lista sin total");
+      return null;
+    });
+    const [total, filas] = await Promise.all([contar, repos.listarVistas(filtro, { skip: (pagina - 1) * POR_PAGINA, limit: POR_PAGINA })]);
+    res.json({ total, filas: filas.slice(0, POR_PAGINA).map((v) => vistaPublica(v)) });
+  }
+
   router.get("/alarmas", manejar(async (req, res) => {
-    const q = leerQuery(req, FILTROS);
+    const q = leerQuery(req, [...new Set([...FILTROS, ...FILTROS_VISTA])]);
+    if (q.agrupar !== undefined) {
+      marca(q.agrupar);
+      if (Object.keys(q).some((k) => !FILTROS_VISTA.includes(k))) throw malPedido();
+      return listaAgrupada(q, res);
+    }
+    if (Object.keys(q).some((k) => !FILTROS.includes(k))) throw malPedido();
     // Sin las alarmas de los AP en lista negra, también las viejas: ni en la lista ni en el total.
     const filtro = sinListaNegra(filtroAlarmas(leerFiltros(q)), await leerListaNegra(leerConfig));
     const pagina = q.pagina === undefined ? 1 : entero(q.pagina, { min: 1, max: PAGINA_MAXIMA });
@@ -80,6 +130,18 @@ export function crearRutaAlarmas({ repos, leerConfig, ahora = () => Date.now(), 
         causa: a.clasificacion?.causa ?? null, estado: a.evento?.estado ?? null,
       })),
     });
+  }));
+
+  // Antes de /alarmas/:id para que `vista` no se tome por un id. Acepta el id de un evento o de un incidente.
+  router.get("/alarmas/vista/:id", manejar(async (req, res) => {
+    leerQuery(req, []);
+    const id = req.params.id;
+    if (typeof id !== "string" || id.length > 200 || !(ID_EVENTO_RE.test(id) || ID_INCIDENTE_RE.test(id))) throw malPedido("id_invalido");
+    const unidad = await repos.unidadDe(id);
+    const [vista] = unidad ? await repos.leerVistas([unidad]) : [];
+    const excluidos = vista ? await leerListaNegra(leerConfig) : [];
+    if (!vista || (excluidos.length && vista.macs?.length && vista.macs.every(enListaNegra(excluidos)))) throw new ErrorHttp(404, "alarma_no_encontrada");
+    res.json(vistaPublica(vista, { conSenales: true }));
   }));
 
   router.get("/alarmas/:id", manejar(async (req, res) => {

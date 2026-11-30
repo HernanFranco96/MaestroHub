@@ -11,6 +11,7 @@ const R = motivoSalto ? null : await import("../src/repos/muestras.js");
 const E = motivoSalto ? null : await import("../src/repos/eventos.js");
 const L = motivoSalto ? null : await import("../src/repos/lecturas.js");
 const C = motivoSalto ? null : await import("../src/repos/config.js");
+const V = motivoSalto ? null : await import("../src/repos/vistas.js");
 const { crearRutaConfig } = motivoSalto ? {} : await import("../src/rutas/config.js");
 const { crearRutaAhora } = motivoSalto ? {} : await import("../src/rutas/ahora.js");
 const { crearServicioConfig } = motivoSalto ? {} : await import("../src/config/servicioConfig.js");
@@ -311,7 +312,7 @@ describe("ajustes", { skip: motivoSalto }, () => {
     await put({ excluidos: [MAC] });
     const colector = { estado: () => ({ ultimaRondaTs: fin, ultimaExitosaTs: fin, ultimoError: null, rondasHoy: 1, huecosHoy: 0, apsEnLinea: 0 }) };
     const app = express();
-    app.use("/api", crearRutaAhora({ repos: { ...R, ...E, ...L }, colector, leerConfig: servicio.obtener, logger: mudo }));
+    app.use("/api", crearRutaAhora({ repos: { ...R, ...E, ...L, ...V }, colector, leerConfig: servicio.obtener, logger: mudo }));
     const s = await new Promise((r) => { const x = app.listen(0, "127.0.0.1", () => r(x)); });
     try {
       const b = await (await fetch(`http://127.0.0.1:${s.address().port}/api/ahora`)).json();

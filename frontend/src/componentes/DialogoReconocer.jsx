@@ -84,7 +84,7 @@ export default function DialogoReconocer({ base, alarmaId = null, reconocida = f
         {error && <p id={idError} role="alert" className="mt-1 text-sm text-critico-texto">{error}</p>}
         <div className="mt-3 flex flex-wrap justify-end gap-2">
           <button type="button" className={BOTON} disabled={enviando} onClick={alCerrar}>Cancelar</button>
-          <button type="submit" className={`${BOTON} bg-acento text-white hover:bg-acento/90`} disabled={enviando}>
+          <button type="submit" className={`${BOTON} bg-acento text-sobre-acento hover:bg-acento/90`} disabled={enviando}>
             {enviando && <Loader2 aria-hidden="true" size={16} className="animate-spin" />}
             {guardar ? "Guardar causa" : "Reconocer"}
           </button>

@@ -101,3 +101,10 @@ test("oscuro: texto blanco sobre el lateral cumple 4.5 y el texto de fondo sobre
   // En oscuro el acento es claro (para leerse como texto): el botón lleva texto oscuro encima.
   assert.ok(contraste(OSCURO.fondo, OSCURO.acento) >= 4.5);
 });
+test("sobre-acento (texto de los botones de acento) cumple 4.5 sobre el acento en ambos temas", () => {
+  for (const [tema, C] of Object.entries(TEMAS)) {
+    assert.match(C["sobre-acento"] ?? "", /^#[0-9A-Fa-f]{6}$/, `${tema}: sobre-acento`);
+    const c = contraste(C["sobre-acento"], C.acento);
+    assert.ok(c >= 4.5, `${tema}: sobre-acento sobre acento: ${c.toFixed(2)}`);
+  }
+});

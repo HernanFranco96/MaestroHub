@@ -109,7 +109,7 @@ export default function Entrar() {
           <button
             type="submit"
             disabled={enviando || espera > 0 || !nombre.trim() || !clave}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-acento px-4 text-base font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-acento px-4 text-base font-semibold text-sobre-acento disabled:cursor-not-allowed disabled:opacity-60"
           >
             {enviando ? <Loader2 aria-hidden="true" size={18} className="animate-spin" /> : <LogIn aria-hidden="true" size={18} />}
             {enviando ? "Entrando" : "Entrar"}

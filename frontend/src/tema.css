@@ -10,6 +10,7 @@
   --color-lateral: #0F172A;         /* menú lateral */
   --color-lateral-texto: #CBD5E1;
   --color-acento: #2563EB;
+  --color-sobre-acento: #FFFFFF;     /* texto sobre botones de acento */
   --color-critico: #DC2626;
   --color-critico-texto: #991B1B;
   --color-critico-fondo: #FEE2E2;
@@ -64,6 +65,7 @@
   --color-lateral: #020617;
   --color-lateral-texto: #CBD5E1;
   --color-acento: #60A5FA;
+  --color-sobre-acento: #0B1120;
   --color-critico: #EF4444;
   --color-critico-texto: #FCA5A5;
   --color-critico-fondo: #450A0A;

@@ -8,13 +8,20 @@ const MINIMOS = ["critica", "alta", "media"];
 const rango = (g) => RANGO[g] ?? 0;
 
 // Decide qué vistas avisar. `avisadas` recuerda los eventos ya avisados: así un evento suelto que pasa a un incidente
-// no vuelve a sonar. Con previas === null (primera carga) solo se marca todo como avisado.
-export function decidirAvisos({ previas, actuales, avisadas, minimo }) {
+// no vuelve a sonar. `maximas` (id de vista -> rango) recuerda la gravedad más alta ya vista de cada una: una que oscila
+// en un umbral (alta, crítica, alta, crítica) avisa una sola vez por la subida. Con previas === null (primera carga) solo
+// se marca todo como avisado. No muta lo que recibe.
+export function decidirAvisos({ previas, actuales, avisadas, maximas: maximasPrevias, minimo }) {
   const nuevas = new Set(avisadas);
+  const maximas = new Map(maximasPrevias ?? []);
   const activas = (actuales ?? []).filter((a) => a.estado !== "cerrado");
+  const recordar = (a) => maximas.set(a.id, Math.max(maximas.get(a.id) ?? -1, rango(a.gravedad)));
   if (previas === null) {
-    for (const a of activas) for (const e of a.eventoIds ?? []) nuevas.add(e);
-    return { avisar: [], avisadas: nuevas };
+    for (const a of activas) {
+      for (const e of a.eventoIds ?? []) nuevas.add(e);
+      recordar(a);
+    }
+    return { avisar: [], avisadas: nuevas, maximas };
   }
   const umbral = rango(minimo);
   const antes = new Map((previas ?? []).map((a) => [a.id, a]));
@@ -22,12 +29,22 @@ export function decidirAvisos({ previas, actuales, avisadas, minimo }) {
   for (const a of activas) {
     const eventosNuevos = (a.eventoIds ?? []).some((e) => !avisadas.has(e));
     const previa = antes.get(a.id);
-    const subio = previa && rango(a.gravedad) > rango(previa.gravedad);
+    const tope = Math.max(maximas.get(a.id) ?? -1, previa ? rango(previa.gravedad) : -1);
+    const subio = Boolean(previa) && rango(a.gravedad) > tope;
     if (a.gravedad !== "info" && rango(a.gravedad) >= umbral && (eventosNuevos || subio)) avisar.push(a);
     for (const e of a.eventoIds ?? []) nuevas.add(e);
+    recordar(a);
   }
-  return { avisar, avisadas: nuevas };
+  return { avisar, avisadas: nuevas, maximas };
 }
+
+// Número para el título de la pestaña; null si no se pudieron leer las activas (se conserva el último).
+export const contadorPestana = (activas, error = false) => (error ? null : sinReconocer(activas));
+
+// Aviso cuando el operador pidió sonido y el navegador todavía no deja reproducirlo (hace falta un clic en la página).
+// estadoAudio: el `state` del AudioContext, null si aún no se creó, "sin_audio" si el navegador no tiene audio.
+export const avisoSonido = ({ sonido, estadoAudio }) =>
+  (sonido && estadoAudio !== "running" && estadoAudio !== "sin_audio" ? "Sonido bloqueado: hacé clic en la página" : null);
 
 // Activas sin reconocer (las Info no cuentan: no son una alarma a atender).
 export function sinReconocer(activas) {

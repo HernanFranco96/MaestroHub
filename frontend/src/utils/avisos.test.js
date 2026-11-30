@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { decidirAvisos, tituloPestana, leerPreferenciasAviso, guardarPreferenciasAviso, textoAviso, sinReconocer } from "./avisos.js";
+import {
+  avisoSonido, contadorPestana, decidirAvisos, tituloPestana, leerPreferenciasAviso, guardarPreferenciasAviso, textoAviso, sinReconocer,
+} from "./avisos.js";
 
 const v = (id, gravedad, eventoIds, extra = {}) => ({ id, gravedad, eventoIds, estado: "abierto", nombre: "AP-1", ...extra });
 
@@ -46,6 +48,38 @@ test("no muta el conjunto recibido", () => {
   const av = new Set();
   decidirAvisos({ previas: [], actuales: [v("a", "critica", ["e1"])], avisadas: av, minimo: "alta" });
   assert.equal(av.size, 0);
+});
+
+test("una gravedad que oscila en un umbral avisa una sola vez por la subida a crítica", () => {
+  let estado = decidirAvisos({ previas: null, actuales: [v("a", "alta", ["e1"])], avisadas: new Set(), minimo: "alta" });
+  let previas = [v("a", "alta", ["e1"])];
+  let avisos = 0;
+  for (const g of ["critica", "alta", "critica", "alta", "critica"]) {
+    const actuales = [v("a", g, ["e1"])];
+    estado = decidirAvisos({ previas, actuales, avisadas: estado.avisadas, maximas: estado.maximas, minimo: "alta" });
+    avisos += estado.avisar.length;
+    previas = actuales;
+  }
+  assert.equal(avisos, 1);
+});
+test("la gravedad máxima recordada no se muta y sube con lo visto", () => {
+  const maximas = new Map([["a", 2]]);
+  const r = decidirAvisos({ previas: [v("a", "alta", ["e1"])], actuales: [v("a", "critica", ["e1"])], avisadas: new Set(["e1"]), maximas, minimo: "alta" });
+  assert.equal(r.avisar.length, 1);
+  assert.equal(r.maximas.get("a"), 3);
+  assert.equal(maximas.get("a"), 2);
+});
+test("contadorPestana: con la lectura fallida devuelve null (se conserva el último título)", () => {
+  assert.equal(contadorPestana([v("a", "critica", [])], false), 1);
+  assert.equal(contadorPestana([], false), 0);
+  assert.equal(contadorPestana([], true), null);
+});
+test("avisoSonido: con el sonido activo y el audio sin arrancar avisa que está bloqueado", () => {
+  assert.equal(avisoSonido({ sonido: true, estadoAudio: "suspended" }), "Sonido bloqueado: hacé clic en la página");
+  assert.equal(avisoSonido({ sonido: true, estadoAudio: null }), "Sonido bloqueado: hacé clic en la página");
+  assert.equal(avisoSonido({ sonido: true, estadoAudio: "running" }), null);
+  assert.equal(avisoSonido({ sonido: false, estadoAudio: "suspended" }), null);
+  assert.equal(avisoSonido({ sonido: true, estadoAudio: "sin_audio" }), null);
 });
 
 test("tituloPestana", () => {

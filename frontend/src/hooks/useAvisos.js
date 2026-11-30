@@ -1,26 +1,64 @@
-import { useEffect, useRef } from "react";
-import { decidirAvisos, leerPreferenciasAviso, sinReconocer, textoAviso, tituloPestana } from "../utils/avisos.js";
+import { useEffect, useReducer, useRef } from "react";
+import { avisoSonido, contadorPestana, decidirAvisos, leerPreferenciasAviso, textoAviso, tituloPestana } from "../utils/avisos.js";
 
+// Audio. El navegador solo deja arrancar un AudioContext dentro de un gesto del operador (clic, tecla): por eso se crea o se
+// reanuda al activar el sonido, en «Probar sonido» y en el primer clic en la página (useAvisos). Los oyentes se enteran de
+// cada cambio de estado para mostrar o quitar el aviso «Sonido bloqueado».
 let contexto = null;
+const oyentes = new Set();
+export const avisarCambioAudio = () => { for (const f of oyentes) f(); };
 
-// Beep corto (~0.2 s, 880 Hz, volumen bajo). El AudioContext se crea al primer uso; si el navegador lo mantiene
-// suspendido (el operador aún no hizo clic en la página), se omite en silencio.
-export function sonar() {
+function obtenerContexto() {
+  const Audio = globalThis.AudioContext ?? globalThis.webkitAudioContext;
+  if (!Audio) return null;
+  if (!contexto) {
+    contexto = new Audio();
+    contexto.addEventListener?.("statechange", avisarCambioAudio);
+  }
+  return contexto;
+}
+
+// "running" | "suspended" | "closed" | null (aún no se creó) | "sin_audio" (el navegador no tiene audio).
+export function estadoAudio() {
+  if (!globalThis.AudioContext && !globalThis.webkitAudioContext) return "sin_audio";
+  return contexto?.state ?? null;
+}
+
+// Llamar dentro de un gesto del operador: crea o reanuda el contexto.
+export function desbloquearAudio() {
   try {
-    const Audio = globalThis.AudioContext ?? globalThis.webkitAudioContext;
-    if (!Audio) return;
-    contexto ??= new Audio();
-    if (contexto.state === "suspended") contexto.resume?.().catch(() => {});
-    if (contexto.state !== "running") return;
-    const osc = contexto.createOscillator();
-    const ganancia = contexto.createGain();
-    osc.frequency.value = 880;
-    ganancia.gain.value = 0.08;
-    osc.connect(ganancia).connect(contexto.destination);
-    osc.start();
-    osc.stop(contexto.currentTime + 0.2);
+    const ctx = obtenerContexto();
+    if (ctx?.state === "suspended") ctx.resume?.().then(avisarCambioAudio, () => {});
   } catch {
     // sin audio disponible: el aviso visual basta
+  }
+  avisarCambioAudio();
+}
+
+const ESPERA_RESUME_MS = 500;
+
+// Beep corto (~0.2 s, 880 Hz, volumen bajo). Antes de sonar espera a que el contexto se reanude (sin gesto previo resume()
+// puede quedar pendiente: no se espera más de medio segundo). Devuelve true si sonó; si el navegador lo sigue bloqueando,
+// false y el aviso «Sonido bloqueado» queda a la vista.
+export async function sonar() {
+  try {
+    const ctx = obtenerContexto();
+    if (!ctx) return false;
+    if (ctx.state === "suspended") {
+      await Promise.race([ctx.resume?.().catch(() => {}), new Promise((r) => { setTimeout(r, ESPERA_RESUME_MS); })]);
+    }
+    avisarCambioAudio();
+    if (ctx.state !== "running") return false;
+    const osc = ctx.createOscillator();
+    const ganancia = ctx.createGain();
+    osc.frequency.value = 880;
+    ganancia.gain.value = 0.08;
+    osc.connect(ganancia).connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.2);
+    return true;
+  } catch {
+    return false; // sin audio disponible: el aviso visual basta
   }
 }
 
@@ -36,8 +74,12 @@ function notificar(texto) {
 }
 
 // Favicon con punto rojo: se dibuja el SVG original en un canvas y se agrega el punto. Sin canvas, no se toca.
+// Cada llamada toma un turno: si llega otra mientras se decodifica la imagen, el dibujo viejo se descarta (si no, un punto
+// tardío podía quedar puesto con 0 alarmas).
 let hrefOriginal = null;
+let turnoPunto = 0;
 async function ponerPunto(conPunto) {
+  const turno = ++turnoPunto;
   try {
     const enlace = document.querySelector('link[rel="icon"]');
     if (!enlace) return;
@@ -50,6 +92,7 @@ async function ponerPunto(conPunto) {
     const img = new Image();
     img.src = hrefOriginal;
     await img.decode();
+    if (turno !== turnoPunto) return;
     ctx.drawImage(img, 0, 0, 64, 64);
     const rojo = getComputedStyle(document.documentElement).getPropertyValue("--color-critico").trim() || "#DC2626";
     ctx.fillStyle = rojo;
@@ -65,29 +108,54 @@ async function ponerPunto(conPunto) {
 
 // Avisos en la pestaña: título con el contador, punto rojo en el ícono, sonido opcional y notificación del navegador.
 // Se monta en Marco para que corra en todas las pantallas. Las preferencias se leen en cada cambio (las edita Cuenta).
-export function useAvisos(alarmasActivas, listo = true) {
+// error: el servidor no pudo leer las alarmas activas; la lista vacía no se toma como «sin alarmas» (ni avisos ni título).
+// Devuelve { avisoSonido }: texto a mostrar si el sonido está activo pero el navegador lo bloquea, o null.
+export function useAvisos(alarmasActivas, listo = true, { error = false } = {}) {
   const previas = useRef(null); // null = aún no hubo una primera carga
   const avisadas = useRef(new Set());
+  const maximas = useRef(new Map());
   const cargado = useRef(false);
+  const [, redibujar] = useReducer((n) => n + 1, 0);
+
+  // Un solo oyente en el documento: el primer clic o tecla desbloquea el audio si el operador pidió sonido.
+  useEffect(() => {
+    oyentes.add(redibujar);
+    const alTocar = () => {
+      if (estadoAudio() !== "running" && leerPreferenciasAviso().sonido) desbloquearAudio();
+    };
+    document.addEventListener("pointerdown", alTocar, true);
+    document.addEventListener("keydown", alTocar, true);
+    return () => {
+      oyentes.delete(redibujar);
+      document.removeEventListener("pointerdown", alTocar, true);
+      document.removeEventListener("keydown", alTocar, true);
+    };
+  }, []);
 
   useEffect(() => {
     // Hasta la primera foto de /api/ahora la lista está vacía por defecto: eso no es la "primera carga".
-    if (!listo || !Array.isArray(alarmasActivas)) return;
+    if (!listo || error || !Array.isArray(alarmasActivas)) return;
     const { sonido, minimo } = leerPreferenciasAviso();
-    const r = decidirAvisos({ previas: cargado.current ? previas.current : null, actuales: alarmasActivas, avisadas: avisadas.current, minimo });
+    const r = decidirAvisos({
+      previas: cargado.current ? previas.current : null, actuales: alarmasActivas, avisadas: avisadas.current, maximas: maximas.current, minimo,
+    });
     cargado.current = true;
     avisadas.current = r.avisadas;
+    maximas.current = r.maximas;
     previas.current = alarmasActivas;
     if (r.avisar.length) {
       if (sonido) sonar();
       for (const a of r.avisar) notificar(textoAviso(a));
     }
-  }, [alarmasActivas, listo]);
+  }, [alarmasActivas, listo, error]);
 
-  const n = sinReconocer(alarmasActivas);
+  const n = contadorPestana(alarmasActivas, error);
   useEffect(() => {
+    if (n === null) return; // lectura fallida: queda el último contador
     document.title = tituloPestana(n);
     ponerPunto(n > 0);
   }, [n]);
   useEffect(() => () => { document.title = "Vigía"; ponerPunto(false); }, []);
+
+  return { avisoSonido: avisoSonido({ sonido: leerPreferenciasAviso().sonido, estadoAudio: estadoAudio() }) };
 }

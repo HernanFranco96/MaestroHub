@@ -4,7 +4,7 @@ import CampoTexto from "../componentes/CampoTexto.jsx";
 import { useSesion } from "../hooks/useSesion.js";
 import { enviarUsuarios, validarClaveNueva } from "../utils/usuarios.js";
 import { guardarPreferenciasAviso, leerPreferenciasAviso } from "../utils/avisos.js";
-import { notificacionesDisponibles, sonar } from "../hooks/useAvisos.js";
+import { avisarCambioAudio, desbloquearAudio, notificacionesDisponibles, sonar } from "../hooks/useAvisos.js";
 
 // Cambiar la propia contraseña (todos los roles). El servidor cierra las demás sesiones y abre una nueva para esta.
 // Avisos de alarmas nuevas: preferencias del operador en este navegador (el sonido debe activarlo él con un clic).
@@ -15,6 +15,13 @@ function PreferenciasAviso() {
     const nuevo = { ...p, ...cambio };
     setP(nuevo);
     guardarPreferenciasAviso(nuevo);
+    // Activar el sonido es un gesto del operador: es cuando el navegador deja arrancar el audio.
+    if (cambio.sonido === true) desbloquearAudio();
+    else avisarCambioAudio(); // el aviso «Sonido bloqueado» se vuelve a calcular
+  };
+  const probar = () => {
+    desbloquearAudio();
+    sonar();
   };
   return (
     <section className="mt-6 max-w-md">
@@ -32,7 +39,7 @@ function PreferenciasAviso() {
             <option value="media">Media</option>
           </select>
         </label>
-        <button type="button" onClick={sonar} className="inline-flex min-h-11 items-center rounded border border-borde px-4 font-semibold sm:min-h-9">
+        <button type="button" onClick={probar} className="inline-flex min-h-11 items-center rounded border border-borde px-4 font-semibold sm:min-h-9">
           Probar sonido
         </button>
         {permiso === null && <p className="text-secundario">Las notificaciones del navegador necesitan HTTPS; con esta conexión no están disponibles.</p>}

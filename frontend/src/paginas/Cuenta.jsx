@@ -3,8 +3,51 @@ import { CheckCircle2, Loader2 } from "lucide-react";
 import CampoTexto from "../componentes/CampoTexto.jsx";
 import { useSesion } from "../hooks/useSesion.js";
 import { enviarUsuarios, validarClaveNueva } from "../utils/usuarios.js";
+import { guardarPreferenciasAviso, leerPreferenciasAviso } from "../utils/avisos.js";
+import { notificacionesDisponibles, sonar } from "../hooks/useAvisos.js";
 
 // Cambiar la propia contraseña (todos los roles). El servidor cierra las demás sesiones y abre una nueva para esta.
+// Avisos de alarmas nuevas: preferencias del operador en este navegador (el sonido debe activarlo él con un clic).
+function PreferenciasAviso() {
+  const [p, setP] = useState(() => leerPreferenciasAviso());
+  const [permiso, setPermiso] = useState(() => (notificacionesDisponibles() ? Notification.permission : null));
+  const cambiar = (cambio) => {
+    const nuevo = { ...p, ...cambio };
+    setP(nuevo);
+    guardarPreferenciasAviso(nuevo);
+  };
+  return (
+    <section className="mt-6 max-w-md">
+      <h2 className="text-lg font-semibold">Avisos de alarmas</h2>
+      <div className="mt-3 space-y-3 rounded-xl border border-borde bg-tarjeta p-4 text-sm">
+        <label className="flex min-h-11 items-center gap-2 sm:min-h-9">
+          <input type="checkbox" checked={p.sonido} onChange={(e) => cambiar({ sonido: e.target.checked })} />
+          Sonido al aparecer una alarma nueva
+        </label>
+        <label className="block">
+          <span className="block">Avisar desde la gravedad</span>
+          <select value={p.minimo} onChange={(e) => cambiar({ minimo: e.target.value })} className="mt-1 min-h-11 w-full rounded border border-borde bg-fondo px-2 sm:min-h-9">
+            <option value="critica">Crítica</option>
+            <option value="alta">Alta</option>
+            <option value="media">Media</option>
+          </select>
+        </label>
+        <button type="button" onClick={sonar} className="inline-flex min-h-11 items-center rounded border border-borde px-4 font-semibold sm:min-h-9">
+          Probar sonido
+        </button>
+        {permiso === null && <p className="text-secundario">Las notificaciones del navegador necesitan HTTPS; con esta conexión no están disponibles.</p>}
+        {permiso === "default" && (
+          <button type="button" onClick={() => Notification.requestPermission().then(setPermiso)} className="inline-flex min-h-11 items-center rounded border border-borde px-4 font-semibold sm:min-h-9">
+            Permitir notificaciones
+          </button>
+        )}
+        {permiso === "granted" && <p className="text-secundario">Notificaciones del navegador permitidas.</p>}
+        {permiso === "denied" && <p className="text-secundario">Las notificaciones están bloqueadas en este navegador.</p>}
+      </div>
+    </section>
+  );
+}
+
 export default function Cuenta() {
   const { usuario, nombre } = useSesion();
   const [v, setV] = useState({ actual: "", nueva: "", confirmar: "" });
@@ -33,6 +76,7 @@ export default function Cuenta() {
 
   const enviando = estado.fase === "enviando";
   return (
+    <>
     <section className="max-w-md">
       <h1 className="text-xl font-semibold">Mi contraseña</h1>
       <p className="mt-1 text-sm text-secundario">{nombre ?? usuario}</p>
@@ -52,5 +96,7 @@ export default function Cuenta() {
         </div>
       </form>
     </section>
+    <PreferenciasAviso />
+    </>
   );
 }

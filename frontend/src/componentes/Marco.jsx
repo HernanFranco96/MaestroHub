@@ -1,5 +1,6 @@
 import { Outlet } from "react-router-dom";
 import { useTiempoReal } from "../hooks/useTiempoReal.js";
+import { useAvisos } from "../hooks/useAvisos.js";
 import BarraFrescura from "./BarraFrescura.jsx";
 import MenuLateral from "./MenuLateral.jsx";
 
@@ -8,6 +9,7 @@ import MenuLateral from "./MenuLateral.jsx";
 // Solo se monta con sesión (RutaProtegida): el socket exige la cookie.
 export default function Marco() {
   const tiempoReal = useTiempoReal();
+  useAvisos(tiempoReal.alarmasActivas, tiempoReal.ronda != null); // ronda != null: ya llegó la primera foto
   return (
     <div className="flex min-h-screen flex-col bg-fondo text-texto md:flex-row">
       <a href="#contenido" className="solo-lector focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-30 focus:bg-tarjeta focus:px-3 focus:py-2">

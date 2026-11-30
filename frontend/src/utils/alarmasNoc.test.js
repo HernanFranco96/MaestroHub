@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ETIQUETA_GRAVEDAD, ETIQUETA_TIPO, ordenarActivas, textoClientes, textoDonde, textoEstado } from "./alarmasNoc.js";
+import { ETIQUETA_GRAVEDAD, ETIQUETA_TIPO, ordenarActivas, textoClientes, textoClientesAp, textoDonde, textoEstado } from "./alarmasNoc.js";
 
 const incidente = {
   id: "i1", alcance: "torre", torre: "Iglesia Adoración", nombre: "Iglesia Adoración", estado: "reconocido", apAfectados: 9, apTorre: 9,
@@ -65,4 +65,18 @@ test("ordenarActivas: crítica antes que alta, más perdidos primero, null al fi
   const copia = [...v];
   assert.deepEqual(ordenarActivas(v).map((x) => x.id), ["d", "c", "b", "a", "e"]);
   assert.deepEqual(v, copia);
+});
+
+test("textoClientes: las cerradas con mínimo muestran la caída máxima", () => {
+  assert.equal(textoClientes({ estado: "cerrado", clientesAntes: 371, clientesAhora: 371, clientesMin: 0 }), "371 → 0 (mín.)");
+  assert.equal(textoClientes({ estado: "cerrado", clientesAntes: 12, clientesAhora: 12, clientesMin: null }), "12 → 12");
+  assert.equal(textoClientes({ estado: "abierto", clientesAntes: 12, clientesAhora: 3, clientesMin: 0 }), "12 → 3");
+});
+
+test("textoClientesAp: el despliegue de cada AP usa su mínimo en las cerradas", () => {
+  const ap = { antes: 40, ahora: 40, min: 2 };
+  assert.equal(textoClientesAp({ estado: "cerrado" }, ap), "40 → 2 (mín.)");
+  assert.equal(textoClientesAp({ estado: "cerrado" }, { ...ap, min: null }), "40 → 40");
+  assert.equal(textoClientesAp({ estado: "abierto" }, ap), "40 → 40");
+  assert.equal(textoClientesAp({ estado: "abierto" }, { antes: null, ahora: null }), "? → ?");
 });

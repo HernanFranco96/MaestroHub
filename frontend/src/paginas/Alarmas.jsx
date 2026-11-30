@@ -8,7 +8,7 @@ import { CAUSAS, esIncidenteVista, etiquetaCausa } from "../utils/alarma.js";
 import {
   ATAJOS, POR_PAGINA, alternarId, atajosDeUrl, filtrosDeUrl, motivoComparar, paginasDe, paramsDeAtajos, queryPagina, textoTotal, urlComparar,
 } from "../utils/alarmas.js";
-import { ETIQUETA_TIPO, textoClientes, textoEstado } from "../utils/alarmasNoc.js";
+import { ETIQUETA_TIPO, textoClientes, textoClientesAp, textoEstado } from "../utils/alarmasNoc.js";
 import { duracion, fechaLocal } from "../utils/evento.js";
 
 const ESTADOS = {
@@ -166,7 +166,7 @@ function Grupo({ v, idsElegidos, alternar, abierta, alternarAbierta }) {
               ? <Link to={`/alarmas/${encodeURIComponent(a.eventoId)}`} className="font-medium text-texto underline underline-offset-2">{a.nombre ?? a.mac}</Link>
               : <span className="font-medium text-texto">{a.nombre ?? a.mac}</span>}
             {a.nombre && <span className="numero ml-2 text-xs">{a.mac}</span>}
-            <span className="numero ml-3">{a.antes ?? "?"} → {a.ahora ?? "?"}</span>
+            <span className="numero ml-3">{textoClientesAp(v, a)}</span>
           </td>
         </tr>
       ))}

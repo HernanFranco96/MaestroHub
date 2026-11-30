@@ -21,7 +21,15 @@ export function textoEstado(vista) {
   return `Cerrada · ${quien}${clasifico}`;
 }
 
-export const textoClientes = (vista) => `${vista?.clientesAntes ?? "?"} → ${vista?.clientesAhora ?? "?"}`;
+// Las cerradas con mínimo muestran la caída máxima («371 → 0 (mín.)»), no lo que había al cerrar.
+export const textoClientes = (vista) => (vista?.estado === "cerrado" && vista.clientesMin != null
+  ? `${vista.clientesAntes ?? "?"} → ${vista.clientesMin} (mín.)`
+  : `${vista?.clientesAntes ?? "?"} → ${vista?.clientesAhora ?? "?"}`);
+
+// Lo mismo por AP, para el despliegue de una alarma.
+export const textoClientesAp = (vista, ap) => (vista?.estado === "cerrado" && ap?.min != null
+  ? `${ap.antes ?? "?"} → ${ap.min} (mín.)`
+  : `${ap?.antes ?? "?"} → ${ap?.ahora ?? "?"}`);
 
 export function textoDonde(vista) {
   // Un incidente de red abarca varias torres: no hay un «de M AP».

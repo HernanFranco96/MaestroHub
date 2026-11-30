@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
+import { abrirModal } from "../utils/dialogo.js";
 
 const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-fondo sm:min-h-9";
 const COPIADO = "Copiado";
@@ -15,18 +16,16 @@ export default function DialogoPedido({ texto, alCerrar }) {
   const idT = useId();
   const [estado, setEstado] = useState(SELECCIONADO);
   const copiado = estado === COPIADO;
-  const vivo = useRef(true);
+  const cerrar = useRef(alCerrar);
+  cerrar.current = alCerrar;
 
   useEffect(() => {
-    vivo.current = true; // StrictMode monta, desmonta y vuelve a montar
-    const dialogo = ref.current;
     const opener = document.activeElement;
-    if (dialogo && !dialogo.open) dialogo.showModal();
+    const limpiar = abrirModal(ref.current, () => cerrar.current());
     area.current?.focus();
     area.current?.select();
     return () => {
-      vivo.current = false;
-      if (dialogo?.open) dialogo.close();
+      limpiar();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, []);
@@ -62,7 +61,6 @@ export default function DialogoPedido({ texto, alCerrar }) {
       ref={ref}
       aria-labelledby={idT}
       onCancel={(e) => { e.preventDefault(); alCerrar(); }}
-      onClose={() => { if (vivo.current) alCerrar(); }}
       className="m-auto max-h-[90vh] w-[min(40rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-borde bg-tarjeta p-4 text-texto backdrop:bg-black/40"
     >
       <h2 id={idT} className="text-lg font-semibold">Pedido a campo</h2>

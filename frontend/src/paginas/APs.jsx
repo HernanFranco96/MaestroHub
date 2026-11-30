@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
-  ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, ClipboardList, ExternalLink, ListFilter, Loader2, MoreHorizontal, Search,
+  ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, ClipboardList, ExternalLink, ListFilter, Loader2, MoreHorizontal, RefreshCw, Search,
 } from "lucide-react";
 import Ayuda from "../componentes/Ayuda.jsx";
 import { ErrorArmarPedido } from "../componentes/BotonPedido.jsx";
@@ -16,6 +16,7 @@ import {
 import { rangoPeriodo } from "../utils/periodo.js";
 import { miles } from "../utils/resumenReportes.js";
 
+const REFRESCO_MS = 60000;
 const CAMPO = "min-h-11 rounded border border-borde bg-fondo px-2 text-sm text-texto sm:min-h-9";
 const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-fondo disabled:opacity-50 sm:min-h-9";
 const ITEM = "flex min-h-11 w-full items-center gap-2 rounded px-3 text-left text-sm hover:bg-fondo sm:min-h-9";
@@ -175,6 +176,18 @@ function Paginas({ p, irA }) {
 // la URL; desde cada fila se va a la ficha, a sus alarmas o se arma el pedido a campo de los últimos 7 días.
 export default function APs() {
   const api = useApi("/api/aps");
+  const { reintentar } = api;
+  // La lista se renueva sola cada minuto mientras la pestaña se ve; la hora dice de cuándo son los datos.
+  const [vistos, setVistos] = useState(null);
+  const [horaDatos, setHoraDatos] = useState(null);
+  if (api.datos && api.datos !== vistos) {
+    setVistos(api.datos);
+    setHoraDatos(Date.now());
+  }
+  useEffect(() => {
+    const t = setInterval(() => { if (document.visibilityState === "visible") reintentar(); }, REFRESCO_MS);
+    return () => clearInterval(t);
+  }, [reintentar]);
   const [params, setParams] = useSearchParams();
   const estado = estadoApsDeUrl(params);
   // El reloj se toma al entrar: el pedido de «7 días» no cambia solo mientras se mira la pantalla.
@@ -212,6 +225,14 @@ export default function APs() {
             {p.paginas > 1 && <> · se muestran del <span className="numero">{p.desde}</span> al <span className="numero">{p.hasta}</span></>}
             {armando && <> · armando el pedido de {armando.nombre || armando.mac}…</>}
           </p>
+          {horaDatos !== null && (
+            <p className="text-xs text-secundario">
+              Datos de <span className="numero">{new Date(horaDatos).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" })}</span>{" · "}
+              <button type="button" onClick={reintentar} className="inline-flex min-h-11 items-center gap-1 underline sm:min-h-0 underline-offset-2">
+                <RefreshCw aria-hidden="true" size={12} />Actualizar
+              </button>
+            </p>
+          )}
           <ErrorArmarPedido pedido={pedido} cerrar={cerrar} className="mt-2" />
           {ordenadas.length === 0 ? (
             <p className="mt-2 rounded-xl border border-borde bg-tarjeta p-4 text-secundario">{lista.length === 0 ? "Todavía no hay AP registrados." : "Ningún AP coincide con los filtros."}</p>

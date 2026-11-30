@@ -171,4 +171,14 @@ describe("armarVista", () => {
     assert.equal(v.reconocidoPor, null);
     assert.equal(v.rotulo, null);
   });
+  it("prolongado: solo si TODOS los eventos están marcados sin contacto prolongado", () => {
+    const a = evento(1, 20, { clase: "ap_sin_contacto", sinContactoProlongado: true });
+    const b = evento(2, 30, { clase: "ap_sin_contacto", sinContactoProlongado: true });
+    const c = evento(3, 30, { clase: "ap_sin_contacto" });
+    const unidad = (evs) => ({ _id: "inc1", alcance: "torre", clave: "Torre A", estado: "abierto", inicioTs: 1, eventoIds: evs.map((e) => e._id) });
+    const arma = (evs) => armarVista({ unidad: unidad(evs), eventos: evs, clientesPorMac: new Map(), apsDeTorre: 5, clasificaciones: new Map(), ahora: AHORA });
+    assert.equal(arma([a, b]).prolongado, true);
+    assert.equal(arma([a, c]).prolongado, false);
+    assert.equal(arma([c]).prolongado, false);
+  });
 });

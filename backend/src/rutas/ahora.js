@@ -160,6 +160,8 @@ export function ordenarVistasActivas(vistas, excluidos = []) {
   const negro = enListaNegra(excluidos);
   const rango = (v) => { const i = GRAVEDADES.indexOf(v.gravedad); return i < 0 ? GRAVEDADES.length : i; };
   return vistas
+    // Los prolongados tienen su propia sección («Sin contacto prolongado»): no cuentan como alarma activa.
+    .filter((v) => v.prolongado !== true)
     .filter((v) => !(excluidos.length && v.macs?.length && v.macs.every(negro)))
     .sort((a, b) => rango(a) - rango(b) || (b.clientesPerdidos ?? -1) - (a.clientesPerdidos ?? -1))
     .map((v) => vistaPublica(v));

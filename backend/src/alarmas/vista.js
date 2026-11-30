@@ -178,6 +178,8 @@ export function armarVista({ unidad, eventos, clientesPorMac, apsDeTorre, clasif
     clientesPerdidos,
     apAfectados,
     apTorre,
+    // Prolongado: todos sus eventos llevan la marca de sin contacto prolongado (no entra en las alarmas activas de /ahora).
+    prolongado: eventos.length > 0 && eventos.every((e) => e.sinContactoProlongado === true),
     todaLaTorre,
     torreSinContacto,
     tipo,

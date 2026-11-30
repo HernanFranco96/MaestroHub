@@ -197,6 +197,18 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
     assert.equal(llamadas.leerVistas ?? 0, antes, "segunda lectura sale de la caché");
   });
 
+  it("ahora_alarmas_activas_omite_las_prolongadas", async () => {
+    await db().collection("alarmas_vista").deleteMany({});
+    const vista = (id, o) => ({
+      _id: id, alcance: "ap", torre: "T1", red: "R", nombre: id, macs: [M(1)], eventoIds: [id], estado: "abierto", inicioTs: NOW - MIN,
+      clientesPerdidos: 5, gravedad: "media", fecha: new Date(NOW), aps: [], ...o,
+    });
+    await db().collection("alarmas_vista").insertMany([vista("normal", { prolongado: false }), vista("larga", { prolongado: true }), vista("vieja", {})]);
+    reloj = () => NOW; rutaAhora.invalidar();
+    const b = await (await get("/ahora")).json();
+    assert.deepEqual(b.alarmasActivas.map((a) => a.id).sort(), ["normal", "vieja"]);
+  });
+
   it("ahora_sin_alarmas_activas_si_falla_la_lectura_de_vistas", async () => {
     const avisos = [];
     const repos = { ...R, ...E, ...L, ...V, idsActivos: async () => { throw new Error("vistas caídas"); } };

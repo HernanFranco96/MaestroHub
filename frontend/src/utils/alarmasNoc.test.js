@@ -24,6 +24,23 @@ test("textoEstado: activa sin reconocer, reconocida y cerrada", () => {
   assert.equal(textoEstado({ ...cerrado, reconocidoPor: "luis" }), "Cerrada · luis");
 });
 
+test("textoEstado: una que se recuperó sola dice «se recuperó» aunque la hayan clasificado después", () => {
+  const sola = { ...cerrado, cierre: "recuperado", reconocidoPor: "luis", clasificadoPor: "luis" };
+  assert.equal(textoEstado(sola), "Cerrada · se recuperó · clasificada por luis");
+  assert.equal(textoEstado({ ...sola, reconocidoPor: null, clasificadoPor: null }), "Cerrada · se recuperó");
+  assert.equal(textoEstado({ ...cerrado, cierre: "operador", reconocidoPor: "ana", clasificadoPor: "ana" }), "Cerrada · ana");
+  assert.equal(textoEstado({ ...cerrado, cierre: "operador", reconocidoPor: "ana", clasificadoPor: "luis" }), "Cerrada · ana · clasificada por luis");
+  assert.equal(textoEstado({ ...cerrado, cierre: "operador" }), "Cerrada · por un operador");
+  assert.equal(textoEstado({ ...cerrado, cierre: "sin_recuperacion" }), "Cerrada · sin recuperación");
+  assert.equal(textoEstado({ ...cerrado, cierre: "absorbido" }), "Cerrada · pasó a un incidente de red");
+});
+
+test("textoDonde: incidente de red sin «de M» aunque traiga un total viejo", () => {
+  const red = { id: "r1", alcance: "red", nombre: "Toda la red", apAfectados: 40, apTorre: null, torre: null };
+  assert.equal(textoDonde(red), "Toda la red · 40 AP");
+  assert.equal(textoDonde({ ...red, apTorre: 9, nombre: "Posible falla de cnMaestro o de su enlace" }), "Toda la red · 40 AP");
+});
+
 test("textoClientes: antes y ahora, con ? si falta la referencia", () => {
   assert.equal(textoClientes(incidente), "270 → 8");
   assert.equal(textoClientes(sinReferencia), "? → 3");

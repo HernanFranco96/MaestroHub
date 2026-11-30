@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Check, Loader2, X } from "lucide-react";
+import { AlertTriangle, Check, Loader2, X } from "lucide-react";
 import ChipGravedad from "./ChipGravedad.jsx";
 import DialogoReconocer from "./DialogoReconocer.jsx";
 import { pedirJson } from "../hooks/useApi.js";
@@ -46,6 +46,11 @@ export default function ResumenAlarma({ vista, alCambiar }) {
         <h2 className="text-base font-semibold">{textoDonde(vista)}</h2>
         <ChipGravedad gravedad={vista.gravedad} />
       </div>
+      {vista.rotulo && (
+        <p className="mt-1 flex items-center gap-1.5 text-sm font-medium text-atencion-texto">
+          <AlertTriangle aria-hidden="true" size={16} className="shrink-0" />{vista.rotulo}
+        </p>
+      )}
       <p className="mt-1 text-sm text-secundario">
         {ETIQUETA_TIPO[vista.tipo] ?? vista.tipo} · {textoEstado(vista)} · Clientes <span className="numero">{textoClientes(vista)}</span>
       </p>

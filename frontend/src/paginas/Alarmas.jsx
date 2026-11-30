@@ -127,6 +127,11 @@ function Grupo({ v, idsElegidos, alternar, abierta, alternarAbierta }) {
         </td>
         <th scope="row" className="px-2 py-2 text-left font-normal">
           {detalle ? <Link to={detalle} className="font-medium underline underline-offset-2">{v.nombre}</Link> : <span className="font-medium">{v.nombre}</span>}
+          {v.rotulo && (
+            <span className="mt-0.5 flex items-center gap-1 text-xs font-medium text-atencion-texto">
+              <TriangleAlert aria-hidden="true" size={12} className="shrink-0" />{v.rotulo}
+            </span>
+          )}
           <span className="block text-xs text-secundario">
             {[incidente ? null : v.torre, v.red].filter(Boolean).join(" · ") || (incidente ? "" : "sin torre")}
           </span>

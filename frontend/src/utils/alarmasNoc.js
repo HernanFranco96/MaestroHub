@@ -7,15 +7,26 @@ export const ETIQUETA_TIPO = {
   caida_clientes: "Caída de clientes",
 };
 
+const CIERRES = {
+  recuperado: "se recuperó", sin_recuperacion: "sin recuperación", excluido: "en lista negra", absorbido: "pasó a un incidente de red",
+};
+
+// Cerrada: cómo terminó. Una que se recuperó sola dice «se recuperó» aunque la hayan clasificado después; quién la clasificó
+// va aparte. Las vistas guardadas antes de que existiera `cierre` siguen con el texto de antes.
 export function textoEstado(vista) {
-  if (vista?.estado === "cerrado") return `Cerrada · ${vista.reconocidoPor || "se recuperó"}`;
-  return vista?.estado === "reconocido" ? "Activa · reconocida" : "Activa · sin reconocer";
+  if (vista?.estado !== "cerrado") return vista?.estado === "reconocido" ? "Activa · reconocida" : "Activa · sin reconocer";
+  if (!vista.cierre) return `Cerrada · ${vista.reconocidoPor || "se recuperó"}`;
+  const quien = vista.cierre === "operador" ? vista.reconocidoPor || "por un operador" : CIERRES[vista.cierre] ?? vista.cierre;
+  const clasifico = vista.clasificadoPor && vista.clasificadoPor !== quien ? ` · clasificada por ${vista.clasificadoPor}` : "";
+  return `Cerrada · ${quien}${clasifico}`;
 }
 
 export const textoClientes = (vista) => `${vista?.clientesAntes ?? "?"} → ${vista?.clientesAhora ?? "?"}`;
 
 export function textoDonde(vista) {
-  if (vista?.alcance === "torre" || vista?.alcance === "red") {
+  // Un incidente de red abarca varias torres: no hay un «de M AP».
+  if (vista?.alcance === "red") return `Toda la red · ${vista.apAfectados} AP`;
+  if (vista?.alcance === "torre") {
     return vista.apTorre != null ? `${vista.nombre} · ${vista.apAfectados} de ${vista.apTorre} AP` : `${vista.nombre} · ${vista.apAfectados} AP`;
   }
   return vista?.torre ? `${vista.nombre} · ${vista.torre}` : `${vista?.nombre}`;

@@ -14,7 +14,7 @@ import QueCambio from "../componentes/QueCambio.jsx";
 import TablaClientes from "../componentes/TablaClientes.jsx";
 import TablaSerie from "../componentes/TablaSerie.jsx";
 import { useApi } from "../hooks/useApi.js";
-import { etiquetaCausa, etiquetasCambio, filasClientes, marcasDeAlarma, rangoAlarma, seriesAlarma, textoParcial, textoSinAlarma } from "../utils/alarma.js";
+import { etiquetaCausa, etiquetasCambio, filasClientes, marcasDeAlarma, rangoAlarma, seriesAlarma, textoCompactada, textoParcial, textoSinAlarma } from "../utils/alarma.js";
 import {
   CLASES, episodiosConEvidencia, fechaLocal, itemsEpisodios, resumenClientes, textoAfirmar, textoInicio, textoRepeticiones, textoRepite, urlCsv, duracion,
 } from "../utils/evento.js";
@@ -129,6 +129,8 @@ export default function Alarma() {
           <p role="status" className="flex items-center gap-2 text-sm text-secundario"><Loader2 aria-hidden="true" size={16} className="animate-spin" />Cargando</p>
         ) : noArmada ? (
           <p role="status" className="rounded-lg border border-borde bg-fondo p-3 text-sm text-secundario">{textoSinAlarma(e.inicioTs, Date.now())}</p>
+        ) : textoCompactada(al) ? (
+          <p role="status" className="rounded-lg border border-borde bg-fondo p-3 text-sm text-secundario">{textoCompactada(al)}</p>
         ) : alarma.error ? (
           <div role="alert" className="rounded-lg border border-critico p-3 text-sm">
             <p className="text-critico-texto">No se pudo cargar la línea de tiempo: {alarma.error.message}</p>

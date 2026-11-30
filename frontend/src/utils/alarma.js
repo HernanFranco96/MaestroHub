@@ -267,6 +267,11 @@ const GRACIA_ARMADO_MS = 25 * 60 * MIN;
 
 // Texto cuando la alarma no existe (404). Un evento reciente puede estar a la espera del armador (pasa cada 5 min); uno
 // de hace más de 25 h ya no se va a armar. `ahora` entra por parámetro: este módulo no lee el reloj.
+// Alarma vieja a la que la retención ya le borró la línea de tiempo y los clientes (backend: compactarAlarmasViejas).
+export function textoCompactada(alarma) {
+  return alarma?.compactada === true ? "Alarma de más de 90 días: la línea de tiempo y el detalle de clientes ya no se guardan. Queda el resumen." : null;
+}
+
 export function textoSinAlarma(inicioTs, ahora) {
   if (Number.isFinite(inicioTs) && ahora - inicioTs > GRACIA_ARMADO_MS) return "Sin línea de tiempo guardada para este evento";
   return "La línea de tiempo se está armando. Se completa sola en unos minutos.";

@@ -14,6 +14,18 @@ const ABIERTOS = ["abierto", "reconocido"];
 // Lo que pesa: las listas no lo traen.
 export const SIN_SERIES = { ap: 0, metricas: 0, clientes: 0, transiciones: 0, "evento.episodios": 0 };
 
+// Retención: sin TTL a propósito (el resumen se guarda siempre), pero a los DIAS_DETALLE_ALARMAS de iniciada una alarma
+// cerrada se le borra lo que pesa (series del AP, métricas, clientes, transiciones y episodios: ~600 KB por alarma, unos
+// 55 MB por día) y queda marcada `compactada`. Usa el índice de inicioTs.
+export const DIAS_DETALLE_ALARMAS = 90;
+export async function compactarAlarmasViejas({ ahora = Date.now(), dias = DIAS_DETALLE_ALARMAS } = {}) {
+  const r = await Alarma.collection.updateMany(
+    { inicioTs: { $lt: ahora - dias * 86400000 }, cerrada: true, compactada: { $ne: true } },
+    { $unset: { ap: "", metricas: "", clientes: "", transiciones: "", "evento.episodios": "" }, $set: { compactada: true, compactadaTs: ahora } },
+  );
+  return r.modifiedCount;
+}
+
 export async function asegurarIndicesAlarmas() {
   await Alarma.createIndexes();
 }

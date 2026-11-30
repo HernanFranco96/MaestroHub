@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   CAUSAS, MOTIVOS, clienteSeries, cuerpoReconocer, etiquetasCambio, filasClientes, guardarClasificacion, reconocerConClasificacion,
-  seriesAlarma, textoMotivo, textoParcial, textoSinAlarma,
+  seriesAlarma, textoCompactada, textoMotivo, textoParcial, textoSinAlarma,
 } from "./alarma.js";
 import { METRICAS_AP } from "./metricas.js";
 
@@ -217,4 +217,11 @@ test("textoSinAlarma: reciente se está armando; con más de 25 h, sin línea de
   assert.match(textoSinAlarma(ahora - 25 * HORA, ahora), /se está armando/); // justo 25 h: todavía reciente
   assert.equal(textoSinAlarma(ahora - 25 * HORA - 1, ahora), "Sin línea de tiempo guardada para este evento");
   assert.match(textoSinAlarma(null, ahora), /se está armando/); // sin inicio no se afirma nada
+});
+
+test("textoCompactada: solo para las alarmas viejas a las que se les borró el detalle", () => {
+  assert.equal(textoCompactada({ compactada: true }), "Alarma de más de 90 días: la línea de tiempo y el detalle de clientes ya no se guardan. Queda el resumen.");
+  assert.equal(textoCompactada({ compactada: false }), null);
+  assert.equal(textoCompactada({}), null);
+  assert.equal(textoCompactada(null), null);
 });

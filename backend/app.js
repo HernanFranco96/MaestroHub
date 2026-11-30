@@ -30,6 +30,7 @@ import { crearRutaSesion } from "./src/rutas/sesion.js";
 import { crearRutaUsuarios } from "./src/rutas/usuarios.js";
 import * as reposAlarmas from "./src/repos/alarmas.js";
 import { crearArmadorAlarmas } from "./src/alarmas/armador.js";
+import { crearRetencionAlarmas } from "./src/alarmas/retencion.js";
 
 const PORT = Number(process.env.PORT) || 3000;
 // Fuera de Docker solo escucha en local; compose fija HOST=0.0.0.0 porque dentro del contenedor tiene que atender en todas las interfaces.
@@ -92,6 +93,8 @@ const colector = crearColector({
 const armadorAlarmas = crearArmadorAlarmas({
   repos: { ...reposEventos, ...reposLecturas, ...reposAlarmas }, dirRondas: process.env.GRABAR_RONDAS || undefined, logger, leerConfig: servicioConfig.obtener,
 });
+// Retención: a los 90 días las alarmas cerradas pierden las series y el detalle de clientes (queda el resumen).
+const retencionAlarmas = crearRetencionAlarmas({ repos: reposAlarmas, logger });
 
 app.disable("x-powered-by");
 // Un solo proxy delante (Nginx, o Vite en desarrollo): req.ip es la IP que vio él, no lo que mande el cliente en
@@ -118,12 +121,14 @@ server.listen(PORT, HOST, () => {
   logger.info(`API escuchando en ${HOST}:${PORT}`);
   colector.iniciar();
   armadorAlarmas.iniciar();
+  retencionAlarmas.iniciar();
 });
 
 let cerrando = false;
 async function cerrar(senal) {
   if (cerrando) return;
   cerrando = true;
+  retencionAlarmas.detener();
   logger.info(`${senal}: deteniendo colector y armador de alarmas, y cerrando conexiones`);
   // docker stop da 10 s: no se espera más de 3 s a la ronda en curso.
   await Promise.race([Promise.all([colector.detener(), armadorAlarmas.detener()]), new Promise((r) => setTimeout(r, 3000))]);

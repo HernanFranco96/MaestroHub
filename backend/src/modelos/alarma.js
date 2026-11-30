@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 
-// Alarma guardada: copia de lo que pasó alrededor de un evento (AP y clientes), _id = id del evento. Sin TTL: no vence.
+// Alarma guardada: copia de lo que pasó alrededor de un evento (AP y clientes), _id = id del evento. Sin TTL: no vence,
+// pero a los 90 días pierde el detalle y queda el resumen (repos/alarmas.js compactarAlarmasViejas, alarmas/retencion.js).
 // El documento lo escribe repos/alarmas.js con el driver nativo; el esquema solo declara los índices.
 const esquema = new mongoose.Schema(
   { _id: String, mac: String, torre: String, inicioTs: Number, cerrada: Boolean, clasificacion: mongoose.Schema.Types.Mixed },

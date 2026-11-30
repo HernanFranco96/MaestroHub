@@ -56,7 +56,7 @@ describe("repos/reportesNoc resumenPeriodo", { skip: motivoSalto }, () => {
   it("totales exactos: sin prolongadas ni alarmas solo de AP excluidos (RF 1)", async () => {
     const r = await pedir();
     // a1, a2, a3, a7, a8
-    assert.deepEqual(r.totales, { alarmas: 5, clientesAfectados: 54 + 6 + 10 + 4, torres: 2, sinClasificar: 2 });
+    assert.deepEqual(r.totales, { alarmas: 5, clientesAfectados: 54 + 6 + 10 + 4, torres: 2, aps: 10, sinClasificar: 2 });
     assert.equal(r.desde, DESDE);
     assert.equal(r.hasta, HASTA);
   });
@@ -115,7 +115,7 @@ describe("repos/reportesNoc resumenPeriodo", { skip: motivoSalto }, () => {
 
   it("período vacío: ceros y arrays vacíos (RF 5)", async () => {
     const r = await R.resumenPeriodo({ desde: HASTA + 30 * DIA, hasta: HASTA + 31 * DIA, excluidos: new Set() });
-    assert.deepEqual(r.totales, { alarmas: 0, clientesAfectados: 0, torres: 0, sinClasificar: 0 });
+    assert.deepEqual(r.totales, { alarmas: 0, clientesAfectados: 0, torres: 0, aps: 0, sinClasificar: 0 });
     assert.deepEqual([r.torres, r.aps, r.causas, r.tipos], [[], [], [], []]);
     assert.deepEqual(r.horas, new Array(24).fill(0));
   });

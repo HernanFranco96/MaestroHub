@@ -38,7 +38,7 @@ export async function resumenPeriodo({ desde, hasta, red = null, excluidos = new
   const fuera = new Set([...excluidos].map((m) => String(m).toUpperCase()));
   const excluido = (mac) => fuera.has(String(mac).toUpperCase());
 
-  const totales = { alarmas: 0, clientesAfectados: 0, torres: 0, sinClasificar: 0 };
+  const totales = { alarmas: 0, clientesAfectados: 0, torres: 0, aps: 0, sinClasificar: 0 };
   const torres = new Map();
   const aps = new Map();
   const causas = new Map();
@@ -85,6 +85,7 @@ export async function resumenPeriodo({ desde, hasta, red = null, excluidos = new
   }
 
   totales.torres = torres.size;
+  totales.aps = aps.size;
   return {
     desde, hasta, totales,
     torres: [...torres.values()]

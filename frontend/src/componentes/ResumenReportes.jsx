@@ -179,7 +179,7 @@ function Contenido({ d, rango, red, aps }) {
               <BotonPedido nombre={`la torre ${x.torre}`} ocupado={ocupado(`torre:${x.torre}`)} onClick={() => deTorre(x.torre)} />
             </>
           )} />
-        <Ranking titulo="AP que más se caen" lista={d.aps.map((x) => ({ clave: x.mac, item: x }))} totalDistintos={0}
+        <Ranking titulo="AP que más se caen" lista={d.aps.map((x) => ({ clave: x.mac, item: x }))} totalDistintos={t.aps}
           vacio={vacio ?? "Ningún AP con alarmas en este período."}
           fila={(x, n) => (
             <>

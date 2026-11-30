@@ -62,7 +62,9 @@ function ultimas(alarmas, mac) {
   return filas.length ? `Últimas: ${filas.join(" · ")}` : null;
 }
 
-const enlace = (origen, filtro, { desde, hasta }) => `Ver en Vigía: ${origen}/alarmas?${filtro}&desde=${encodeURIComponent(desde)}&hasta=${encodeURIComponent(hasta)}`;
+const ymd = (ts) => `${new Date(ts).getFullYear()}-${pad(new Date(ts).getMonth() + 1)}-${pad(new Date(ts).getDate())}`;
+// La página de Alarmas toma las fechas como AAAA-MM-DD (hora local): con ms las ignoraría y mostraría todo.
+const enlace = (origen, filtro, { desde, hasta }) => `Ver en Vigía: ${origen}/alarmas?${filtro}&desde=${ymd(desde)}&hasta=${ymd(hasta)}`;
 const lineaPeriodo = (periodo, n, clientes) => `Período: ${dm(periodo.desde)} – ${dm(periodo.hasta)} · ${plural(n, "alarma", "alarmas")} · ${clientes} clientes afectados en total`;
 const dondeTexto = (torre, red) => [torre ? `torre ${torre}` : null, red ? `red ${red}` : null].filter(Boolean).join(", ");
 

@@ -31,7 +31,8 @@ test("textoPedidoAp sigue el ejemplo de la spec", () => {
   assert.equal(l[3], "Motivo probable más frecuente: Interferencia o canal saturado (5 de 9)");
   assert.equal(l[4], "Clasificación del NOC: Radio / AP (4), sin clasificar (5)");
   assert.equal(l[5], "Últimas: 30/11 13:50 (41 → 25, Media) · 29/11 16:17 (34 → 13, Alta) · 28/11 10:00 (50 → 30, Media) · 27/11 09:05 (40 → 20, Media) · 26/11 08:00 (30 → 10, Info)");
-  const url = `http://10.10.131.114:8081/alarmas?mac=${encodeURIComponent(ap.mac)}&desde=${periodo.desde}&hasta=${periodo.hasta}`;
+  // La página de Alarmas toma las fechas como AAAA-MM-DD: con ms las ignora y mostraría todo.
+  const url = `http://10.10.131.114:8081/alarmas?mac=${encodeURIComponent(ap.mac)}&desde=2026-11-23&hasta=2026-11-30`;
   assert.equal(l[6], `Ver en Vigía: ${url}`);
   assert.equal(l.length, 7);
 });
@@ -76,7 +77,7 @@ test("textoPedidoTorre lista hasta 20 AP y dice «y 5 más»", () => {
   assert.equal(l[i + 20], "- AP19 · IP 10.0.0.19 · 6 alarmas");
   assert.equal(l[i + 21], "… y 5 más");
   assert.match(txt, /Motivo probable más frecuente: AP sin respuesta \(\d+ de \d+\)/);
-  assert.match(txt, /\nVer en Vigía: http:\/\/h\/alarmas\?torre=Aguas&desde=\d+&hasta=\d+$/);
+  assert.match(txt, /\nVer en Vigía: http:\/\/h\/alarmas\?torre=Aguas&desde=2026-11-23&hasta=2026-11-30$/);
 });
 
 test("textoPedidoTorre con 20 AP o menos no dice «y N más»; el enlace codifica la torre", () => {

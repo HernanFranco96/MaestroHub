@@ -120,7 +120,7 @@ export default function Alarma() {
           <dd className="numero text-lg font-semibold">AP {textoRepeticiones(e.repeticionesPrevias?.ap30d)}{e.torre && <> · torre {textoRepeticiones(e.repeticionesPrevias?.torre30d)}</>}</dd>
           <dd className="flex flex-wrap gap-x-3 text-xs">
             <Link to={`/ap/${encodeURIComponent(e.mac)}`} className="underline underline-offset-2">Ver AP</Link>
-            {e.torre && <Link to={`/reportes?torre=${encodeURIComponent(e.torre)}`} className="underline underline-offset-2">Ver en Reportes</Link>}
+            {e.torre && <Link to={`/reportes?vista=avanzado&torre=${encodeURIComponent(e.torre)}`} className="underline underline-offset-2">Ver en Reportes</Link>}
           </dd>
         </div>
       </dl>

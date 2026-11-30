@@ -42,7 +42,7 @@ export default function Incidente() {
         <Cifra titulo="Clientes afectados" ayuda="Suma de los clientes que cayeron en todos los AP del incidente.">{textoClientesIncidente(i.clientesAfectados)}</Cifra>
         <Cifra titulo="AP afectados">{aps.length}</Cifra>
         {alcance === "torre" && (
-          <Cifra titulo="Incidentes de la torre en 30 días" ayuda="Incluye este." detalle={<Link to={`/reportes?torre=${encodeURIComponent(i.clave)}`} className="underline underline-offset-2">Ver en Reportes</Link>}>
+          <Cifra titulo="Incidentes de la torre en 30 días" ayuda="Incluye este." detalle={<Link to={`/reportes?vista=avanzado&torre=${encodeURIComponent(i.clave)}`} className="underline underline-offset-2">Ver en Reportes</Link>}>
             {textoRepeticiones(i.repeticionesPrevias?.torre30d)}
           </Cifra>
         )}

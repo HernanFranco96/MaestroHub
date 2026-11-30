@@ -11,6 +11,9 @@ const MAX_EVENTOS = 2000;
 const MAX_TOTAL = 100000;
 const ACTIVOS = ["abierto", "reconocido"];
 const col = (nombre = "alarmas_vista") => mongoose.connection.db.collection(nombre);
+// La lista negra no distingue mayúsculas (como enListaNegra / variantesMac de las rutas).
+const mayus = (mac) => String(mac).toUpperCase();
+const variantes = (macs) => [...new Set([...macs].flatMap((m) => [mayus(m), String(m).toLowerCase()]))];
 
 export async function asegurarIndicesVistas() {
   const c = col();
@@ -46,7 +49,8 @@ async function leerUnidad(id) {
   return ev ? { unidad: ev, eventos: [ev] } : null;
 }
 
-// Solo lo que hace falta de las alarmas de estos eventos: nunca sus series.
+// Solo lo que hace falta de las alarmas de estos eventos: nunca sus series. `usuario` es quien la reconoció (o, si nadie, quien
+// la clasificó); `clasificadoPor`, quien la clasificó.
 async function leerClasificaciones(ids) {
   const mapa = new Map();
   if (!ids.length) return mapa;
@@ -56,15 +60,16 @@ async function leerClasificaciones(ids) {
     }).toArray();
   for (const a of filas) {
     const causa = a.clasificacion?.causa ?? null;
-    const usuario = a.reconocidoPor ?? a.clasificacion?.usuario ?? null;
-    if (causa || usuario) mapa.set(a._id, { causa, usuario });
+    const clasificadoPor = a.clasificacion?.usuario ?? null;
+    const usuario = a.reconocidoPor ?? clasificadoPor;
+    if (causa || usuario) mapa.set(a._id, { causa, usuario, clasificadoPor });
   }
   return mapa;
 }
 
-async function contarApsDeTorre(torre, excluidos) {
+async function contarApsDeTorre(torre, negros) {
   if (!torre) return null;
-  return col("aps").countDocuments({ torre, _id: { $nin: [...excluidos] } }, { limit: MAX_EVENTOS, maxTimeMS: MAX_TIME_MS });
+  return col("aps").countDocuments({ torre, _id: { $nin: variantes(negros) } }, { limit: MAX_EVENTOS, maxTimeMS: MAX_TIME_MS });
 }
 
 // Un AP activo sin dato en `clientesPorMac` está «desconocido»: se queda con lo que la vista ya tenía de esa MAC.
@@ -76,8 +81,10 @@ function mezclarClientes(clientesPorMac, previa) {
 }
 
 // Rearma la vista de la unidad de cada id (evento o incidente) y la guarda. Devuelve cuántas escribió.
-export async function refrescarVistas({ ids, clientesPorMac, excluidos = new Set(), ahora }) {
-  const unidades = new Set();
+// `unidades`: ids que ya son de una unidad (los de idsActivos): no se resuelven con unidadDe.
+export async function refrescarVistas({ ids, unidades: yaUnidades = [], clientesPorMac, excluidos = new Set(), ahora }) {
+  const negros = new Set([...excluidos].map(mayus));
+  const unidades = new Set(yaUnidades);
   for (const id of ids ?? []) {
     const u = await unidadDe(id);
     if (u) unidades.add(u);
@@ -85,10 +92,20 @@ export async function refrescarVistas({ ids, clientesPorMac, excluidos = new Set
     if (u && u !== id) await col().deleteOne({ _id: id });
   }
   let escritas = 0;
+  // El Set también recorre lo que se le agrega mientras se itera (el incidente de un evento que se sumó a uno).
   for (const id of unidades) {
     const leida = await leerUnidad(id);
     if (!leida) continue;
-    const eventos = leida.eventos.filter((e) => !excluidos.has(e.mac));
+    // Una vista activa de un evento que ya entró en un incidente: se borra y se rearma la del incidente.
+    if (!Array.isArray(leida.unidad.eventoIds) && leida.unidad.incidenteId) {
+      const padre = await col("incidentes").findOne({ _id: leida.unidad.incidenteId }, { projection: { _id: 1 }, maxTimeMS: MAX_TIME_MS });
+      if (padre) {
+        await col().deleteOne({ _id: id });
+        unidades.add(padre._id);
+        continue;
+      }
+    }
+    const eventos = leida.eventos.filter((e) => !negros.has(mayus(e.mac)));
     if (!eventos.length) {
       await col().deleteOne({ _id: id });
       continue;
@@ -98,12 +115,15 @@ export async function refrescarVistas({ ids, clientesPorMac, excluidos = new Set
     // Los eventos del incidente ya no tienen vista suelta.
     if (incidente) await col().deleteMany({ _id: { $in: eventos.map((e) => e._id), $ne: id } });
     const previa = await col().findOne({ _id: id }, { projection: { aps: 1 }, maxTimeMS: MAX_TIME_MS });
-    const torre = (incidente && unidad.alcance === "torre" ? unidad.clave : null) ?? eventos.find((e) => e.torre)?.torre ?? null;
+    // Un incidente de red no tiene torre: no se cuenta el total de AP de una torre cualquiera.
+    const torre = incidente && unidad.alcance === "red"
+      ? null
+      : (incidente && unidad.alcance === "torre" ? unidad.clave : null) ?? eventos.find((e) => e.torre)?.torre ?? null;
     const vista = armarVista({
       unidad: { ...unidad, ...(incidente ? { eventoIds: eventos.map((e) => e._id) } : {}) },
       eventos,
       clientesPorMac: mezclarClientes(clientesPorMac, previa),
-      apsDeTorre: await contarApsDeTorre(torre, excluidos),
+      apsDeTorre: await contarApsDeTorre(torre, negros),
       clasificaciones: await leerClasificaciones(eventos.map((e) => e._id)),
       ahora,
     });

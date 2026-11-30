@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { GRAVEDADES, motivoDe, motivoDeGrupo, causaSugerida, esTorreSinContacto, tipoDe, gravedadDe, armarVista } from "../src/alarmas/vista.js";
+import { ROTULO_YA_CAIDOS } from "../src/comparador/agrupador.js";
 
 describe("motivoDe", () => {
   it("reinicio por aumento de rebCnt", () => {
@@ -139,5 +140,35 @@ describe("armarVista", () => {
     assert.equal(v.causa, "corte_luz");
     assert.equal(v.gravedad, "info");
     assert.equal(v.reconocidoPor, "ana");
+  });
+  it("incidente de torre con rótulo de advertencia: el nombre es la torre y el rótulo va aparte", () => {
+    const eventos = [evento(1, 20), evento(2, 30)];
+    const unidad = { _id: "inc1", alcance: "torre", clave: "Torre A", rotulo: ROTULO_YA_CAIDOS, estado: "abierto", inicioTs: 1, eventoIds: eventos.map((e) => e._id) };
+    const v = armarVista({ unidad, eventos, clientesPorMac: new Map(), apsDeTorre: 4, clasificaciones: new Map(), ahora: AHORA });
+    assert.equal(v.nombre, "Torre A");
+    assert.equal(v.rotulo, ROTULO_YA_CAIDOS);
+    const sinRotulo = armarVista({ unidad: { ...unidad, rotulo: undefined }, eventos, clientesPorMac: new Map(), apsDeTorre: 4, clasificaciones: new Map(), ahora: AHORA });
+    assert.equal(sinRotulo.rotulo, null);
+  });
+  it("incidente de red: sin torre ni total de AP de una torre; nombre «Toda la red»", () => {
+    const eventos = [evento(1, 20), evento(2, 30, { torre: "Torre B" }), evento(3, 10, { torre: "Torre C" })];
+    const unidad = { _id: "red|1", alcance: "red", clave: "red", rotulo: "Posible falla de cnMaestro o de su enlace", estado: "abierto", inicioTs: 1, eventoIds: eventos.map((e) => e._id) };
+    const v = armarVista({ unidad, eventos, clientesPorMac: new Map(), apsDeTorre: null, clasificaciones: new Map(), ahora: AHORA });
+    assert.equal(v.alcance, "red");
+    assert.equal(v.nombre, "Toda la red");
+    assert.equal(v.rotulo, "Posible falla de cnMaestro o de su enlace");
+    assert.equal(v.torre, null);
+    assert.equal(v.apTorre, null);
+    assert.equal(v.apAfectados, 3);
+    assert.equal(v.todaLaTorre, false);
+  });
+  it("cierre y quién clasificó van aparte de quién reconoció", () => {
+    const e = evento(1, 30, { estado: "cerrado", finTs: 5, clientesAlCierre: 30, cierre: "recuperado" });
+    const cl = new Map([["m1|1", { causa: "radio_ap", usuario: null, clasificadoPor: "luis" }]]);
+    const v = armarVista({ unidad: e, eventos: [e], clientesPorMac: new Map(), apsDeTorre: 2, clasificaciones: cl, ahora: AHORA });
+    assert.equal(v.cierre, "recuperado");
+    assert.equal(v.clasificadoPor, "luis");
+    assert.equal(v.reconocidoPor, null);
+    assert.equal(v.rotulo, null);
   });
 });

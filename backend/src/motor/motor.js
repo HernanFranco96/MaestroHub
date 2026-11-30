@@ -11,7 +11,9 @@ import { crearCambiosIncidente, incidenteDeEvento } from "./cambiosIncidente.js"
 
 const ESTADO_CADA_MS = 300000;
 const PROLONGADO_MS = 86400000;
-const ROTULO_DUDA = "Posible falla de cnMaestro o de su enlace";
+export const ROTULO_DUDA = "Posible falla de cnMaestro o de su enlace";
+// Un refresco de vistas más lento que esto se registra (para medirlo en producción).
+const REFRESCO_VISTAS_LENTO_MS = 2000;
 const ARRANQUE_INTENTOS = 5;
 
 // aps = AP conocidos (como /api/ahora), no los que llegaron en esta ronda. Quien llama ya sacó a los de la lista negra
@@ -29,7 +31,10 @@ const tipoDeError = (error) => {
   return m ? { tipo: m[1] } : null;
 };
 
-export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, publicar, anillo, logger = loggerPorDefecto, esperaReintentoMs = 2000, refrescarVistas = async () => {} }) {
+export function crearMotor({
+  repos, umbrales = umbralesIniciales, leerConfig, publicar, anillo, logger = loggerPorDefecto, esperaReintentoMs = 2000, refrescarVistas = async () => {},
+  medirMs = () => performance.now(),
+}) {
   // Configuración vigente: umbrales, umbrales por modelo y lista negra (`excluidos`). Se relee al comienzo de cada ronda;
   // si la lectura falla o devuelve algo inservible se sigue con la última buena.
   let cfg = { umbrales, porModelo: {}, excluidos: [] };
@@ -320,7 +325,10 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
         if (a.enLinea === false) clientesPorMac.set(a.mac, 0);
         else if (typeof a.clientesOnline === "number") clientesPorMac.set(a.mac, a.clientesOnline);
       }
-      await refrescarVistas({ ids: alarmas.map((a) => a.id), clientesPorMac });
+      const t0 = medirMs();
+      const vistas = await refrescarVistas({ ids: alarmas.map((a) => a.id), clientesPorMac });
+      const ms = Math.round(medirMs() - t0);
+      if (ms > REFRESCO_VISTAS_LENTO_MS) logger.warn({ ms, ids: alarmas.length, vistas }, "Motor: el refresco de vistas tardó más de 2 s");
     } catch (err) {
       logger.error({ err }, "Motor: no se pudieron refrescar las vistas de alarmas");
     }

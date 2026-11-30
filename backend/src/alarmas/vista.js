@@ -129,6 +129,8 @@ const primero = (xs, f) => xs.map(f).find((x) => x != null) ?? null;
 export function armarVista({ unidad, eventos, clientesPorMac, apsDeTorre, clasificaciones, ahora }) {
   const esIncidente = Array.isArray(unidad.eventoIds);
   const alcance = esIncidente ? unidad.alcance : "ap";
+  // Un incidente de red abarca varias torres: no tiene torre ni un total de AP de «la» torre.
+  const deRed = alcance === "red";
   const cerrada = unidad.estado === "cerrado";
   const macs = [...new Set(eventos.map((e) => e.mac))];
 
@@ -145,7 +147,7 @@ export function armarVista({ unidad, eventos, clientesPorMac, apsDeTorre, clasif
   const clientesPerdidos = clientesAntes != null && clientesAhora != null ? Math.max(0, clientesAntes - clientesAhora) : null;
 
   const apAfectados = macs.length;
-  const apTorre = apsDeTorre ?? null;
+  const apTorre = deRed ? null : apsDeTorre ?? null;
   const todaLaTorre = alcance === "torre" && apTorre != null && apAfectados >= apTorre && apTorre >= 2;
   const torreSinContacto = esTorreSinContacto(eventos);
   const tipo = tipoDe({ torreSinContacto, todaLaTorre, clases: eventos.map((e) => e.clase) });
@@ -160,14 +162,17 @@ export function armarVista({ unidad, eventos, clientesPorMac, apsDeTorre, clasif
   return {
     _id: unidad._id,
     alcance,
-    torre: primero(eventos, (e) => e.torre) ?? (alcance === "torre" ? unidad.clave ?? null : null),
+    torre: deRed ? null : primero(eventos, (e) => e.torre) ?? (alcance === "torre" ? unidad.clave ?? null : null),
     red: primero(eventos, (e) => e.red),
-    nombre: esIncidente ? (unidad.rotulo || unidad.clave || null) : (unidad.nombreAp || unidad.mac),
+    nombre: esIncidente ? (deRed ? "Toda la red" : unidad.clave || null) : (unidad.nombreAp || unidad.mac),
+    // El rótulo del incidente es una advertencia (p. ej. «Posible falla de cnMaestro o de su enlace»), no un nombre.
+    rotulo: esIncidente ? unidad.rotulo || null : null,
     macs,
     eventoIds: eventos.map((e) => e._id),
     estado: unidad.estado,
     inicioTs: unidad.inicioTs,
     finTs: unidad.finTs ?? null,
+    cierre: unidad.cierre ?? null, // recuperado | sin_recuperacion | operador | excluido | absorbido
     clientesAntes,
     clientesAhora,
     clientesPerdidos,
@@ -182,6 +187,7 @@ export function armarVista({ unidad, eventos, clientesPorMac, apsDeTorre, clasif
     causaSugerida: causaSugerida(motivo.clave),
     causa,
     reconocidoPor: primero(eventos, (e) => clasificaciones?.get(e._id)?.usuario),
+    clasificadoPor: primero(eventos, (e) => clasificaciones?.get(e._id)?.clasificadoPor),
     aps,
     actualizada: ahora,
   };

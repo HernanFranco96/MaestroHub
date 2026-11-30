@@ -24,11 +24,11 @@ const apM = (mac, clientes, o = {}) => ({
 });
 const identidad = (mac, torre = "T1") => ({ mac, nombre: `AP ${mac}`, ip: "10.0.0.1", modelo: "F300", firmware: "4.7", torre, red: "R", serie: "S" });
 
-function nuevo({ over = {}, anillo = crearAnilloSm(10), logger = mudo, publicar, leerConfig, refrescarVistas } = {}) {
+function nuevo({ over = {}, anillo = crearAnilloSm(10), logger = mudo, publicar, leerConfig, refrescarVistas, medirMs } = {}) {
   const pub = [];
   const motor = crearMotor({
     repos: { ...R, ...E, leerEvento: async () => { throw new Error("la ronda no debe leer el evento completo"); }, ...over },
-    umbrales, anillo, logger, esperaReintentoMs: 1, leerConfig, ...(refrescarVistas ? { refrescarVistas } : {}),
+    umbrales, anillo, logger, esperaReintentoMs: 1, leerConfig, ...(refrescarVistas ? { refrescarVistas } : {}), ...(medirMs ? { medirMs } : {}),
     publicar: publicar ?? ((ev, d) => { pub.push([ev, d]); }),
   });
   return {
@@ -1636,6 +1636,24 @@ describe("motor", { skip: motivoSalto }, () => {
       assert.equal(m.get("A1"), 7);
       assert.equal(m.get("A2"), 0);
       assert.equal(m.has("A3"), false);
+    });
+
+    it("un refresco de vistas de más de 2 s se registra con la duración y la cantidad de ids; uno rápido no", async () => {
+      const avisos = [];
+      const logger = { ...mudo, warn: (...a) => avisos.push(a) };
+      let t = 0;
+      let paso = 100;
+      const ctx = nuevo({ logger, refrescarVistas: async () => 3, medirMs: () => (t += paso) });
+      await caer(ctx, "A1");
+      const MSJ = "Motor: el refresco de vistas tardó más de 2 s";
+      assert.ok(!avisos.some(([, m]) => m === MSJ));
+      paso = 2500;
+      await ronda(ctx, T0 + 3 * DIA, [apM("A1", 5)]);
+      const w = avisos.find(([, m]) => m === MSJ);
+      assert.ok(w);
+      assert.equal(w[0].ms, 2500);
+      assert.equal(typeof w[0].ids, "number");
+      assert.equal(w[0].vistas, 3);
     });
 
     it("si refrescarVistas lanza, la alarma se emite, la ronda devuelve { salud } y se registra el error", async () => {

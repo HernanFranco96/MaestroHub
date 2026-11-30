@@ -5,6 +5,7 @@ import { conectarMongoPrueba } from "./conectarMongo.js";
 
 const motivoSalto = await conectarMongoPrueba();
 const R = motivoSalto ? null : await import("../src/repos/vistas.js");
+const { ROTULO_DUDA } = motivoSalto ? {} : await import("../src/motor/motor.js");
 
 const AHORA = 2_000_000;
 const [macA, macB, macC, macX] = ["AA:00:00:00:00:01", "AA:00:00:00:00:02", "AA:00:00:00:00:03", "AA:00:00:00:00:99"];
@@ -26,7 +27,7 @@ describe("repos/vistas", { skip: motivoSalto }, () => {
     ]);
     await col("eventos").insertMany([macA, macB, macC].map((m) => evento(m)));
     await col("incidentes").insertOne({
-      _id: INC, alcance: "torre", clave: "T1", rotulo: "Torre T1", estado: "abierto", inicioTs: 1000,
+      _id: INC, alcance: "torre", clave: "T1", rotulo: ROTULO_DUDA, estado: "abierto", inicioTs: 1000,
       eventoIds: [macA, macB, macC].map((m) => `${m}|1000`),
     });
     await col("alarmas").insertOne({ _id: `${macA}|1000`, ap: { pesado: "x" }, clasificacion: { causa: "radio_ap", usuario: "ana" }, reconocidoPor: "ana" });
@@ -51,7 +52,60 @@ describe("repos/vistas", { skip: motivoSalto }, () => {
     assert.equal(v.gravedad, "critica");
     assert.equal(v.causa, "radio_ap");
     assert.equal(v.reconocidoPor, "ana");
+    assert.equal(v.clasificadoPor, "ana");
     assert.equal(v.fecha.getTime(), 1000);
+    // El rótulo es una advertencia, no el nombre de la torre.
+    assert.equal(v.nombre, "T1");
+    assert.equal(v.rotulo, "Posible falla de cnMaestro o de su enlace");
+  });
+
+  it("lista negra sin distinguir mayúsculas: el AP excluido no cuenta en la torre ni en la vista", async () => {
+    const n = await R.refrescarVistas({ ids: [INC], clientesPorMac: new Map(), excluidos: new Set([macX.toLowerCase(), macC.toLowerCase()]), ahora: AHORA });
+    assert.equal(n, 1);
+    const [v] = await R.leerVistas([INC]);
+    assert.equal(v.apTorre, 2);
+    assert.deepEqual(v.macs.sort(), [macA, macB]);
+    // Se vuelve a dejar como estaba para las pruebas siguientes.
+    await R.refrescarVistas({ ids: [INC], clientesPorMac: new Map([[macA, 0], [macB, 1], [macC, 2]]), excluidos: new Set([macX]), ahora: AHORA });
+  });
+
+  it("incidente de red: sin torre ni total de AP de una torre", async () => {
+    const RED = "red|red|1000";
+    const evs = [evento("DD:00:00:00:00:01", { torre: "T1", incidenteId: RED }), evento("DD:00:00:00:00:02", { torre: "T2", incidenteId: RED })];
+    await col("eventos").insertMany(evs);
+    await col("incidentes").insertOne({ _id: RED, alcance: "red", clave: "red", rotulo: ROTULO_DUDA, estado: "abierto", inicioTs: 1000, eventoIds: evs.map((e) => e._id) });
+    assert.equal(await R.refrescarVistas({ ids: [RED], clientesPorMac: new Map(), excluidos: new Set(), ahora: AHORA }), 1);
+    const [v] = await R.leerVistas([RED]);
+    assert.equal(v.torre, null);
+    assert.equal(v.apTorre, null);
+    assert.equal(v.nombre, "Toda la red");
+    assert.equal(v.apAfectados, 2);
+    await col("alarmas_vista").deleteOne({ _id: RED });
+    await col("incidentes").deleteOne({ _id: RED });
+    await col("eventos").deleteMany({ _id: { $in: evs.map((e) => e._id) } });
+  });
+
+  it("unidades: los ids que ya son unidades se rearman sin resolverlos de nuevo", async () => {
+    const n = await R.refrescarVistas({ ids: [], unidades: [INC], clientesPorMac: null, excluidos: new Set([macX]), ahora: AHORA + 3 });
+    assert.equal(n, 1);
+    assert.equal((await R.leerVistas([INC]))[0].actualizada, AHORA + 3);
+  });
+
+  it("unidades: una vista activa de un evento que ya entró en un incidente se borra y se rearma la del incidente", async () => {
+    const ev = evento("EE:00:00:00:00:01", { incidenteId: undefined });
+    await col("eventos").insertOne(ev);
+    await R.refrescarVistas({ ids: [ev._id], clientesPorMac: null, ahora: AHORA });
+    assert.equal((await R.leerVistas([ev._id])).length, 1);
+    await col("eventos").updateOne({ _id: ev._id }, { $set: { incidenteId: INC } });
+    await col("incidentes").updateOne({ _id: INC }, { $push: { eventoIds: ev._id } });
+    await R.refrescarVistas({ ids: [], unidades: [ev._id], clientesPorMac: null, excluidos: new Set([macX]), ahora: AHORA + 4 });
+    assert.deepEqual(await R.leerVistas([ev._id]), []);
+    const [v] = await R.leerVistas([INC]);
+    assert.equal(v.actualizada, AHORA + 4);
+    assert.ok(v.eventoIds.includes(ev._id));
+    await col("incidentes").updateOne({ _id: INC }, { $pull: { eventoIds: ev._id } });
+    await col("eventos").deleteOne({ _id: ev._id });
+    await R.refrescarVistas({ ids: [], unidades: [INC], clientesPorMac: null, excluidos: new Set([macX]), ahora: AHORA + 4 });
   });
 
   it("clientesPorMac sin una MAC activa conserva el ahora anterior de esa MAC", async () => {

@@ -78,7 +78,8 @@ const servicioConfig = crearServicioConfig({ repos: reposConfig });
 // (para que el tiempo y la gravedad no queden viejos); las rutas solo la unidad que tocó el operador.
 const excluidosVistas = async () => new Set(((await servicioConfig.obtener()).excluidos ?? []).map((m) => String(m).toUpperCase()));
 const refrescarVistasDe = async (args) => reposVistas.refrescarVistas({ ...args, excluidos: await excluidosVistas(), ahora: Date.now() });
-const refrescarVistasMotor = async (args) => refrescarVistasDe({ ...args, ids: [...new Set([...args.ids, ...(await reposVistas.idsActivos())])] });
+// Los de idsActivos ya son unidades: van aparte para no resolverlos de nuevo con unidadDe.
+const refrescarVistasMotor = async (args) => refrescarVistasDe({ ...args, unidades: await reposVistas.idsActivos() });
 const motor = crearMotor({ repos: { ...repos, ...reposEventos }, umbrales, leerConfig: servicioConfig.obtener, publicar, anillo, refrescarVistas: refrescarVistasMotor });
 try {
   await motor.reconstruir();

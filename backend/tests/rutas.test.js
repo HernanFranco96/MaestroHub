@@ -364,6 +364,17 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
       assert.equal((await porMac())[M(1)].estado, "sin_datos");
     });
 
+    it("muestra de mas de una hora o sin enLinea: sin_datos y sin clientes", async () => {
+      const h = Math.floor((NOW - H) / H) * H;
+      await sembrarEstado(M(1), h, h);
+      await sembrarEstado(M(2), NOW - MIN, NOW - MIN, () => ({ enLinea: null, clientes: 6 }));
+      const b = await porMac();
+      assert.equal(b[M(1)].estado, "sin_datos");
+      assert.equal(b[M(1)].clientes, null);
+      assert.equal(b[M(2)].estado, "sin_datos");
+      assert.equal(b[M(2)].clientes, null);
+    });
+
     it("alarma activa gana aunque este en linea; prolongada no marca", async () => {
       await sembrarEstado(M(1), NOW - MIN, NOW);
       await sembrarEstado(M(2), NOW - MIN, NOW);

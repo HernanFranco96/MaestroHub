@@ -125,7 +125,7 @@ export async function leerEstadosGrilla(ts) {
 // muestras. Devuelve Map<mac en mayúsculas, { ts, clientes, enLinea }>; un AP sin muestra en la ventana no aparece.
 export async function leerUltimosEstados(ts) {
   const docs = await EstadoAp.collection
-    .find({ hora: { $gte: new Date(inicioHora(ts - HORA_MS)) } }, { projection: { mac: 1, m: 1 }, limit: 10000, maxTimeMS: MAX_TIME_MS })
+    .find({ hora: { $gte: new Date(inicioHora(ts - HORA_MS)) } }, { projection: { mac: 1, m: { $slice: -20 } }, limit: 10000, maxTimeMS: MAX_TIME_MS })
     .toArray();
   const mapa = new Map();
   for (const d of docs) {

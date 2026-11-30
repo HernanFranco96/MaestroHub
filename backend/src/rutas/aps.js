@@ -5,6 +5,7 @@ import {
 } from "./comun.js";
 import loggerPorDefecto from "../config/logger.js";
 
+const HORA_MS = 3600000;
 const DIA_MS = 86400000;
 const MAX_RANGO_MS = 30 * DIA_MS;
 const MAX_PUNTOS = 1000;
@@ -53,11 +54,13 @@ export function crearRutaAps({ repos, leerConfig, ahora = () => Date.now(), logg
     const negro = enListaNegra(listaNegra);
     const lista = identidades.filter((a) => !negro(a._id)).map((a) => {
       const clave = String(a._id).toUpperCase();
-      const u = ultimos.get(clave);
+      // Una muestra de más de una hora no cuenta (RF 3): sin muestra reciente, sin datos.
+      const previa = ultimos.get(clave);
+      const u = previa && previa.ts >= t - HORA_MS ? previa : null;
       const alarmaActiva = activas.has(clave);
       // Alarma > sin contacto > en línea > sin datos (sin muestra reciente nunca se presenta como en línea).
       const estado = alarmaActiva ? "alarma" : !u ? "sin_datos" : u.enLinea === false ? "sin_contacto" : u.enLinea === true ? "en_linea" : "sin_datos";
-      const clientes = u && u.enLinea !== false ? u.clientes : null;
+      const clientes = u?.enLinea === true ? u.clientes : null;
       return { ...publica(a), estado, clientes, alarmas7d: conteo.get(clave) ?? 0, alarmaActiva };
     });
     lista.sort((a, b) => (a.nombre ?? a.mac).localeCompare(b.nombre ?? b.mac, "es"));

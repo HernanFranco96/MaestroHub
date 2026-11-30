@@ -228,6 +228,31 @@ describe("armador de alarmas", { skip: motivoSalto }, () => {
     }
   });
 
+  it("con el índice grabado no lee ninguna ronda entera y arma lo mismo", async () => {
+    const aps = ["APX0", "APX1"];
+    for (const mac of aps) await evento(mac, T);
+    for (let k = 0; k < 30; k++) {
+      const ts = T - 20 * S + k * S;
+      const equipos = [];
+      for (const mac of aps) {
+        equipos.push(apCrudo(mac));
+        for (let j = 0; j < 3; j++) equipos.push(smCrudo(`${mac}-SM${j}`, mac, { online: ts < T }));
+      }
+      poner(ts, equipos);
+      await rondasReales.escribirIndice(dir, ts, equipos);
+    }
+    let enteras = 0;
+    const rondas = { ...rondasReales, leerRonda: (d, ts) => { enteras++; return rondasReales.leerRonda(d, ts); } };
+    const { a } = armador({ ahora: T + 45 * S, rondas });
+    await a.tick();
+    assert.equal(enteras, 0);
+    for (const mac of aps) {
+      const al = await A.leerAlarma(`${mac}|${T}`);
+      assert.equal(al.clientes.length, 3);
+      assert.deepEqual(al.clientes[0].cambios, [[T - 20 * S, true, null], [T, false, null]]);
+    }
+  });
+
   it("una alarma con 52 SM durante 31 h queda bajo 16 MB", async () => {
     const inicio = T;
     const id = await evento("AP1", inicio);

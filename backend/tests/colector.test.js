@@ -325,9 +325,11 @@ describe("colector", () => {
       colector.iniciar();
       await reloj.avanzar(primerSlot() - T0);
       await colector.detener();
-      const archivos = fs.readdirSync(dir);
-      assert.deepEqual(archivos, [`ronda-${primerSlot()}.json.gz`]);
-      const dato = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(dir, archivos[0]))).toString());
+      assert.deepEqual(fs.readdirSync(dir).sort(), [`indice-${primerSlot()}.json.gz`, `ronda-${primerSlot()}.json.gz`]);
+      const dato = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(dir, `ronda-${primerSlot()}.json.gz`))).toString());
+      const indice = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(dir, `indice-${primerSlot()}.json.gz`))).toString());
+      assert.equal(indice.ts, primerSlot());
+      assert.equal(typeof indice.porAp, "object");
       assert.equal(dato.ts, primerSlot());
       assert.equal(dato.equipos[0].mac, "A1");
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -345,12 +347,14 @@ describe("colector", () => {
     try {
       const viejo = primerSlot() - 25 * HORA, reciente = primerSlot() - 23 * HORA;
       poner(dir, viejo); poner(dir, reciente);
+      fs.writeFileSync(path.join(dir, `indice-${viejo}.json.gz`), "x");
       fs.writeFileSync(path.join(dir, "otro.txt"), "x");
       const { reloj, colector } = montar({ grabarEn: dir });
       colector.iniciar();
       await avanzarGrabando(reloj, 1);
       await colector.detener();
-      assert.deepEqual(fs.readdirSync(dir).sort(), ["otro.txt", `ronda-${reciente}.json.gz`, `ronda-${primerSlot()}.json.gz`].sort());
+      assert.deepEqual(fs.readdirSync(dir).sort(),
+        ["otro.txt", `ronda-${reciente}.json.gz`, `ronda-${primerSlot()}.json.gz`, `indice-${primerSlot()}.json.gz`].sort());
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
 

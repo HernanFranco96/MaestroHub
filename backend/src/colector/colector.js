@@ -9,7 +9,7 @@ import { ErrorCnMaestro } from "./clienteCnMaestro.js";
 import { CAMPOS_IDENTIDAD, CAMPOS_RONDA } from "./campos.js";
 import { normalizarIdentidad, normalizarRonda } from "./normalizar.js";
 import { crearAnilloSm } from "./anilloSm.js";
-import { listarRondas } from "./rondas.js";
+import { archivoIndice, escribirIndice, listarRondas } from "./rondas.js";
 import loggerPorDefecto from "../config/logger.js";
 
 const gzip = promisify(zlib.gzip);
@@ -112,6 +112,7 @@ export function crearColector({
     try {
       for (const viejo of await listarRondas(grabarEn, 0, ts - RETENCION_RONDAS_MS - 1)) {
         await fs.rm(path.join(grabarEn, `ronda-${viejo}.json.gz`), { force: true });
+        await fs.rm(path.join(grabarEn, archivoIndice(viejo)), { force: true });
       }
     } catch (err) {
       logger.warn({ err: err?.message ?? String(err), dir: grabarEn }, "Colector: no se pudo limpiar rondas viejas; se sigue grabando");
@@ -122,6 +123,8 @@ export function crearColector({
     if (!grabacion.creada) { await fs.mkdir(grabarEn, { recursive: true }); grabacion.creada = true; }
     const datos = await gzip(JSON.stringify({ ts, equipos }));
     await fs.writeFile(path.join(grabarEn, `ronda-${ts}.json.gz`), datos);
+    // El índice por AP: el armador de alarmas lo lee en lugar de la ronda entera (ver rondas.js leerSmsPorAp).
+    await escribirIndice(grabarEn, ts, equipos);
     await barrer(ts);
   }
 

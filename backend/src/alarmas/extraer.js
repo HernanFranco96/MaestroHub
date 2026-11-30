@@ -25,6 +25,19 @@ function smDeAlarma(e) {
   };
 }
 
+// Los SM de todos los AP de la ronda en una sola pasada: { [apMac]: sms[] }, los mismos SM y en el mismo orden que
+// extraerDeRonda(ronda, apMac).sms. El colector lo graba como índice de cada ronda (colector/rondas.js escribirIndice) para
+// que el armador no tenga que descomprimir y parsear la ronda entera (~15 MB) por cada alarma.
+export function smsPorAp(ronda) {
+  const porAp = Object.create(null);
+  for (const e of Array.isArray(ronda?.equipos) ? ronda.equipos : []) {
+    if (!e || typeof e !== "object" || e.mode !== "sm" || typeof e.pmac !== "string") continue;
+    const sm = smDeAlarma(e);
+    if (sm) (porAp[e.pmac] ??= []).push(sm);
+  }
+  return porAp;
+}
+
 export function extraerDeRonda(ronda, apMac) {
   let ap = null;
   const sms = [];

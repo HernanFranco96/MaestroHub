@@ -6,7 +6,7 @@
 import * as modRondas from "../colector/rondas.js";
 import loggerPorDefecto from "../config/logger.js";
 import { ventanaAlarma, inicioEvento } from "./ventana.js";
-import { extraerDeRonda } from "./extraer.js";
+import { smsPorAp } from "./extraer.js";
 import { serieAp, serieMetricas, listaTransiciones } from "./series.js";
 import { compararCliente, estadosDesdeDoc } from "./clientes.js";
 
@@ -42,6 +42,11 @@ export function crearArmadorAlarmas({
   maxRondasPorTick = MAX_RONDAS_POR_TICK,
 }) {
   const estados = new Map(); // id de alarma -> Map(mac -> último estado del cliente); se rehace del documento si falta
+  // Los SM por AP de cada ronda: del índice que graba el colector (barato) o, si el módulo de rondas no lo ofrece, de la
+  // ronda entera. Leer la ronda entera por cada alarma era el ~90 % de la CPU del backend.
+  const leerSms = rondas.leerSmsPorAp
+    ? (d, ts) => rondas.leerSmsPorAp(d, ts)
+    : async (d, ts) => { const r = await rondas.leerRonda(d, ts); return r ? smsPorAp(r) : null; };
   let enCurso = null;
   let temporizador = null;
   let parando = false;
@@ -108,10 +113,10 @@ export function crearArmadorAlarmas({
   }
 
   // Junta en memoria lo que cambió; se escribe cada RONDAS_POR_ESCRITURA rondas (cada escritura reescribe el documento).
-  async function aplicarRonda(t, ronda, ts) {
+  async function aplicarRonda(t, porAp, ts) {
     const mapa = await estadoClientes(t.al._id);
     const vistos = new Set();
-    for (const sm of extraerDeRonda(ronda, t.al.mac).sms) {
+    for (const sm of Object.hasOwn(porAp, t.al.mac) ? porAp[t.al.mac] : []) {
       if (vistos.has(sm.mac)) continue;
       vistos.add(sm.mac);
       const r = compararCliente(mapa.get(sm.mac), sm, ts);
@@ -164,10 +169,10 @@ export function crearArmadorAlarmas({
         continue;
       }
       leidas++;
-      const ronda = await rondas.leerRonda(dirRondas, ts);
+      const porAp = await leerSms(dirRondas, ts);
       for (const t of quienes) {
         try {
-          if (ronda) await aplicarRonda(t, ronda, ts);
+          if (porAp) await aplicarRonda(t, porAp, ts);
           else {
             await escribirLote(t);
             await repos.marcarHuecoRondas(t.al._id, ts);

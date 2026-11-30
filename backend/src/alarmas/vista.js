@@ -129,7 +129,7 @@ const entero = (n) => (n == null ? null : Math.round(n));
 
 const primero = (xs, f) => xs.map(f).find((x) => x != null) ?? null;
 
-export function armarVista({ unidad, eventos, clientesPorMac, apsDeTorre, clasificaciones, ahora }) {
+export function armarVista({ unidad, eventos, clientesPorMac, apsDeTorre, clasificaciones, minimos, ahora }) {
   const esIncidente = Array.isArray(unidad.eventoIds);
   const alcance = esIncidente ? unidad.alcance : "ap";
   // Un incidente de red abarca varias torres: no tiene torre ni un total de AP de «la» torre.
@@ -145,9 +145,14 @@ export function armarVista({ unidad, eventos, clientesPorMac, apsDeTorre, clasif
   const aps = eventos.map((e) => ({
     eventoId: e._id, mac: e.mac, nombre: e.nombreAp ?? null, antes: entero(e.referencia), ahora: entero(ahoraDe(e)),
   }));
+  // Cerradas: el mínimo que alcanzó cada AP (resumen.clientesMin de su alarma); es la caída máxima, no lo que había al cerrar.
+  for (const a of aps) a.min = cerrada ? entero(minimos?.get(a.eventoId) ?? null) : null;
   const clientesAntes = sumar(aps.map((a) => a.antes));
   const clientesAhora = sumar(aps.map((a) => a.ahora));
-  const clientesPerdidos = clientesAntes != null && clientesAhora != null ? Math.max(0, clientesAntes - clientesAhora) : null;
+  const clientesMin = cerrada ? sumar(aps.map((a) => a.min)) : null;
+  // Con el mínimo conocido, la pérdida y la gravedad salen de la caída máxima; sin él, de lo de siempre.
+  const clientesBase = clientesMin ?? clientesAhora;
+  const clientesPerdidos = clientesAntes != null && clientesBase != null ? Math.max(0, clientesAntes - clientesBase) : null;
 
   const apAfectados = macs.length;
   const apTorre = deRed ? null : apsDeTorre ?? null;
@@ -155,7 +160,7 @@ export function armarVista({ unidad, eventos, clientesPorMac, apsDeTorre, clasif
   const torreSinContacto = esTorreSinContacto(eventos);
   const tipo = tipoDe({ torreSinContacto, todaLaTorre, clases: eventos.map((e) => e.clase) });
   const causa = causaMasRepetida(eventos, clasificaciones);
-  const gravedad = gravedadDe({ clientesAntes, clientesAhora, todaLaTorre, causa });
+  const gravedad = gravedadDe({ clientesAntes, clientesAhora: clientesBase, todaLaTorre, causa });
 
   // Motivo de cada evento: evidencia del primer episodio (puede faltar).
   const motivos = eventos.map((e) => motivoDe(e.episodios?.[0]?.evidencia ?? null, e.clase));
@@ -178,6 +183,7 @@ export function armarVista({ unidad, eventos, clientesPorMac, apsDeTorre, clasif
     cierre: unidad.cierre ?? null, // recuperado | sin_recuperacion | operador | excluido | absorbido
     clientesAntes,
     clientesAhora,
+    clientesMin,
     clientesPerdidos,
     apAfectados,
     apTorre,

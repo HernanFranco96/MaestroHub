@@ -49,22 +49,25 @@ async function leerUnidad(id) {
   return ev ? { unidad: ev, eventos: [ev] } : null;
 }
 
-// Solo lo que hace falta de las alarmas de estos eventos: nunca sus series. `usuario` es quien la reconoció (o, si nadie, quien
+// Solo lo que hace falta de las alarmas de estos eventos: nunca sus series. Devuelve { clasificaciones, minimos }:
+// `minimos` es resumen.clientesMin por evento (la caída máxima de las cerradas). `usuario` es quien la reconoció (o, si nadie, quien
 // la clasificó); `clasificadoPor`, quien la clasificó.
 async function leerClasificaciones(ids) {
   const mapa = new Map();
-  if (!ids.length) return mapa;
+  const minimos = new Map();
+  if (!ids.length) return { clasificaciones: mapa, minimos };
   const filas = await col("alarmas")
     .find({ _id: { $in: ids } }, {
-      projection: { "clasificacion.causa": 1, "clasificacion.usuario": 1, reconocidoPor: 1 }, limit: ids.length, maxTimeMS: MAX_TIME_MS,
+      projection: { "clasificacion.causa": 1, "clasificacion.usuario": 1, reconocidoPor: 1, "resumen.clientesMin": 1 }, limit: ids.length, maxTimeMS: MAX_TIME_MS,
     }).toArray();
   for (const a of filas) {
     const causa = a.clasificacion?.causa ?? null;
     const clasificadoPor = a.clasificacion?.usuario ?? null;
     const usuario = a.reconocidoPor ?? clasificadoPor;
     if (causa || usuario) mapa.set(a._id, { causa, usuario, clasificadoPor });
+    if (a.resumen?.clientesMin != null) minimos.set(a._id, a.resumen.clientesMin);
   }
-  return mapa;
+  return { clasificaciones: mapa, minimos };
 }
 
 async function contarApsDeTorre(torre, negros) {
@@ -119,12 +122,14 @@ export async function refrescarVistas({ ids, unidades: yaUnidades = [], clientes
     const torre = incidente && unidad.alcance === "red"
       ? null
       : (incidente && unidad.alcance === "torre" ? unidad.clave : null) ?? eventos.find((e) => e.torre)?.torre ?? null;
+    const { clasificaciones, minimos } = await leerClasificaciones(eventos.map((e) => e._id));
     const vista = armarVista({
       unidad: { ...unidad, ...(incidente ? { eventoIds: eventos.map((e) => e._id) } : {}) },
       eventos,
       clientesPorMac: mezclarClientes(clientesPorMac, previa),
       apsDeTorre: await contarApsDeTorre(torre, negros),
-      clasificaciones: await leerClasificaciones(eventos.map((e) => e._id)),
+      clasificaciones,
+      minimos,
       ahora,
     });
     await col().replaceOne({ _id: id }, { ...vista, fecha: new Date(vista.inicioTs) }, { upsert: true });

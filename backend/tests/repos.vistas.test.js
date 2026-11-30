@@ -162,4 +162,23 @@ describe("repos/vistas", { skip: motivoSalto }, () => {
     assert.equal(n, 0);
     assert.deepEqual(await R.leerVistas([ev._id]), []);
   });
+
+  it("cerrada: lee resumen.clientesMin de su alarma y lo guarda en la vista", async () => {
+    const id = "FF:00:00:00:00:01|1000";
+    await col("eventos").insertOne({
+      _id: id, mac: "FF:00:00:00:00:01", torre: "T1", nombreAp: "AP cerrado", clase: "caida_clientes", estado: "cerrado",
+      inicioTs: 1000, finTs: 5000, referencia: 371, clientesAlCierre: 371, cierre: "recuperado",
+    });
+    await col("alarmas").insertOne({ _id: id, ap: { pesado: "x" }, resumen: { clientesAntes: 371, clientesMin: 0 } });
+    await R.refrescarVistas({ ids: [id], clientesPorMac: null, ahora: AHORA });
+    const [v] = await R.leerVistas([id]);
+    assert.equal(v.clientesMin, 0);
+    assert.equal(v.aps[0].min, 0);
+    assert.equal(v.clientesPerdidos, 371);
+    assert.equal(v.clientesAhora, 371);
+    assert.equal(v.gravedad, "critica");
+    await col("alarmas_vista").deleteOne({ _id: id });
+    await col("eventos").deleteOne({ _id: id });
+    await col("alarmas").deleteOne({ _id: id });
+  });
 });

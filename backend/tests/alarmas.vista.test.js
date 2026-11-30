@@ -116,7 +116,7 @@ describe("armarVista", () => {
     assert.equal(v.nombre, "Torre A");
     assert.equal(v.actualizada, AHORA);
     assert.equal(v.aps.length, 3);
-    assert.deepEqual(v.aps[1], { eventoId: "m2|2", mac: "m2", nombre: "AP 2", antes: 30, ahora: 1 });
+    assert.deepEqual(v.aps[1], { eventoId: "m2|2", mac: "m2", nombre: "AP 2", antes: 30, ahora: 1, min: null });
   });
   it("evento suelto cerrado", () => {
     const e = evento(1, 30, { estado: "cerrado", finTs: 5, clientesAlCierre: 12 });
@@ -190,5 +190,28 @@ describe("armarVista", () => {
     assert.equal(v.clientesAhora, 6);
     assert.equal(v.clientesPerdidos, 25);
     for (const n of [v.clientesAntes, v.clientesAhora, v.clientesPerdidos]) assert.ok(Number.isInteger(n));
+  });
+  it("cerradas: clientesMin es la caída máxima; pérdida y gravedad salen de ella", () => {
+    const e1 = evento(1, 200, { estado: "cerrado", finTs: 5, clientesAlCierre: 190 });
+    const e2 = evento(2, 171, { estado: "cerrado", finTs: 5, clientesAlCierre: 170 });
+    const unidad = { _id: "inc1", alcance: "torre", clave: "Torre A", estado: "cerrado", inicioTs: 1, finTs: 5, eventoIds: [e1._id, e2._id] };
+    const base = { unidad, eventos: [e1, e2], clientesPorMac: new Map(), apsDeTorre: 9, clasificaciones: new Map(), ahora: AHORA };
+    const v = armarVista({ ...base, minimos: new Map([[e1._id, 0], [e2._id, 0.4]]) });
+    assert.equal(v.clientesMin, 0);
+    assert.deepEqual(v.aps.map((a) => a.min), [0, 0]);
+    assert.equal(v.clientesAhora, 360);
+    assert.equal(v.clientesPerdidos, 371);
+    assert.equal(v.gravedad, "critica");
+    // Falta el mínimo de uno: sin dato, y se queda con lo de siempre (antes − al cierre).
+    const falta = armarVista({ ...base, minimos: new Map([[e1._id, 0]]) });
+    assert.equal(falta.clientesMin, null);
+    assert.equal(falta.aps[1].min, null);
+    assert.equal(falta.clientesPerdidos, 11);
+    // Activas: sin mínimo.
+    const act = evento(1, 50);
+    const va = armarVista({ unidad: act, eventos: [act], clientesPorMac: new Map([["m1", 40]]), apsDeTorre: 5, clasificaciones: new Map(), minimos: new Map([[act._id, 0]]), ahora: AHORA });
+    assert.equal(va.clientesMin, null);
+    assert.equal(va.aps[0].min, null);
+    assert.equal(va.clientesPerdidos, 10);
   });
 });

@@ -147,9 +147,3 @@ networks:
 volumes:
   mongo_epmp:
   rondas_epmp:
-  # Datos de la etapa anterior (Mongo con root). Ningún servicio lo monta: se declara
-  # como externo y con nombre fijo solo para que `docker compose down -v` no lo borre.
-  # No eliminar sin confirmación expresa.
-  mongo_data:
-    external: true
-    name: maestrohub_mongo_data

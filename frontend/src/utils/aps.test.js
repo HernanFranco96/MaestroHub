@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  ESTADOS_AP, estadoApsDeUrl, filtrarAps, filtrarApsNoc, opcionesFiltro, ordenarApsNoc, ordenSiguiente, paginarAps, resumenCabeceraAp, sortAria,
+  ESTADOS_AP, estadoApsDeUrl, estadoCabeceraAp, filtrarAps, filtrarApsNoc, opcionesFiltro, ordenarApsNoc, ordenSiguiente, paginarAps, resumenCabeceraAp, sortAria,
   urlDeEstadoAps,
 } from "./aps.js";
 
@@ -135,7 +135,7 @@ test("ESTADOS_AP tiene texto para los cuatro estados, en el orden de gravedad", 
   assert.deepEqual(ESTADOS_AP.map((e) => e.texto), ["Con alarma", "Sin contacto", "En línea", "Sin datos"]);
 });
 
-test("resumenCabeceraAp: cuenta sin prolongadas, motivo por moda, última y alarma activa", () => {
+test("resumenCabeceraAp: cuenta sin prolongadas, motivo por moda y última", () => {
   const al = [
     { id: "a1", inicioTs: 100, estado: "cerrado", motivo: { clave: "canal", texto: "Canal" } },
     { id: "a2", inicioTs: 300, estado: "cerrado", motivo: { clave: "interferencia", texto: "Interferencia" } },
@@ -146,19 +146,44 @@ test("resumenCabeceraAp: cuenta sin prolongadas, motivo por moda, última y alar
   assert.equal(r.alarmas, 3);
   assert.deepEqual(r.motivo, { clave: "interferencia", texto: "Interferencia", n: 2 });
   assert.deepEqual(r.ultima, { id: "a2", inicioTs: 300 });
-  assert.equal(r.activa, true);
 });
 
 test("resumenCabeceraAp sin alarmas o con datos raros no rompe", () => {
-  assert.deepEqual(resumenCabeceraAp([]), { alarmas: 0, motivo: null, ultima: null, activa: false });
-  assert.deepEqual(resumenCabeceraAp(null), { alarmas: 0, motivo: null, ultima: null, activa: false });
+  assert.deepEqual(resumenCabeceraAp([]), { alarmas: 0, motivo: null, ultima: null });
+  assert.deepEqual(resumenCabeceraAp(null), { alarmas: 0, motivo: null, ultima: null });
   // Empate de motivos: gana el de mayor precedencia (canal antes que interferencia).
   const r = resumenCabeceraAp([
     { id: "x", inicioTs: 1, estado: "cerrado", motivo: { clave: "interferencia", texto: "I" } },
     { id: "y", inicioTs: 2, estado: "cerrado", motivo: { clave: "canal", texto: "C" } },
   ]);
   assert.equal(r.motivo.clave, "canal");
-  assert.equal(r.activa, false);
-  // Solo una prolongada abierta: no cuenta ni enciende el estado.
-  assert.equal(resumenCabeceraAp([{ id: "p", inicioTs: 5, estado: "abierto", prolongado: true }]).activa, false);
+  assert.equal(resumenCabeceraAp([{ id: "p", inicioTs: 5, estado: "abierto", prolongado: true }]).alarmas, 0);
+});
+
+// ---- Fix ronda 1: estado de la ficha desde /api/aps (misma fuente y precedencia que APs) ----
+const LOCAL_EN_LINEA = { texto: "En línea" };
+
+test("estadoCabeceraAp toma estado y clientes de /api/aps, sin importar mayúsculas de la MAC", () => {
+  const aps = [{ mac: "AA:BB:CC:00:00:01", estado: "en_linea", clientes: 9, alarmaActiva: false }];
+  assert.deepEqual(estadoCabeceraAp({ aps, mac: "aa:bb:cc:00:00:01", local: { texto: "Sin contacto" }, clientesLocal: 3 }),
+    { estado: "en_linea", clientes: 9, fuente: "aps" });
+});
+
+test("estadoCabeceraAp: una alarma activa vieja (fuera de 7 días) se ve igual que en APs", () => {
+  const aps = [{ mac: "M1", estado: "alarma", clientes: 0, alarmaActiva: true }];
+  assert.equal(estadoCabeceraAp({ aps, mac: "M1", local: LOCAL_EN_LINEA }).estado, "alarma");
+  // alarmaActiva manda aunque el estado venga con otro valor: la precedencia es alarma > sin_contacto > ...
+  const raro = [{ mac: "M1", estado: "sin_contacto", clientes: null, alarmaActiva: true }];
+  assert.equal(estadoCabeceraAp({ aps: raro, mac: "M1", local: LOCAL_EN_LINEA }).estado, "alarma");
+});
+
+test("estadoCabeceraAp: un estado desconocido de /api/aps es sin_datos y clientes no numéricos son null", () => {
+  const aps = [{ mac: "M1", estado: "otro", clientes: "x" }];
+  assert.deepEqual(estadoCabeceraAp({ aps, mac: "M1", local: LOCAL_EN_LINEA }), { estado: "sin_datos", clientes: null, fuente: "aps" });
+});
+
+test("estadoCabeceraAp sin el AP en /api/aps (cargando, error o lista negra) usa la última muestra de la ficha", () => {
+  assert.deepEqual(estadoCabeceraAp({ aps: null, mac: "M1", local: LOCAL_EN_LINEA, clientesLocal: 4 }), { estado: "en_linea", clientes: 4, fuente: "local" });
+  assert.deepEqual(estadoCabeceraAp({ aps: [], mac: "M1", local: { texto: "Sin contacto" }, clientesLocal: 4 }), { estado: "sin_contacto", clientes: null, fuente: "local" });
+  assert.deepEqual(estadoCabeceraAp({ aps: [], mac: "M1", local: { texto: "sin datos" }, clientesLocal: 4 }), { estado: "sin_datos", clientes: null, fuente: "local" });
 });

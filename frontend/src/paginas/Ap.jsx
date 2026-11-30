@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { CheckCircle2, HelpCircle, Loader2, RefreshCw, Siren } from "lucide-react";
+import { Loader2, RefreshCw } from "lucide-react";
 import AvisoListaNegra from "../componentes/AvisoListaNegra.jsx";
 import BotonPedido, { BOTON, ErrorArmarPedido } from "../componentes/BotonPedido.jsx";
 import Ayuda from "../componentes/Ayuda.jsx";
 import CargaApi from "../componentes/CargaApi.jsx";
 import DialogoPedido from "../componentes/DialogoPedido.jsx";
-import Etiqueta from "../componentes/Etiqueta.jsx";
+import EstadoApNoc from "../componentes/EstadoApNoc.jsx";
 import FilaMetrica from "../componentes/FilaMetrica.jsx";
 import GraficoArea from "../componentes/GraficoArea.jsx";
 import ListaEventosAp from "../componentes/ListaEventosAp.jsx";
@@ -18,7 +18,7 @@ import {
   PERIODO_CLIENTES_MS, PERIODO_METRICAS_MS, eventosAMarcas, estadoActual, identidadVista, normalizarRango, periodoEfectivo,
   puntosSerie, queryRango, textoPeriodo,
 } from "../utils/ap.js";
-import { resumenCabeceraAp } from "../utils/aps.js";
+import { estadoCabeceraAp, resumenCabeceraAp } from "../utils/aps.js";
 import { formatearAntiguedad } from "../utils/formato.js";
 import { METRICAS_AP, formatoValor, resumenMetrica, valorActual } from "../utils/metricas.js";
 import { rangoPeriodo } from "../utils/periodo.js";
@@ -52,16 +52,6 @@ function ErrorPedido({ api, rango, alCambiar }) {
     );
   }
   return <><CargaApi {...api} queEs="AP" />{api.error && selector}</>;
-}
-
-// Etiqueta de estado de la cabecera: lo que se ve ahora (última muestra real), con ícono y texto.
-function EstadoAp({ estado, ultimo, marcas }) {
-  const abierta = marcas.findLast((m) => m.finTs == null);
-  if (estado.texto === "sin datos") return <Etiqueta icono={HelpCircle}>Sin datos</Etiqueta>;
-  if (estado.texto === "Sin contacto") return <Etiqueta tono="critico" icono={Siren}>{abierta ? `Sin contacto desde ${hora(abierta.inicioTs)}` : "Sin contacto"}</Etiqueta>;
-  const n = ultimo?.clientes;
-  if (n === 0) return <Etiqueta tono="critico" icono={Siren}>{abierta ? `Sin clientes desde ${hora(abierta.inicioTs)}` : "Sin clientes"}</Etiqueta>;
-  return <Etiqueta tono="normal" icono={CheckCircle2}>En línea</Etiqueta>;
 }
 
 // Alarmas agrupadas del AP en los últimos 7 días (todas las páginas, sin prolongadas) para la cabecera.
@@ -136,6 +126,8 @@ export default function Ap() {
   const [inicio] = useState(() => Date.now());
   const semanaRango = useMemo(() => rangoPeriodo("7d", inicio), [inicio]);
   const semana = useAlarmasSemana(mac, semanaRango);
+  // Estado y clientes de la cabecera: la misma fila que muestra la lista APs.
+  const apsApi = useApi("/api/aps");
   // Al cambiar de rango useApi no devuelve datos: se conservan los últimos de este AP mientras carga.
   const [previos, setPrevios] = useState(null);
   const api = useApi(`/api/ap/${encodeURIComponent(mac)}${queryRango(rango, ancla)}`);
@@ -172,6 +164,10 @@ export default function Ap() {
 
   if (!d) return <ErrorPedido api={api} rango={rango} alCambiar={cambiar} />;
   const estado = estadoActual(d.ultimo, reloj);
+  const cabecera = estadoCabeceraAp({ aps: apsApi.datos, mac, local: estado, clientesLocal: d.ultimo?.clientes });
+  // Con alarma o sin contacto, desde cuándo: la alarma abierta del rango, si la hay.
+  const abierta = vistas.marcas.findLast((m) => m.finTs == null);
+  const desde = abierta && (cabecera.estado === "alarma" || cabecera.estado === "sin_contacto") ? `desde ${hora(abierta.inicioTs)}` : null;
   const nombre = d.identidad.nombre ?? d.identidad.mac;
   const datos = identidadVista(d.identidad).filter(([k]) => k !== "Nombre");
   if (vistas.frecuencia !== null) datos.splice(4, 0, ["Frecuencia", `${vistas.frecuencia} MHz`]);
@@ -183,8 +179,7 @@ export default function Ap() {
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h1 className="break-all text-xl font-semibold">{nombre}</h1>
-            {semana.alarmas && resumenCabeceraAp(semana.alarmas).activa && <Etiqueta tono="critico" icono={Siren}>Con alarma activa</Etiqueta>}
-            <EstadoAp estado={estado} ultimo={d.ultimo} marcas={vistas.marcas} />
+            <EstadoApNoc estado={cabecera.estado} detalle={desde} />
           </div>
           <p className="mt-1 text-sm text-secundario">
             {datos.map(([k, v], i) => <span key={k}>{i > 0 && " · "}<span className="numero break-all" title={k}>{v}</span></span>)}
@@ -200,7 +195,7 @@ export default function Ap() {
         </div>
       </header>
       <ResumenSemana mac={mac} nombre={nombre} identidad={d.identidad} semana={semana} rango={semanaRango}
-        clientes={estado.texto === "sin datos" || d.ultimo?.enLinea === false ? null : d.ultimo?.clientes} />
+        clientes={cabecera.clientes} />
       {api.cargando && <p role="status" className="flex items-center gap-2 text-sm text-secundario"><Loader2 aria-hidden="true" size={16} className="animate-spin" />Cargando el rango nuevo; se ven los datos anteriores</p>}
 
       <section aria-labelledby="titulo-clientes" className="rounded-xl border border-borde bg-tarjeta p-4">

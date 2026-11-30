@@ -130,7 +130,7 @@ export function opcionesFiltro(aps, campo, { red = "" } = {}) {
 }
 
 // Cabecera de la ficha a partir de las alarmas agrupadas del AP (últimos 7 días). Las prolongadas no cuentan, como en
-// los reportes. `activa`: alguna abierta o reconocida.
+// los reportes. El estado no sale de acá: una alarma activa puede haber empezado antes (ver estadoCabeceraAp).
 export function resumenCabeceraAp(alarmas) {
   const al = (Array.isArray(alarmas) ? alarmas : []).filter((a) => a && a.prolongado !== true);
   const ultima = al.reduce((m, a) => (Number.isFinite(a.inicioTs) && (!m || a.inicioTs > m.inicioTs) ? a : m), null);
@@ -138,6 +138,19 @@ export function resumenCabeceraAp(alarmas) {
     alarmas: al.length,
     motivo: motivoFrecuente(al),
     ultima: ultima ? { id: ultima.id, inicioTs: ultima.inicioTs } : null,
-    activa: al.some((a) => a.estado === "abierto" || a.estado === "reconocido"),
   };
+}
+
+// Estado y clientes de la cabecera de la ficha: la misma fila de /api/aps que muestra la lista APs (una sola fuente y la
+// misma precedencia alarma > sin_contacto > en_linea > sin_datos). Si el AP no está ahí (todavía cargando, error o lista
+// negra), se usa la última muestra de la ficha (`local` = estadoActual de utils/ap.js); sin alarma, porque no se sabe.
+export function estadoCabeceraAp({ aps, mac, local, clientesLocal = null }) {
+  const m = String(mac ?? "").toUpperCase();
+  const fila = (Array.isArray(aps) ? aps : []).find((a) => String(a?.mac ?? "").toUpperCase() === m);
+  if (fila) {
+    const estado = fila.alarmaActiva === true ? "alarma" : CLAVES_ESTADO.has(fila.estado) ? fila.estado : "sin_datos";
+    return { estado, clientes: esNum(fila.clientes) ? fila.clientes : null, fuente: "aps" };
+  }
+  const estado = local?.texto === "En línea" ? "en_linea" : local?.texto === "Sin contacto" ? "sin_contacto" : "sin_datos";
+  return { estado, clientes: estado === "en_linea" && esNum(clientesLocal) ? clientesLocal : null, fuente: "local" };
 }

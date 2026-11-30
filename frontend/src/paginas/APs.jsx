@@ -1,14 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
-  ArrowDown, ArrowUp, ArrowUpDown, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, ExternalLink, HelpCircle, ListFilter,
-  Loader2, MoreHorizontal, Search, Siren, WifiOff,
+  ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, ClipboardList, ExternalLink, ListFilter, Loader2, MoreHorizontal, Search,
 } from "lucide-react";
 import Ayuda from "../componentes/Ayuda.jsx";
 import { ErrorArmarPedido } from "../componentes/BotonPedido.jsx";
 import CargaApi from "../componentes/CargaApi.jsx";
 import DialogoPedido from "../componentes/DialogoPedido.jsx";
-import Etiqueta from "../componentes/Etiqueta.jsx";
+import EstadoApNoc from "../componentes/EstadoApNoc.jsx";
 import { useApi } from "../hooks/useApi.js";
 import { usePedido } from "../hooks/usePedido.js";
 import {
@@ -21,13 +20,6 @@ const CAMPO = "min-h-11 rounded border border-borde bg-fondo px-2 text-sm text-t
 const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-fondo disabled:opacity-50 sm:min-h-9";
 const ITEM = "flex min-h-11 w-full items-center gap-2 rounded px-3 text-left text-sm hover:bg-fondo sm:min-h-9";
 const sinDato = (v) => (typeof v === "string" && v !== "" ? v : "sin dato");
-const TEXTO_ESTADO = Object.fromEntries(ESTADOS_AP.map((e) => [e.clave, e.texto]));
-const ESTILO_ESTADO = {
-  alarma: { tono: "critico", icono: Siren },
-  sin_contacto: { tono: "atencion", icono: WifiOff },
-  en_linea: { tono: "normal", icono: CheckCircle2 },
-  sin_datos: { tono: "neutro", icono: HelpCircle },
-};
 const COLUMNAS = [
   { clave: "nombre", texto: "AP" },
   { clave: "estado", texto: "Estado" },
@@ -39,11 +31,6 @@ const COLUMNAS = [
   { clave: "firmware", texto: "Firmware" },
   { clave: "ip", texto: "IP" },
 ];
-
-function EstadoApNoc({ estado }) {
-  const e = ESTILO_ESTADO[estado] ?? ESTILO_ESTADO.sin_datos;
-  return <Etiqueta tono={e.tono} icono={e.icono}>{TEXTO_ESTADO[estado] ?? "Sin datos"}</Etiqueta>;
-}
 
 function Encabezado({ col, orden, ordenar }) {
   const aria = sortAria(orden, col.clave);

@@ -190,6 +190,7 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
     const b = await (await get("/ahora")).json();
     assert.deepEqual(b.alarmasActivas.map((a) => a.id), ["critica-1", "media-30", "media-10", "media-null"]);
     assert.ok(b.alarmasActivas.every((a) => !("senales" in a) && !("_id" in a) && !("fecha" in a)));
+    assert.equal(b.alarmasActivasError, undefined);
     assert.ok(Array.isArray(b.alarmas), "el campo alarmas sigue");
     const antes = llamadas.leerVistas ?? 0;
     await get("/ahora");
@@ -208,6 +209,7 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
       assert.equal(r.status, 200);
       const b = await r.json();
       assert.deepEqual(b.alarmasActivas, []);
+      assert.equal(b.alarmasActivasError, true, "el cliente no debe leer la lista vacía como «sin alarmas»");
       assert.ok(Array.isArray(b.alarmas) && b.grilla);
       assert.equal(avisos[0][1], "Ahora: no se pudieron leer las alarmas activas");
     } finally { await new Promise((r) => srv.close(r)); }

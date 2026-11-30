@@ -506,3 +506,58 @@ describe("I7: cerrado por el operador", () => {
     assert.equal(r.cambios[0].inicioIncierto, undefined, "se lo vio en línea justo antes");
   });
 });
+
+// Pérdida lenta (horas): bloques de 5 min y ventanas de 1–6 h. El análisis del 30/11 (14 días, 310 AP) encontró solo
+// este tipo de caso sin alarma: AP118-TPP-Aguas, 11 → 6 en ~6,5 h.
+describe("pérdida lenta", () => {
+  const MIN = 60000;
+  const muestras = (min) => Math.round((min * MIN) / PASO);
+  // `n` muestras bajando de `desde` a `hasta` en escalones de a 1 (nunca un salto brusco)
+  const bajar = (s, desde, hasta, n) => { for (let i = 0; i < n; i++) s.dar(Math.round(desde - ((desde - hasta) * (i + 1)) / n)); return s; };
+
+  it("baja_lenta_en_2_horas_abre_gradual_con_la_referencia_previa", () => {
+    const s = sim().rep(30, muestras(60));
+    bajar(s, 30, 18, muestras(120));
+    s.rep(18, muestras(30));
+    const abiertos = s.cambios.filter((c) => c.tipo === "abre");
+    assert.equal(abiertos.length, 1);
+    assert.equal(abiertos[0].clase, "gradual");
+    assert.equal(abiertos[0].referencia, 30);
+    assert.ok(abiertos[0].inicioTs >= T0 && abiertos[0].inicioTs < T0 + 180 * MIN, "el inicio cae dentro de la baja");
+  });
+
+  it("con_un_salto_brusco_abre_el_evento_brusco_y_no_el_lento", () => {
+    const s = sim().rep(30, muestras(60));
+    bajar(s, 30, 27, muestras(30));
+    s.dar(15);
+    assert.equal(s.cambios[0].clase, "clientes_en_linea");
+    assert.equal(s.cambios.filter((c) => c.clase === "gradual").length, 0);
+  });
+
+  it("baja_chica_no_abre_nada", () => {
+    const s = sim().rep(30, muestras(60));
+    bajar(s, 30, 24, muestras(120)); // 20 %: por debajo del 30 %
+    s.rep(24, muestras(60));
+    assert.equal(s.cambios.length, 0);
+  });
+
+  it("un_hueco_largo_reinicia_la_historia_lenta", () => {
+    const s = sim().rep(30, muestras(60));
+    s.salta(2 * 60 * MIN);
+    s.rep(18, muestras(90));
+    assert.equal(s.cambios.length, 0);
+  });
+
+  it("el_estado_lento_queda_acotado", () => {
+    const s = sim().rep(30, muestras(10 * 60));
+    assert.ok(s.estado.lenta.length <= 80, `bloques guardados: ${s.estado.lenta.length}`);
+  });
+
+  it("un_estado_viejo_sin_campos_lentos_sigue_funcionando", () => {
+    const s = sim().rep(30, 5);
+    delete s.estado.lenta;
+    delete s.estado.lentaAbierto;
+    s.rep(30, 5);
+    assert.ok(Array.isArray(s.estado.lenta));
+  });
+});

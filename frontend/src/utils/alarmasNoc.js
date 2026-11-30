@@ -5,6 +5,7 @@ export const ETIQUETA_TIPO = {
   toda_la_torre: "Toda la torre",
   ap_sin_respuesta: "AP sin respuesta",
   caida_clientes: "Caída de clientes",
+  progresiva: "Pérdida progresiva",
 };
 
 const CIERRES = {

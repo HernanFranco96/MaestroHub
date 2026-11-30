@@ -215,3 +215,17 @@ describe("armarVista", () => {
     assert.equal(va.clientesPerdidos, 10);
   });
 });
+
+describe("pérdida progresiva", () => {
+  it("tipo_progresiva_si_todos_los_eventos_son_graduales", () => {
+    assert.equal(tipoDe({ torreSinContacto: false, todaLaTorre: false, clases: ["gradual"] }), "progresiva");
+    assert.equal(tipoDe({ torreSinContacto: false, todaLaTorre: false, clases: ["gradual", "clientes_en_linea"] }), "caida_clientes");
+    assert.equal(tipoDe({ torreSinContacto: false, todaLaTorre: true, clases: ["gradual"] }), "toda_la_torre");
+  });
+
+  it("gravedad_media_para_progresiva_aunque_pierda_muchos", () => {
+    assert.equal(gravedadDe({ clientesAntes: 80, clientesAhora: 10, todaLaTorre: false, causa: null, tipo: "progresiva" }), "media");
+    assert.equal(gravedadDe({ clientesAntes: 80, clientesAhora: 10, todaLaTorre: false, causa: "corte_luz", tipo: "progresiva" }), "info");
+    assert.equal(gravedadDe({ clientesAntes: 80, clientesAhora: 10, todaLaTorre: false, causa: null }), "critica");
+  });
+});

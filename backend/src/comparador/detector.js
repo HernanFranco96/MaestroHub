@@ -7,6 +7,8 @@ export function estadoInicial() {
   return {
     ventana: [],          // últimas muestras válidas en línea: [{ ts, c }], sin eventos abiertos
     gradual: [],          // buffer aparte para la caída gradual
+    lenta: [],            // pérdida lenta: medianas de bloques de 5 min ya cerrados [{ t, c }], hasta ~6,5 h
+    lentaAbierto: null,   // bloque de 5 min en curso: { t, v: [clientes] }
     falsas: 0,            // muestras enLinea:false seguidas
     primeraFalsaTs: null, // ts de la primera falsa de la racha
     ultimoTs: null,       // ts de la última muestra procesada (para detectar huecos largos)
@@ -32,6 +34,48 @@ function esGradual(buf, u) {
   return ini;
 }
 
+// Pérdida lenta (horas). El buffer gradual mira 10 min y una baja que lleva horas nunca entra; acá se resume cada AP en
+// medianas de 5 min y se mira si en 1, 2, 4 o 6 h bajó lo mismo que pide una caída (caidaPct y caidaMin) sin ningún salto
+// brusco entre bloques (ese lo toma el detector brusco). Referencia: mediana de los 30 min previos a la ventana.
+const BLOQUE_MS = 5 * 60000;
+const REF_LENTA_MS = 30 * 60000;
+const VENTANAS_LENTAS_MS = [60, 120, 240, 360].map((m) => m * 60000);
+const HISTORIA_LENTA_MS = VENTANAS_LENTAS_MS[VENTANAS_LENTAS_MS.length - 1] + REF_LENTA_MS + BLOQUE_MS;
+const COBERTURA_LENTA = 0.6; // bloques con dato que tiene que tener la ventana
+
+// Suma la muestra a su bloque; si empieza otro, cierra el anterior. Devuelve true si cerró un bloque.
+function alimentarLenta(e, ts, c) {
+  const t = Math.floor(ts / BLOQUE_MS) * BLOQUE_MS;
+  let cerro = false;
+  if (e.lentaAbierto && e.lentaAbierto.t !== t) {
+    e.lenta.push({ t: e.lentaAbierto.t, c: mediana(e.lentaAbierto.v) });
+    while (e.lenta.length && e.lenta[0].t < t - HISTORIA_LENTA_MS) e.lenta.shift();
+    e.lentaAbierto = null;
+    cerro = true;
+  }
+  if (!e.lentaAbierto) e.lentaAbierto = { t, v: [] };
+  e.lentaAbierto.v.push(c);
+  return cerro;
+}
+
+function esLenta(bloques, u) {
+  if (bloques.length < 4) return null;
+  const fin = bloques[bloques.length - 1].t;
+  const actual = mediana(bloques.slice(-3).map((b) => b.c));
+  for (const W of VENTANAS_LENTAS_MS) {
+    const refs = bloques.filter((b) => b.t >= fin - W - REF_LENTA_MS && b.t <= fin - W);
+    if (refs.length < 4) continue;
+    const tramo = bloques.filter((b) => b.t > fin - W);
+    if (tramo.length < (W / BLOQUE_MS) * COBERTURA_LENTA) continue;
+    let brusco = false;
+    for (let i = 1; i < tramo.length && !brusco; i++) brusco = esCaida(tramo[i - 1].c, tramo[i].c, u);
+    if (brusco) continue;
+    const referencia = mediana(refs.map((b) => b.c));
+    if (esCaida(referencia, actual, u)) return { inicioTs: fin - W, referencia };
+  }
+  return null;
+}
+
 // sys.dnTime: se aceptan ms o s epoch; cualquier otra cosa no sirve.
 export function dnTimeMs(v) {
   if (!Number.isFinite(v)) return null;
@@ -52,6 +96,8 @@ function inicioSinContacto(e, muestra, u) {
 export function evaluar(estadoPrevio, muestra, umbrales = umbralesIniciales) {
   const u = umbrales;
   const e = JSON.parse(JSON.stringify(estadoPrevio)); // copia: la entrada no se muta
+  if (!Array.isArray(e.lenta)) e.lenta = []; // estado guardado antes de la pérdida lenta
+  if (e.lentaAbierto === undefined) e.lentaAbierto = null;
   const cambios = [];
 
   // Sin dato confiable: se ignora por completo. La regla de AP sin contacto depende solo de enLinea,
@@ -66,6 +112,8 @@ export function evaluar(estadoPrevio, muestra, umbrales = umbralesIniciales) {
   if (e.ultimoTs != null && ts - e.ultimoTs > u.huecoReiniciaMs) {
     e.ventana = [];
     e.gradual = [];
+    e.lenta = [];
+    e.lentaAbierto = null;
     e.falsas = 0;
     e.primeraFalsaTs = null;
     if (e.evento) { e.evento.recup = 0; e.evento.enLineaDesde = null; e.evento.vueltaTs = null; }
@@ -84,6 +132,8 @@ export function evaluar(estadoPrevio, muestra, umbrales = umbralesIniciales) {
     e.evento = null;
     e.ventana = [];
     e.gradual = [];
+    e.lenta = [];
+    e.lentaAbierto = null;
   };
 
   // Abre un evento; si cierra "recuperado" hace menos de recaidaMs, lo reabre con el inicio original
@@ -159,7 +209,15 @@ export function evaluar(estadoPrevio, muestra, umbrales = umbralesIniciales) {
   while (e.gradual.length > u.ventanaGradual) e.gradual.shift();
 
   const refGradual = esGradual(e.gradual, u);
-  if (refGradual != null) abrir("gradual", e.gradual[0].ts, e.cerrado?.referencia ?? refGradual, ts);
+  if (refGradual != null) {
+    abrir("gradual", e.gradual[0].ts, e.cerrado?.referencia ?? refGradual, ts);
+    return { estado: e, cambios };
+  }
+
+  if (alimentarLenta(e, ts, c)) {
+    const lenta = esLenta(e.lenta, u);
+    if (lenta) abrir("gradual", lenta.inicioTs, e.cerrado?.referencia ?? lenta.referencia, ts);
+  }
 
   return { estado: e, cambios };
 }

@@ -97,11 +97,14 @@ export function tipoDe({ torreSinContacto, todaLaTorre, clases }) {
   if (torreSinContacto) return "torre_sin_contacto";
   if (todaLaTorre) return "toda_la_torre";
   if (clases.length > 0 && clases.every((c) => c === "ap_sin_contacto")) return "ap_sin_respuesta";
+  if (clases.length > 0 && clases.every((c) => c === "gradual")) return "progresiva";
   return "caida_clientes";
 }
 
-export function gravedadDe({ clientesAntes, clientesAhora, todaLaTorre, causa }) {
+export function gravedadDe({ clientesAntes, clientesAhora, todaLaTorre, causa, tipo }) {
   if (causa === "corte_luz") return "info";
+  // Pérdida progresiva: siempre Media (sin sonido con la preferencia por defecto); decisión de Hernán, 30/11.
+  if (tipo === "progresiva") return "media";
   const perdidos = clientesAntes != null && clientesAhora != null ? Math.max(0, clientesAntes - clientesAhora) : null;
   if (todaLaTorre) return "critica";
   if (clientesAhora === 0 && clientesAntes != null && clientesAntes >= 5) return "critica";
@@ -160,7 +163,7 @@ export function armarVista({ unidad, eventos, clientesPorMac, apsDeTorre, clasif
   const torreSinContacto = esTorreSinContacto(eventos);
   const tipo = tipoDe({ torreSinContacto, todaLaTorre, clases: eventos.map((e) => e.clase) });
   const causa = causaMasRepetida(eventos, clasificaciones);
-  const gravedad = gravedadDe({ clientesAntes, clientesAhora: clientesBase, todaLaTorre, causa });
+  const gravedad = gravedadDe({ clientesAntes, clientesAhora: clientesBase, todaLaTorre, causa, tipo });
 
   // Motivo de cada evento: evidencia del primer episodio (puede faltar).
   const motivos = eventos.map((e) => motivoDe(e.episodios?.[0]?.evidencia ?? null, e.clase));

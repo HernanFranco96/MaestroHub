@@ -16,7 +16,7 @@ const FILTROS = ["desde", "hasta", "red", "torre", "mac", "clase", "causa", "est
 // Lista agrupada (`agrupar=1`): una fila por alarma de la vista. Los otros filtros no aplican a esas filas.
 // `clase` no está: es de cada evento y acá la reemplaza `tipo`.
 const FILTROS_VISTA = ["agrupar", "gravedad", "activas", "sinReconocer", "ocultarTorreSinContacto", "q", "torre", "mac", "tipo", "causa", "estado", "desde", "hasta", "red", "pagina"];
-const TIPOS_VISTA = ["torre_sin_contacto", "toda_la_torre", "ap_sin_respuesta", "caida_clientes"];
+const TIPOS_VISTA = ["torre_sin_contacto", "toda_la_torre", "ap_sin_respuesta", "caida_clientes", "progresiva"];
 const igualSinMayusculas = (t) => new RegExp(`^${escaparRegex(t)}$`, "i");
 const Q_MAX = 64;
 const escaparRegex = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

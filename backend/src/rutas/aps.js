@@ -8,6 +8,11 @@ import loggerPorDefecto from "../config/logger.js";
 const HORA_MS = 3600000;
 const DIA_MS = 86400000;
 const MAX_RANGO_MS = 30 * DIA_MS;
+const OFFSET_LOCAL_MS = 3 * HORA_MS; // America/Argentina/Buenos_Aires: UTC−3 todo el año, como reportesNoc.js
+
+// Inicio de la ventana de «7 días»: la medianoche local de hace 6 días. Es la de la ficha, Reportes y el pedido a campo
+// (rangoPeriodo("7d") del frontend), para que el conteo de la lista y el de la ficha coincidan.
+const inicioSemanaLocal = (t) => Math.floor((t - OFFSET_LOCAL_MS) / DIA_MS) * DIA_MS + OFFSET_LOCAL_MS - 6 * DIA_MS;
 const MAX_PUNTOS = 1000;
 const MAX_SERIES_METRICAS = 60;
 
@@ -49,7 +54,7 @@ export function crearRutaAps({ repos, leerConfig, ahora = () => Date.now(), logg
     const t = ahora();
     const [identidades, listaNegra, ultimos, activas, conteo] = await Promise.all([
       repos.leerIdentidades(), leerListaNegra(leerConfig), repos.leerUltimosEstados(t),
-      repos.macsConAlarmaActiva(), repos.contarAlarmasPorMac({ desde: t - 7 * DIA_MS }),
+      repos.macsConAlarmaActiva(), repos.contarAlarmasPorMac({ desde: inicioSemanaLocal(t) }),
     ]);
     const negro = enListaNegra(listaNegra);
     const lista = identidades.filter((a) => !negro(a._id)).map((a) => {

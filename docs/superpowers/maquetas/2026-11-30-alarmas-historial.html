@@ -1,0 +1,68 @@
+<style>
+  .vg { font-family: Inter, "Segoe UI", system-ui, sans-serif; font-size:13px; border-radius:10px; overflow:hidden; display:flex; min-height:430px; border:1px solid }
+  .vg * { box-sizing:border-box }
+  .claro { --fondo:#F8FAFC; --tarjeta:#FFFFFF; --borde:#E2E8F0; --texto:#0F172A; --sec:#475569; --lat:#0F172A; --latt:#CBD5E1; --rojo:#991B1B; --rojof:#FEE2E2; --amb:#92400E; --ambf:#FEF3C7; --verde:#166534; --verdef:#DCFCE7; --acento:#2563EB; --chipg:#F1F5F9 }
+  .oscuro { --fondo:#0B1120; --tarjeta:#111827; --borde:#1F2937; --texto:#F1F5F9; --sec:#94A3B8; --lat:#020617; --latt:#94A3B8; --rojo:#FCA5A5; --rojof:#450A0A; --amb:#FCD34D; --ambf:#422006; --verde:#86EFAC; --verdef:#052E16; --acento:#60A5FA; --chipg:#1F2937 }
+  .vg { background:var(--fondo); color:var(--texto); border-color:var(--borde) }
+  .vg .lat { width:140px; background:var(--lat); color:var(--latt); padding:14px 10px; flex-shrink:0 }
+  .vg .lat b { color:#fff; font-size:15px; display:block; margin-bottom:14px }
+  .vg .lat div { padding:7px 8px; border-radius:6px; margin-bottom:2px }
+  .vg .lat .on { background:#1E293B; color:#fff }
+  .vg .main { flex:1; padding:14px 16px; min-width:0 }
+  .vg h4 { margin:0 0 10px; font-size:17px }
+  .vg .atajos { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; align-items:center }
+  .vg .at { border:1px solid var(--borde); background:var(--tarjeta); border-radius:999px; padding:4px 11px; font-size:12px; color:var(--texto) }
+  .vg .at.on { background:var(--acento); color:#fff; border-color:var(--acento) }
+  .vg .at .n { opacity:.75; margin-left:4px }
+  .vg .mas { margin-left:auto; color:var(--acento); font-size:12px }
+  .vg .busca { border:1px solid var(--borde); background:var(--tarjeta); border-radius:6px; padding:6px 10px; color:var(--sec); margin-bottom:10px; font-size:12px }
+  .vg table { width:100%; border-collapse:collapse; background:var(--tarjeta); border:1px solid var(--borde); border-radius:8px; overflow:hidden }
+  .vg th { text-align:left; font-size:11px; color:var(--sec); text-transform:uppercase; letter-spacing:.04em; padding:7px 8px; border-bottom:1px solid var(--borde) }
+  .vg td { padding:8px; border-bottom:1px solid var(--borde); vertical-align:top }
+  .vg .grupo td:first-child { border-left:4px solid var(--rojo) }
+  .vg .grupo.prog td:first-child { border-left-color:var(--amb) }
+  .vg .grupo.luz td:first-child { border-left-color:var(--sec) }
+  .vg .hijo td { font-size:12px; color:var(--sec); padding:4px 8px 4px 26px; background:var(--fondo) }
+  .vg .num { font-weight:700; font-variant-numeric:tabular-nums }
+  .vg .r { color:var(--rojo) } .vg .a { color:var(--amb) }
+  .vg .chip { display:inline-block; border-radius:999px; padding:1px 8px; font-size:11px; font-weight:600 }
+  .vg .c-r { background:var(--rojof); color:var(--rojo) } .vg .c-a { background:var(--ambf); color:var(--amb) } .vg .c-v { background:var(--verdef); color:var(--verde) } .vg .c-g { background:var(--chipg); color:var(--sec) }
+  .vg .sub { color:var(--sec); font-size:12px }
+  .dos { display:grid; grid-template-columns:1fr; gap:16px }
+</style>
+
+<h2>Pantalla «Alarmas»: una alarma por torre o AP, con gravedad y estado</h2>
+<p class="subtitle">Cada fila es una alarma: gravedad según clientes perdidos, estado Activa → Reconocida → Cerrada, y los AP que la forman plegados debajo. Atajos en lugar del formulario; el formulario completo queda en «Más filtros». Arriba en tema claro, abajo el mismo contenido en tema oscuro (opcional, cada operador elige).</p>
+
+<div class="dos">
+<div class="vg claro">
+  <div class="lat"><b>Vigía</b><div>Ahora</div><div class="on">Alarmas</div><div>APs</div><div>Reportes</div><div>Comparar</div><div>Ajustes</div></div>
+  <div class="main">
+    <h4>Alarmas</h4>
+    <div class="atajos"><span class="at on">Hoy<span class="n">17</span></span><span class="at">Activas<span class="n">2</span></span><span class="at">Sin reconocer<span class="n">3</span></span><span class="at">Críticas<span class="n">1</span></span><span class="at">Progresivas<span class="n">1</span></span><span class="at">Ocultar cortes de luz</span><span class="at">Red: Todas ▾</span><span class="mas">Más filtros ▾</span></div>
+    <div class="busca">Buscar AP, torre o MAC…</div>
+    <table>
+      <tr><th>Gravedad</th><th>Cuándo</th><th>Dónde</th><th>Clientes</th><th>Tipo · motivo</th><th>Estado</th></tr>
+      <tr class="grupo"><td><span class="chip c-r">Crítica</span></td><td>Hoy 10:26<br><span class="sub">6 min</span></td><td><b>Iglesia Adoración</b> · Cutral Co<br><span class="sub">9 AP · ▸ ver los 9</span></td><td class="num r">270 → 8</td><td><span class="chip c-r">Toda la torre</span><br><span class="sub">AP sin respuesta</span></td><td><span class="chip c-r">Activa · sin reconocer</span></td></tr>
+      <tr class="hijo"><td colspan="7">AP141 41→0 · AP142 23→0 · AP143 27→0 · AP144 23→0 · AP145 39→0 · …</td></tr>
+      <tr class="grupo prog"><td><span class="chip c-a">Alta</span></td><td>Hoy 08:40<br><span class="sub">en curso · 2 h</span></td><td><b>AP217</b> · Nahuel Huapi</td><td class="num a">65 → 9</td><td><span class="chip c-a">Progresiva</span><br><span class="sub">Señal (SNR) en baja</span></td><td><span class="chip c-a">Activa · reconocida</span></td></tr>
+      <tr class="grupo luz"><td><span class="chip c-g">Info</span></td><td>Ayer 19:10<br><span class="sub">2 h 40 min</span></td><td><b>Tronador</b><br><span class="sub">4 AP</span></td><td class="num">160 → 0</td><td><span class="chip c-g">Probable corte de luz</span></td><td><span class="chip c-v">Cerrada · Hernán</span></td></tr>
+    </table>
+  </div>
+</div>
+
+<div class="vg oscuro">
+  <div class="lat"><b>Vigía</b><div>Ahora</div><div class="on">Alarmas</div><div>APs</div><div>Reportes</div><div>Comparar</div><div>Ajustes</div></div>
+  <div class="main">
+    <h4>Alarmas</h4>
+    <div class="atajos"><span class="at on">Hoy<span class="n">17</span></span><span class="at">Activas<span class="n">2</span></span><span class="at">Sin reconocer<span class="n">3</span></span><span class="at">Críticas<span class="n">1</span></span><span class="at">Progresivas<span class="n">1</span></span><span class="at">Ocultar cortes de luz</span><span class="at">Red: Todas ▾</span><span class="mas">Más filtros ▾</span></div>
+    <div class="busca">Buscar AP, torre o MAC…</div>
+    <table>
+      <tr><th>Gravedad</th><th>Cuándo</th><th>Dónde</th><th>Clientes</th><th>Tipo · motivo</th><th>Estado</th></tr>
+      <tr class="grupo"><td><span class="chip c-r">Crítica</span></td><td>Hoy 10:26<br><span class="sub">6 min</span></td><td><b>Iglesia Adoración</b> · Cutral Co<br><span class="sub">9 AP · ▸ ver los 9</span></td><td class="num r">270 → 8</td><td><span class="chip c-r">Toda la torre</span><br><span class="sub">AP sin respuesta</span></td><td><span class="chip c-r">Activa · sin reconocer</span></td></tr>
+      <tr class="grupo prog"><td><span class="chip c-a">Alta</span></td><td>Hoy 08:40<br><span class="sub">en curso · 2 h</span></td><td><b>AP217</b> · Nahuel Huapi</td><td class="num a">65 → 9</td><td><span class="chip c-a">Progresiva</span><br><span class="sub">Señal (SNR) en baja</span></td><td><span class="chip c-a">Activa · reconocida</span></td></tr>
+      <tr class="grupo luz"><td><span class="chip c-g">Info</span></td><td>Ayer 19:10<br><span class="sub">2 h 40 min</span></td><td><b>Tronador</b><br><span class="sub">4 AP</span></td><td class="num">160 → 0</td><td><span class="chip c-g">Probable corte de luz</span></td><td><span class="chip c-v">Cerrada · Hernán</span></td></tr>
+    </table>
+  </div>
+</div>
+</div>

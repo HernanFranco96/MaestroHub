@@ -1,0 +1,116 @@
+<style>
+  .vg { font-family: Inter, "Segoe UI", system-ui, sans-serif; color:#0F172A; font-size:13px; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:10px; overflow:hidden; display:flex; min-height:520px }
+  .vg * { box-sizing:border-box }
+  .vg .lat { width:150px; background:#0F172A; color:#CBD5E1; padding:14px 10px; flex-shrink:0 }
+  .vg .lat b { color:#fff; font-size:15px; display:block; margin-bottom:14px }
+  .vg .lat div { padding:7px 8px; border-radius:6px; margin-bottom:2px; display:flex; justify-content:space-between }
+  .vg .lat .on { background:#1E293B; color:#fff }
+  .vg .bd { background:#DC2626; color:#fff; border-radius:9px; padding:0 6px; font-size:11px; font-weight:600 }
+  .vg .main { flex:1; padding:14px 16px; min-width:0 }
+  .vg .top { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; color:#475569; font-size:12px }
+  .vg .vivo { display:inline-flex; gap:6px; align-items:center }
+  .vg .pt { width:8px; height:8px; border-radius:50%; background:#16A34A; display:inline-block }
+  .vg .estado { border-radius:10px; padding:12px 14px; display:flex; align-items:center; gap:14px; margin-bottom:12px; border:1px solid }
+  .vg .estado.mal { background:#FEF2F2; border-color:#FCA5A5 }
+  .vg .estado h4 { margin:0; font-size:16px; color:#991B1B }
+  .vg .estado p { margin:2px 0 0; color:#475569 }
+  .vg .kpis { display:flex; gap:18px; margin-left:auto; text-align:right }
+  .vg .kpis b { display:block; font-size:18px; font-variant-numeric:tabular-nums }
+  .vg .kpis span { font-size:11px; color:#475569 }
+  .vg .sec { font-size:12px; font-weight:600; color:#475569; text-transform:uppercase; letter-spacing:.04em; margin:12px 0 6px }
+  .vg .caida { background:#fff; border:1px solid #E2E8F0; border-left:4px solid #DC2626; border-radius:8px; padding:10px 12px; margin-bottom:8px; display:grid; grid-template-columns: 1fr 120px 150px 90px; gap:12px; align-items:center }
+  .vg .caida.prog { border-left-color:#D97706 }
+  .vg .caida h5 { margin:0 0 2px; font-size:14px }
+  .vg .caida .sub { color:#475569; font-size:12px }
+  .vg .num { font-size:20px; font-weight:700; color:#991B1B; font-variant-numeric:tabular-nums }
+  .vg .prog .num { color:#92400E }
+  .vg .num small { font-size:11px; font-weight:500; color:#475569; display:block }
+  .vg .chip { display:inline-block; border-radius:999px; padding:2px 8px; font-size:11px; font-weight:600; border:1px solid }
+  .vg .c-rojo { background:#FEE2E2; color:#991B1B; border-color:#FCA5A5 }
+  .vg .c-amb { background:#FEF3C7; color:#92400E; border-color:#FCD34D }
+  .vg .c-gris { background:#F1F5F9; color:#334155; border-color:#CBD5E1 }
+  .vg .c-azul { background:#DBEAFE; color:#1E40AF; border-color:#93C5FD }
+  .vg .btn { border:1px solid #CBD5E1; background:#fff; border-radius:6px; padding:5px 9px; font-size:12px; text-align:center }
+  .vg .plegado { background:#F1F5F9; border:1px dashed #CBD5E1; border-radius:8px; padding:8px 12px; color:#475569; display:flex; justify-content:space-between }
+  .vg .split2 { display:grid; grid-template-columns: 300px 1fr; gap:12px }
+  .vg .item { background:#fff; border:1px solid #E2E8F0; border-left:4px solid #DC2626; border-radius:8px; padding:8px 10px; margin-bottom:6px }
+  .vg .item.sel { outline:2px solid #2563EB }
+  .vg .item.prog { border-left-color:#D97706 }
+  .vg .det { background:#fff; border:1px solid #E2E8F0; border-radius:8px; padding:12px }
+  .vg .linea { height:60px; background:linear-gradient(180deg,#DBEAFE 0,#fff 100%); border-bottom:2px solid #2563EB; border-radius:4px; position:relative; margin:8px 0 }
+  .vg .linea::after { content:""; position:absolute; left:72%; top:0; bottom:0; width:10%; background:rgba(220,38,38,.18); border-left:2px solid #DC2626 }
+  .vg .senal { display:flex; justify-content:space-between; border-bottom:1px solid #F1F5F9; padding:5px 0 }
+  .vg .ok { color:#166534 } .vg .no { color:#991B1B; font-weight:600 }
+</style>
+
+<h2>Pantalla «Ahora»: ¿cómo la organizamos?</h2>
+<p class="subtitle">Datos reales de esta mañana. El objetivo: en 3 segundos saber si se están perdiendo clientes ePMP, dónde y por qué. Elegí la que te resulte más útil para el NOC (podés hacer clic).</p>
+
+<div class="options">
+<div class="option" data-choice="a" onclick="toggleSelect(this)">
+<div class="letter">A</div>
+<div class="content" style="width:100%">
+<h3>Lista de caídas (una tarjeta por torre o AP)</h3>
+<p>Arriba el estado general; debajo cada caída con clientes perdidos, motivo probable y acciones. Se abre el detalle en otra pantalla.</p>
+<div class="vg">
+  <div class="lat"><b>Vigía</b><div class="on">Ahora <span class="bd">2</span></div><div>Caídas</div><div>APs</div><div>Reportes</div><div>Comparar</div><div>Ajustes</div></div>
+  <div class="main">
+    <div class="top"><span class="vivo"><span class="pt"></span> En vivo · datos de hace 12 s</span><span>Red: Todas ▾ &nbsp; Aviso con sonido: sí</span></div>
+    <div class="estado mal">
+      <div><h4>2 caídas activas · 318 clientes perdidos</h4><p>La más grande: Iglesia Adoración (9 AP) desde 10:26</p></div>
+      <div class="kpis"><div><b>308/310</b><span>AP en línea</span></div><div><b>4.163</b><span>clientes en línea</span></div><div><b>−7 %</b><span>vs. hace 1 h</span></div></div>
+    </div>
+    <div class="sec">Activas ahora</div>
+    <div class="caida">
+      <div><h5>Iglesia Adoración · Cutral Co</h5><div class="sub">9 de 9 AP · desde 10:26 (hace 6 min) · pérdida total</div></div>
+      <div class="num">−262<small>de 270 clientes</small></div>
+      <div><span class="chip c-rojo">Toda la torre</span><br><span class="sub">Motivo: AP sin respuesta</span></div>
+      <div class="btn">Ver detalle</div>
+    </div>
+    <div class="caida prog">
+      <div><h5>AP217 · Nahuel Huapi</h5><div class="sub">1 AP · desde hace 2 h · pérdida progresiva</div></div>
+      <div class="num">−56<small>de 65 clientes</small></div>
+      <div><span class="chip c-amb">Progresiva</span><br><span class="sub">Motivo: señal (SNR) en baja</span></div>
+      <div class="btn">Ver detalle</div>
+    </div>
+    <div class="plegado"><span>Probable corte de luz: 2 torres (Tronador, La Meseta) · se ven en otras herramientas</span><span>mostrar ▾</span></div>
+    <div class="sec">Últimas 24 h</div>
+    <div class="sub">14 caídas cerradas · 3 sin revisar &nbsp; <span class="chip c-gris">Ver todas</span></div>
+  </div>
+</div>
+</div>
+</div>
+
+<div class="option" data-choice="b" onclick="toggleSelect(this)">
+<div class="letter">B</div>
+<div class="content" style="width:100%">
+<h3>Lista + detalle al lado (sin cambiar de pantalla)</h3>
+<p>Las caídas activas a la izquierda; al elegir una, a la derecha se ve su curva de clientes y las señales del motivo. Más rápido para diagnosticar, menos lugar para cada cosa.</p>
+<div class="vg">
+  <div class="lat"><b>Vigía</b><div class="on">Ahora <span class="bd">2</span></div><div>Caídas</div><div>APs</div><div>Reportes</div><div>Comparar</div><div>Ajustes</div></div>
+  <div class="main">
+    <div class="top"><span class="vivo"><span class="pt"></span> En vivo · datos de hace 12 s</span><span>308/310 AP · 4.163 clientes · −7 % vs. 1 h</span></div>
+    <div class="split2">
+      <div>
+        <div class="sec" style="margin-top:0">2 caídas activas</div>
+        <div class="item sel"><b>Iglesia Adoración</b> · 9 AP<br><span class="num" style="font-size:16px">−262</span> <span class="sub">clientes · hace 6 min</span><br><span class="chip c-rojo">Toda la torre</span></div>
+        <div class="item prog"><b>AP217 Nahuel Huapi</b> · 1 AP<br><span class="num" style="font-size:16px;color:#92400E">−56</span> <span class="sub">clientes · hace 2 h</span><br><span class="chip c-amb">Progresiva</span></div>
+        <div class="plegado" style="font-size:12px">2 probables cortes de luz ▾</div>
+      </div>
+      <div class="det">
+        <h5 style="margin:0;font-size:15px">Iglesia Adoración · Cutral Co</h5>
+        <div class="sub">9 de 9 AP · 270 → 8 clientes · desde 10:26</div>
+        <div class="linea"></div>
+        <div class="sec" style="margin-top:4px">Motivo probable: <span class="chip c-rojo">AP sin respuesta en toda la torre</span></div>
+        <div class="senal"><span>AP que siguen respondiendo</span><span class="no">0 de 9</span></div>
+        <div class="senal"><span>Reinicio de los AP</span><span class="ok">no (uptime 42 d)</span></div>
+        <div class="senal"><span>Cambio de canal / DFS</span><span class="ok">no</span></div>
+        <div class="senal"><span>GPS / sincronismo</span><span class="ok">en sincronía</span></div>
+        <div style="display:flex;gap:6px;margin-top:8px"><span class="btn">Confirmar motivo</span><span class="btn">Corregir</span><span class="btn">Abrir detalle completo</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+</div>
+</div>

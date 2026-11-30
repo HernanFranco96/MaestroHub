@@ -36,6 +36,68 @@
   --color-alarma-6: #8A6A00;
   --color-alarma-7: #0E7490;
   --color-alarma-8: #374151;
+  /* Gravedad de las alarmas: crítica roja, alta ámbar, media azul, información gris. "-texto" para texto, "-fondo" para etiquetas. */
+  --color-g-critica: #DC2626;
+  --color-g-critica-texto: #991B1B;
+  --color-g-critica-fondo: #FEE2E2;
+  --color-g-alta: #D97706;
+  --color-g-alta-texto: #92400E;
+  --color-g-alta-fondo: #FEF3C7;
+  --color-g-media: #2563EB;
+  --color-g-media-texto: #1E40AF;
+  --color-g-media-fondo: #DBEAFE;
+  --color-g-info: #64748B;
+  --color-g-info-texto: #334155;
+  --color-g-info-fondo: #F1F5F9;
   --font-sans: "Inter Variable", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* Tema oscuro opcional: pisa los mismos colores cuando <html data-tema="oscuro"> (va después de @theme para ganar).
+   Los "-texto" son claros y los "-fondo" oscuros; el acento es claro, así que el botón sobre él lleva texto oscuro. */
+[data-tema="oscuro"] {
+  --color-fondo: #0B1120;
+  --color-tarjeta: #111827;
+  --color-borde: #1F2937;
+  --color-texto: #F1F5F9;
+  --color-secundario: #94A3B8;
+  --color-lateral: #020617;
+  --color-lateral-texto: #CBD5E1;
+  --color-acento: #60A5FA;
+  --color-critico: #EF4444;
+  --color-critico-texto: #FCA5A5;
+  --color-critico-fondo: #450A0A;
+  --color-atencion: #F59E0B;
+  --color-atencion-texto: #FCD34D;
+  --color-atencion-fondo: #451A03;
+  --color-normal: #22C55E;
+  --color-normal-texto: #86EFAC;
+  --color-normal-fondo: #052E16;
+  --color-sin-datos: #94A3B8;
+  --color-m-clientes: #60A5FA;
+  --color-m-cpu: #A78BFA;
+  --color-m-trafico: #34D399;
+  --color-m-canal: #F472B6;
+  --color-m-retrans: #FBBF24;
+  --color-m-senal: #22D3EE;
+  --color-alarma-1: #56B4E9;
+  --color-alarma-2: #E69F00;
+  --color-alarma-3: #2DD4BF;
+  --color-alarma-4: #F472B6;
+  --color-alarma-5: #C4B5FD;
+  --color-alarma-6: #D4B106;
+  --color-alarma-7: #22D3EE;
+  --color-alarma-8: #9CA3AF;
+  --color-g-critica: #EF4444;
+  --color-g-critica-texto: #FCA5A5;
+  --color-g-critica-fondo: #450A0A;
+  --color-g-alta: #F59E0B;
+  --color-g-alta-texto: #FCD34D;
+  --color-g-alta-fondo: #451A03;
+  --color-g-media: #60A5FA;
+  --color-g-media-texto: #93C5FD;
+  --color-g-media-fondo: #172554;
+  --color-g-info: #94A3B8;
+  --color-g-info-texto: #CBD5E1;
+  --color-g-info-fondo: #1F2937;
 }

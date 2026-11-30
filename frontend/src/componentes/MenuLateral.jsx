@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { Activity, Bell, GitCompare, FileText, KeyRound, LogOut, Menu, Radio, Settings, Users, X } from "lucide-react";
+import { Activity, Bell, GitCompare, FileText, KeyRound, LogOut, Menu, Moon, Radio, Settings, Sun, Users, X } from "lucide-react";
 import { useSesion } from "../hooks/useSesion.js";
+import { aplicarTema, guardarTema } from "../utils/tema.js";
 
 const ENLACES = [
   { a: "/", texto: "Ahora", Icono: Activity, fin: true },
@@ -20,6 +21,14 @@ const claseEnlace = ({ isActive }) =>
 export default function MenuLateral() {
   const { nombre, usuario, rol, salir } = useSesion();
   const [abierto, setAbierto] = useState(false);
+  // main.jsx ya marcó <html data-tema>; acá solo se lee para mostrar el botón y se cambia al hacer clic.
+  const [oscuro, setOscuro] = useState(() => document.documentElement.getAttribute("data-tema") === "oscuro");
+  const cambiarTema = () => {
+    const nuevo = oscuro ? "claro" : "oscuro";
+    aplicarTema(nuevo);
+    guardarTema(nuevo);
+    setOscuro(!oscuro);
+  };
   const { pathname } = useLocation();
 
   useEffect(() => setAbierto(false), [pathname]);
@@ -55,6 +64,15 @@ export default function MenuLateral() {
         <div className="mt-4 border-t border-white/10 px-1 pt-3 md:mt-auto">
           <p className="truncate px-2 text-sm text-white" title={usuario ?? ""}>{nombre ?? usuario}</p>
           <p className="px-2 text-xs capitalize">{rol}</p>
+          <button
+            type="button"
+            aria-pressed={oscuro}
+            onClick={cambiarTema}
+            className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-sm font-medium text-lateral-texto hover:bg-white/5 hover:text-white"
+          >
+            {oscuro ? <Sun aria-hidden="true" size={18} /> : <Moon aria-hidden="true" size={18} />}
+            {oscuro ? "Tema claro" : "Tema oscuro"}
+          </button>
           <NavLink to="/cuenta" className={claseEnlace}>
             <KeyRound aria-hidden="true" size={18} />
             Mi contraseña

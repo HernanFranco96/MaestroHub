@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CAMPOS, aFormulario, validarFormulario, erroresDeServidor, describirCambio } from "./ajustes.js";
+import { CAMPOS, agruparCampos, aFormulario, validarFormulario, erroresDeServidor, describirCambio } from "./ajustes.js";
 
 const INICIAL = {
   caidaPct: 30, caidaMin: 5, ventana: 10, minMuestras: 5, ventanaGradual: 20, recuperaPct: 90, recuperaMuestras: 4,
@@ -139,4 +139,19 @@ test("describirCambio dice qué cambió, con etiquetas y unidades", () => {
   assert.ok(l.some((x) => /Lista negra/.test(x) && /2 agregados/.test(x)));
   assert.ok(l.some((x) => /por modelo/i.test(x) && /F300/.test(x)));
   assert.deepEqual(describirCambio({ antes: null, despues: undefined }), ["Sin detalle del cambio."]);
+});
+
+test("agruparCampos reparte todos los umbrales en las secciones de la spec y en el orden esperado", () => {
+  const g = agruparCampos();
+  assert.deepEqual(g.map((s) => s.titulo), ["Caídas bruscas", "Pérdida progresiva", "Recuperación", "Sin contacto", "Torres y red"]);
+  assert.deepEqual(g.filter((s) => s.plegada).map((s) => s.titulo), ["Sin contacto", "Torres y red"]);
+  assert.match(g[1].nota, /bloques de 5 min/);
+  assert.deepEqual(g.flatMap((s) => s.campos.map((c) => c.clave)).sort(), CAMPOS.map((c) => c.clave).sort());
+});
+test("agruparCampos pone en «Otros» el umbral que ninguna sección nombra", () => {
+  const extra = { clave: "nuevo", etiqueta: "Nuevo", unidad: "%", min: 1, max: 9, escala: 1, efecto: "x" };
+  const g = agruparCampos([...CAMPOS, extra]);
+  assert.equal(g.at(-1).titulo, "Otros");
+  assert.deepEqual(g.at(-1).campos.map((c) => c.clave), ["nuevo"]);
+  assert.equal(agruparCampos(CAMPOS).some((s) => s.titulo === "Otros"), false);
 });

@@ -41,6 +41,29 @@ export const GRUPOS = [
   ]},
 ];
 export const CAMPOS = GRUPOS.flatMap((g) => g.campos);
+// Secciones de la pantalla (spec «Ajustes»): qué claves van en cada una y si arranca plegada. Un umbral que ninguna
+// sección nombra cae en «Otros»: así un campo nuevo del servidor nunca queda sin poder editarse.
+export const SECCIONES = [
+  { titulo: "Caídas bruscas", claves: ["caidaPct", "caidaMin", "ventana", "minMuestras"] },
+  { titulo: "Pérdida progresiva", claves: ["ventanaGradual"],
+    nota: "Además de esta ventana corta, Vigía mira bloques de 5 min en ventanas de 1 a 6 h con los mismos porcentaje y mínimo." },
+  { titulo: "Recuperación", claves: ["recuperaPct", "recuperaMuestras", "sinRecuperacionMs", "recaidaMs"] },
+  { titulo: "Sin contacto", claves: ["muestrasSinContacto", "huecoReiniciaMs"], plegada: true },
+  { titulo: "Torres y red", claves: ["incidenteTorreAps", "incidenteCierreMs", "redPct", "dudaCnMaestroPct", "cegueraCaidaPct"], plegada: true },
+];
+
+// -> [{ titulo, nota?, plegada?, campos }] sin secciones vacías; los campos sin sección van al final en «Otros».
+export function agruparCampos(campos = CAMPOS, secciones = SECCIONES) {
+  const usadas = new Set(secciones.flatMap((s) => s.claves));
+  const porClave = new Map(campos.map((c) => [c.clave, c]));
+  const salida = secciones
+    .map(({ claves, ...resto }) => ({ ...resto, campos: claves.map((k) => porClave.get(k)).filter(Boolean) }))
+    .filter((s) => s.campos.length);
+  const otros = campos.filter((c) => !usadas.has(c.clave));
+  if (otros.length) salida.push({ titulo: "Otros", campos: otros });
+  return salida;
+}
+
 const CAMPO = Object.fromEntries(CAMPOS.map((c) => [c.clave, c]));
 export const CLAVES = CAMPOS.map((c) => c.clave);
 

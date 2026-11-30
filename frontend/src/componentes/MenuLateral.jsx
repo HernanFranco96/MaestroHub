@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { Activity, Bell, GitCompare, FileText, KeyRound, LogOut, Menu, Moon, Radio, Settings, Sun, Users, X } from "lucide-react";
+import { Activity, Bell, GitCompare, FileText, UserCog, LogOut, Menu, Moon, Radio, Settings, Sun, Users, X } from "lucide-react";
 import { useSesion } from "../hooks/useSesion.js";
 import { aplicarTema, guardarTema } from "../utils/tema.js";
 
@@ -29,6 +29,13 @@ export default function MenuLateral() {
     guardarTema(nuevo);
     setOscuro(!oscuro);
   };
+  // «Mi cuenta» también cambia el tema: el botón sigue a <html data-tema> en lugar de guardar su propia copia.
+  useEffect(() => {
+    const raiz = document.documentElement;
+    const ob = new MutationObserver(() => setOscuro(raiz.getAttribute("data-tema") === "oscuro"));
+    ob.observe(raiz, { attributes: true, attributeFilter: ["data-tema"] });
+    return () => ob.disconnect();
+  }, []);
   const { pathname } = useLocation();
 
   useEffect(() => setAbierto(false), [pathname]);
@@ -74,8 +81,8 @@ export default function MenuLateral() {
             {oscuro ? "Tema claro" : "Tema oscuro"}
           </button>
           <NavLink to="/cuenta" className={claseEnlace}>
-            <KeyRound aria-hidden="true" size={18} />
-            Mi contraseña
+            <UserCog aria-hidden="true" size={18} />
+            Mi cuenta
           </NavLink>
           <button
             type="button"

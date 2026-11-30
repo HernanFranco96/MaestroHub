@@ -1,13 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { CheckCircle2, Loader2 } from "lucide-react";
+import { CheckCircle2, ChevronRight, Loader2 } from "lucide-react";
 import Ayuda from "../componentes/Ayuda.jsx";
 import CargaApi from "../componentes/CargaApi.jsx";
 import CampoAjuste, { MensajeError } from "../componentes/CampoAjuste.jsx";
 import HistorialAjustes from "../componentes/HistorialAjustes.jsx";
 import { CajaListaNegra, TablaModelos } from "../componentes/ListasAjustes.jsx";
 import { pedirEscritura, useApi } from "../hooks/useApi.js";
-import { aFormulario, erroresDeServidor, GRUPOS, validarFormulario } from "../utils/ajustes.js";
+import { aFormulario, erroresDeServidor, agruparCampos, validarFormulario } from "../utils/ajustes.js";
 
 // PUT de los ajustes. Devuelve { config } si se guardó o { mensaje, errores? } si no.
 async function guardarAjustes(cuerpo, form) {
@@ -26,6 +26,42 @@ async function guardarAjustes(cuerpo, form) {
   }
   if (!res.ok) return { mensaje: `No se pudo guardar (error ${res.status}). Sigue vigente la configuración anterior.` };
   return json?.umbrales ? { config: json } : { mensaje: "El servidor devolvió una respuesta ilegible." };
+}
+
+const SECCIONES_VISTA = agruparCampos();
+
+// Una sección de umbrales. Las plegadas arrancan cerradas, pero se abren solas si un campo suyo tiene error
+// (si no, un error de validación quedaría escondido y el guardado parecería no hacer nada).
+function Seccion({ seccion, form, errores, onCambio }) {
+  const hayError = seccion.campos.some((c) => errores[`umbrales.${c.clave}`]);
+  const [abierta, setAbierta] = useState(!seccion.plegada);
+  useEffect(() => { if (hayError) setAbierta(true); }, [hayError]);
+  const lista = (
+    <div className="divide-y divide-borde rounded-xl border border-borde bg-tarjeta px-3">
+      {seccion.campos.map((c) => (
+        <CampoAjuste key={c.clave} campo={c} valor={form.campos[c.clave]} error={errores[`umbrales.${c.clave}`]} onCambio={onCambio} />
+      ))}
+    </div>
+  );
+  if (!seccion.plegada) {
+    return (
+      <section className="mt-6">
+        <h2 className="text-lg font-semibold">{seccion.titulo}</h2>
+        {seccion.nota && <p className="mb-2 text-sm text-secundario">{seccion.nota}</p>}
+        {lista}
+      </section>
+    );
+  }
+  return (
+    <details className="group mt-6" open={abierta} onToggle={(e) => setAbierta(e.currentTarget.open)}>
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 text-lg font-semibold sm:min-h-9">
+        <ChevronRight aria-hidden="true" size={18} className="transition-transform group-open:rotate-90" />
+        {seccion.titulo}
+      </summary>
+      {seccion.nota && <p className="mb-2 text-sm text-secundario">{seccion.nota}</p>}
+      {lista}
+    </details>
+  );
 }
 
 function Formulario({ config, alGuardar }) {
@@ -58,23 +94,14 @@ function Formulario({ config, alGuardar }) {
 
   return (
     <form onSubmit={enviar} noValidate aria-busy={estado.fase === "guardando"}>
-      {GRUPOS.map((g) => (
-        <fieldset key={g.titulo} className="mt-6">
-          <legend className="text-lg font-semibold">{g.titulo}</legend>
-          <div className="divide-y divide-borde rounded-xl border border-borde bg-tarjeta px-3">
-            {g.campos.map((c) => (
-              <CampoAjuste key={c.clave} campo={c} valor={form.campos[c.clave]} error={errores[`umbrales.${c.clave}`]} onCambio={cambiarCampo} />
-            ))}
-          </div>
-        </fieldset>
-      ))}
+      {SECCIONES_VISTA.map((s) => <Seccion key={s.titulo} seccion={s} form={form} errores={errores} onCambio={cambiarCampo} />)}
       <TablaModelos modelos={form.modelos} errores={errores} onCambio={(modelos) => setForm((f) => ({ ...f, modelos }))} />
       <CajaListaNegra lista={form.excluidos} nombres={config.nombresExcluidos} error={errores.excluidos} onCambio={(excluidos) => setForm((f) => ({ ...f, excluidos }))} />
       <MensajeError id="error-general" texto={errores.general} />
 
       <div className="sticky bottom-0 mt-8 flex flex-wrap items-center gap-3 border-t border-borde bg-fondo py-3">
         <button type="submit" disabled={estado.fase === "guardando"}
-          className="inline-flex min-h-11 items-center gap-2 rounded border border-borde bg-texto px-4 text-sm font-semibold text-fondo disabled:opacity-60 sm:min-h-9">
+          className="inline-flex min-h-11 items-center gap-2 rounded border border-acento bg-acento px-4 text-sm font-semibold text-sobre-acento hover:bg-acento/90 disabled:opacity-60 sm:min-h-9">
           {estado.fase === "guardando" && <Loader2 aria-hidden="true" size={16} className="animate-spin" />}
           {estado.fase === "guardando" ? "Guardando" : "Guardar cambios"}
         </button>

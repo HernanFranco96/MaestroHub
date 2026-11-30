@@ -98,7 +98,7 @@ function Buscador({ elegidas, lleno, agregar }) {
           </select>
         </div>
         <div className="sm:col-span-2 lg:col-span-4">
-          <button type="submit" className={`${BOTON} bg-texto font-semibold text-fondo`}>Buscar</button>
+          <button type="submit" className={`${BOTON} border-acento bg-acento font-semibold text-sobre-acento hover:bg-acento/90`}>Buscar</button>
         </div>
       </form>
       {filtros && error && (
@@ -302,7 +302,7 @@ export default function Comparar() {
               const activo = modoElegido === v;
               return (
                 <button key={String(v)} type="button" aria-pressed={activo} onClick={() => setModoElegido(v)}
-                  className={`min-h-11 px-3 text-sm sm:min-h-9 ${activo ? "bg-texto font-semibold text-fondo" : "bg-tarjeta hover:bg-fondo"}`}>{t}</button>
+                  className={`min-h-11 px-3 text-sm sm:min-h-9 ${activo ? "bg-acento font-semibold text-sobre-acento" : "bg-tarjeta hover:bg-fondo"}`}>{t}</button>
               );
             })}
           </div>

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
+import { abrirModal } from "../utils/dialogo.js";
 import { CAUSAS, NOTA_MAX, clasificarIncidente, guardarClasificacion, historialVista, reconocerConClasificacion } from "../utils/alarma.js";
 
 const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-fondo disabled:opacity-60 sm:min-h-9";
@@ -22,15 +23,17 @@ export default function DialogoReconocer({ base, alarmaId = null, incidenteId = 
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState(null);
   const vivo = useRef(true);
+  // El cierre nativo (Esc, form method=dialog) llama al alCerrar vigente, salvo mientras se envía.
+  const cerrar = useRef(null);
+  cerrar.current = () => { if (!enviando) alCerrar(); };
 
   useEffect(() => {
     vivo.current = true; // StrictMode monta, desmonta y vuelve a montar
-    const dialogo = ref.current;
     const opener = document.activeElement;
-    if (dialogo && !dialogo.open) dialogo.showModal();
+    const limpiar = abrirModal(ref.current, () => cerrar.current());
     return () => {
       vivo.current = false;
-      if (dialogo?.open) dialogo.close();
+      limpiar();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, []);
@@ -57,7 +60,6 @@ export default function DialogoReconocer({ base, alarmaId = null, incidenteId = 
       ref={ref}
       aria-labelledby={`${idNota}-t`}
       onCancel={(e) => { e.preventDefault(); if (!enviando) alCerrar(); }}
-      onClose={() => { if (vivo.current && !enviando) alCerrar(); }}
       className="m-auto max-h-[90vh] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-borde bg-tarjeta p-4 text-texto backdrop:bg-black/40"
     >
       <form onSubmit={enviar}>

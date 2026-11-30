@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { CheckCircle2, Loader2 } from "lucide-react";
+import { CheckCircle2, Loader2, Monitor, Moon, Sun } from "lucide-react";
 import CampoTexto from "../componentes/CampoTexto.jsx";
 import { useSesion } from "../hooks/useSesion.js";
 import { enviarUsuarios, validarClaveNueva } from "../utils/usuarios.js";
 import { guardarPreferenciasAviso, leerPreferenciasAviso } from "../utils/avisos.js";
+import { guardarEleccion, aplicarTema, leerEleccion } from "../utils/tema.js";
 import { avisarCambioAudio, desbloquearAudio, notificacionesDisponibles, sonar } from "../hooks/useAvisos.js";
 
 // Cambiar la propia contraseña (todos los roles). El servidor cierra las demás sesiones y abre una nueva para esta.
@@ -55,6 +56,39 @@ function PreferenciasAviso() {
   );
 }
 
+const OPCIONES_TEMA = [
+  { valor: "claro", texto: "Claro", Icono: Sun },
+  { valor: "oscuro", texto: "Oscuro", Icono: Moon },
+  { valor: "sistema", texto: "Del sistema", Icono: Monitor },
+];
+
+// Tema de este navegador. «Del sistema» borra la elección guardada y sigue prefers-color-scheme.
+function PreferenciaTema() {
+  const [eleccion, setEleccion] = useState(() => leerEleccion());
+  const elegir = (valor) => {
+    const oscuro = typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
+    aplicarTema(guardarEleccion(valor, oscuro));
+    setEleccion(valor);
+  };
+  return (
+    <section className="mt-6 max-w-md" aria-labelledby="cuenta-tema">
+      <h2 id="cuenta-tema" className="text-lg font-semibold">Tema</h2>
+      <div role="radiogroup" aria-labelledby="cuenta-tema" className="mt-3 inline-flex overflow-hidden rounded border border-borde">
+        {OPCIONES_TEMA.map(({ valor, texto, Icono }) => {
+          const activo = eleccion === valor;
+          return (
+            <button key={valor} type="button" role="radio" aria-checked={activo} onClick={() => elegir(valor)}
+              className={`inline-flex min-h-11 items-center gap-1.5 px-3 text-sm sm:min-h-9 ${activo ? "bg-acento font-semibold text-sobre-acento" : "bg-tarjeta hover:bg-fondo"}`}>
+              <Icono aria-hidden="true" size={16} />
+              {texto}
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 export default function Cuenta() {
   const { usuario, nombre } = useSesion();
   const [v, setV] = useState({ actual: "", nueva: "", confirmar: "" });
@@ -85,15 +119,16 @@ export default function Cuenta() {
   return (
     <>
     <section className="max-w-md">
-      <h1 className="text-xl font-semibold">Mi contraseña</h1>
+      <h1 className="text-xl font-semibold">Mi cuenta</h1>
       <p className="mt-1 text-sm text-secundario">{nombre ?? usuario}</p>
+      <h2 className="mt-6 text-lg font-semibold">Contraseña</h2>
       <form onSubmit={enviar} noValidate aria-busy={enviando} className="mt-3 space-y-3 rounded-xl border border-borde bg-tarjeta p-4">
         <CampoTexto etiqueta="Contraseña actual" type="password" autoComplete="current-password" value={v.actual} onChange={poner("actual")} error={errores.actual} disabled={enviando} />
         <CampoTexto etiqueta="Contraseña nueva (10 caracteres o más)" type="password" autoComplete="new-password" value={v.nueva} onChange={poner("nueva")} error={errores.nueva} disabled={enviando} />
         <CampoTexto etiqueta="Repetir la contraseña nueva" type="password" autoComplete="new-password" value={v.confirmar} onChange={poner("confirmar")} error={errores.confirmar} disabled={enviando} />
         {estado.fase === "error" && !errores.actual && <p role="alert" className="text-sm text-critico-texto">{estado.mensaje}</p>}
         <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" disabled={enviando} className="inline-flex min-h-11 items-center gap-2 rounded border border-borde bg-texto px-4 text-sm font-semibold text-fondo disabled:opacity-60 sm:min-h-9">
+          <button type="submit" disabled={enviando} className="inline-flex min-h-11 items-center gap-2 rounded border border-acento bg-acento px-4 text-sm font-semibold text-sobre-acento hover:bg-acento/90 disabled:opacity-60 sm:min-h-9">
             {enviando && <Loader2 aria-hidden="true" size={16} className="animate-spin" />}
             {enviando ? "Guardando" : "Cambiar contraseña"}
           </button>
@@ -104,6 +139,7 @@ export default function Cuenta() {
       </form>
     </section>
     <PreferenciasAviso />
+    <PreferenciaTema />
     </>
   );
 }

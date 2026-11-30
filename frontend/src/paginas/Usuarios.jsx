@@ -61,7 +61,7 @@ function Alta({ alCrear }) {
         <CampoTexto etiqueta="Contraseña inicial" type="password" value={v.clave} onChange={poner("clave")} autoComplete="new-password" disabled={enviando} />
       </div>
       {error && <p role="alert" className="mt-2 text-sm text-critico-texto">{error}</p>}
-      <button type="submit" disabled={enviando} className={`${BOTON} mt-3 bg-texto font-semibold text-fondo hover:bg-texto/90`}>
+      <button type="submit" disabled={enviando} className={`${BOTON} mt-3 border-acento bg-acento font-semibold text-sobre-acento hover:bg-acento/90`}>
         {enviando ? <Loader2 aria-hidden="true" size={16} className="animate-spin" /> : <UserPlus aria-hidden="true" size={16} />}
         Crear
       </button>
@@ -154,7 +154,7 @@ function Fila({ fila, yo, ocupado, accion, setAccion, cambiar, alTerminar }) {
         <td className="px-2 py-1">
           <div className="flex flex-wrap gap-2">
             {esYo ? (
-              <Link to="/cuenta" className={BOTON}><KeyRound aria-hidden="true" size={16} />Cambiar mi contraseña</Link>
+              <Link to="/cuenta" className={BOTON}><KeyRound aria-hidden="true" size={16} />Mi cuenta</Link>
             ) : (
               <button type="button" ref={(el) => { botones.current.clave = el; }} disabled={ocupado} className={BOTON} onClick={() => setAccion({ usuario: fila.usuario, tipo: "clave" })}>
                 <KeyRound aria-hidden="true" size={16} />Resetear contraseña<span className="solo-lector"> de {nombre}</span>

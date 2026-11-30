@@ -24,3 +24,28 @@ export function guardarTema(tema, almacen = globalThis.localStorage) {
 export function aplicarTema(tema, raiz = document.documentElement) {
   raiz.setAttribute("data-tema", tema);
 }
+
+// Elección de la persona: "claro", "oscuro" o "sistema" (sin valor guardado: sigue prefers-color-scheme).
+export function leerEleccion(almacen = globalThis.localStorage) {
+  try {
+    const guardado = almacen?.getItem(CLAVE);
+    if (VALIDOS.includes(guardado)) return guardado;
+  } catch {
+    // almacén bloqueado: se trata como «del sistema»
+  }
+  return "sistema";
+}
+
+// «Del sistema» borra la elección guardada; claro y oscuro la escriben. -> el tema que corresponde aplicar ahora.
+export function guardarEleccion(eleccion, prefiereOscuro = false, almacen = globalThis.localStorage) {
+  if (eleccion === "sistema") {
+    try {
+      almacen?.removeItem(CLAVE);
+    } catch {
+      // sin almacén no hay nada que borrar
+    }
+    return prefiereOscuro ? "oscuro" : "claro";
+  }
+  guardarTema(eleccion, almacen);
+  return eleccion;
+}

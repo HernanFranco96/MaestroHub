@@ -99,7 +99,7 @@ const colector = crearColector({
 
 // Alarmas guardadas: su propio temporizador; un error al armarlas nunca llega al colector ni a la ronda.
 const armadorAlarmas = crearArmadorAlarmas({
-  repos: { ...reposEventos, ...reposLecturas, ...reposAlarmas }, dirRondas: process.env.GRABAR_RONDAS || undefined, logger, leerConfig: servicioConfig.obtener,
+  repos: { ...reposEventos, ...reposLecturas, ...reposAlarmas }, dirRondas: process.env.GRABAR_RONDAS || undefined, logger, leerConfig: servicioConfig.obtener, refrescarVistas: refrescarVistasDe,
 });
 // Retención: a los 90 días las alarmas cerradas pierden las series y el detalle de clientes (queda el resumen).
 const retencionAlarmas = crearRetencionAlarmas({ repos: reposAlarmas, logger });

@@ -398,6 +398,27 @@ describe("armador de alarmas", { skip: motivoSalto }, () => {
     assert.equal((await A.leerAlarma(id)).clientes.length, 1);
   });
 
+  it("al cerrar la alarma refresca la vista de su unidad; si falla, el tick sigue", async () => {
+    const id = await evento("AP1", T);
+    await E.cerrarEvento(id, { cierre: "recuperado", finTs: T + 10 * MIN });
+    const pedidos = [];
+    const { a } = armador({ ahora: T + 3 * H, refrescarVistas: async (args) => { pedidos.push(args); } });
+    await a.tick();
+    assert.equal((await A.leerAlarma(id)).cerrada, true);
+    assert.deepEqual(pedidos, [{ ids: [id], clientesPorMac: null }]);
+    // Si refrescar falla, el tick no se rompe y se avisa en el log.
+    const id2 = await evento("AP2", T);
+    await E.cerrarEvento(id2, { cierre: "recuperado", finTs: T + 10 * MIN });
+    const avisos = [];
+    const { a: b } = armador({
+      ahora: T + 3 * H, logger: { ...mudo, error: (o, m) => avisos.push(m), warn: (o, m) => avisos.push(m) },
+      refrescarVistas: async () => { throw new Error("vista caída"); },
+    });
+    await b.tick();
+    assert.equal((await A.leerAlarma(id2)).cerrada, true);
+    assert.ok(avisos.includes("Alarmas: no se pudo refrescar la vista"));
+  });
+
   it("evento que sigue reabriéndose: hasta no pasa de inicio + 48 h y queda recortada", async () => {
     const id = await evento("AP1", T);
     await E.cerrarEvento(id, { cierre: "recuperado", finTs: T + 10 * MIN });

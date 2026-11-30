@@ -39,7 +39,7 @@ export function docAlarmaNueva(evento, identidad, ahora) {
 
 export function crearArmadorAlarmas({
   repos, dirRondas, reloj = Date.now, logger = loggerPorDefecto, leerConfig, cadaMs = 300000, buscarDesdeMs = 25 * HORA_MS, rondas = modRondas,
-  maxRondasPorTick = MAX_RONDAS_POR_TICK,
+  maxRondasPorTick = MAX_RONDAS_POR_TICK, refrescarVistas = async () => {},
 }) {
   const estados = new Map(); // id de alarma -> Map(mac -> último estado del cliente); se rehace del documento si falta
   // Los SM por AP de cada ronda: del índice que graba el colector (barato) o, si el módulo de rondas no lo ofrece, de la
@@ -213,6 +213,12 @@ export function crearArmadorAlarmas({
     if (cerrada) {
       estados.delete(al._id);
       logger.info({ id: al._id }, "Alarmas: alarma cerrada");
+      // clientesMin se sigue escribiendo hasta que la alarma se cierra, después de que el motor armó la vista del evento cerrado.
+      try {
+        await refrescarVistas({ ids: [al._id], clientesPorMac: null });
+      } catch (err) {
+        logger.error({ err, id: al._id }, "Alarmas: no se pudo refrescar la vista");
+      }
     }
   }
 

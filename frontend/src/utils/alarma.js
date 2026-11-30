@@ -266,19 +266,30 @@ export const clasificarIncidente = (id, { causa, nota }, pedir = pedirEscritura)
 export const esIncidenteVista = (vista) => vista?.alcance === "torre" || vista?.alcance === "red";
 export const baseVista = (vista) => (esIncidenteVista(vista) ? `/api/incidentes/${encodeURIComponent(vista.id)}` : `/api/eventos/${encodeURIComponent(vista.eventoIds?.[0] ?? vista.id)}`);
 
-// "Confirmar motivo": toma la causa sugerida como la clasificación de la alarma. Evento sin reconocer: una sola llamada
-// (reconocer con causa). Incidente: reconocer y después clasificar; si reconocer falla no se clasifica. Ya reconocida: solo clasifica.
+// Qué escritura corresponde sobre una vista: "reconocer" (abierta) o "clasificar" (ya reconocida o cerrada: nunca se reconoce
+// de nuevo; una cerrada solo se clasifica). Lo usan Confirmar motivo y Corregir.
+export const accionSobreVista = (vista) => (vista?.estado === "abierto" ? "reconocer" : "clasificar");
+
+// Pasos de "Confirmar motivo", en orden: evento abierto = reconocer con causa (una llamada); incidente abierto = reconocer y
+// clasificar; reconocida o cerrada = solo clasificar.
+export function pasosConfirmar(vista) {
+  if (accionSobreVista(vista) === "clasificar") return ["clasificar"];
+  return esIncidenteVista(vista) ? ["reconocer", "clasificar"] : ["reconocer_con_causa"];
+}
+
+// "Confirmar motivo": toma la causa sugerida como la clasificación de la alarma. Si un paso falla no sigue.
 export async function confirmarMotivo(vista, pedir = pedirEscritura) {
   const causa = vista?.causaSugerida;
   if (!causa) return { ok: false, mensaje: "No hay motivo sugerido", recargar: false };
   const incidente = esIncidenteVista(vista);
-  const reconocida = vista.estado === "reconocido";
-  if (!incidente && !reconocida) return reconocerConClasificacion(`${baseVista(vista)}/reconocer`, { causa }, pedir);
-  if (incidente && !reconocida) {
-    const r = await reconocerConClasificacion(`${baseVista(vista)}/reconocer`, {}, pedir);
+  let r = { ok: true, mensaje: null, recargar: false };
+  for (const paso of pasosConfirmar(vista)) {
+    if (paso === "reconocer_con_causa") r = await reconocerConClasificacion(`${baseVista(vista)}/reconocer`, { causa }, pedir);
+    else if (paso === "reconocer") r = await reconocerConClasificacion(`${baseVista(vista)}/reconocer`, {}, pedir);
+    else r = incidente ? await clasificarIncidente(vista.id, { causa }, pedir) : await guardarClasificacion(vista.eventoIds?.[0] ?? vista.id, { causa }, pedir);
     if (!r.ok) return r;
   }
-  return incidente ? clasificarIncidente(vista.id, { causa }, pedir) : guardarClasificacion(vista.eventoIds?.[0] ?? vista.id, { causa }, pedir);
+  return r;
 }
 
 // Historial de clasificación, del más nuevo al más viejo.

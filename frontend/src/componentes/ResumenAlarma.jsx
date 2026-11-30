@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Check, Loader2, X } from "lucide-react";
 import ChipGravedad from "./ChipGravedad.jsx";
 import DialogoReconocer from "./DialogoReconocer.jsx";
-import { baseVista, confirmarMotivo, esIncidenteVista } from "../utils/alarma.js";
+import { accionSobreVista, baseVista, confirmarMotivo, esIncidenteVista } from "../utils/alarma.js";
 import { ETIQUETA_TIPO, textoClientes, textoDonde, textoEstado } from "../utils/alarmasNoc.js";
 
 const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-fondo disabled:opacity-60 sm:min-h-9";
@@ -15,7 +15,7 @@ export default function ResumenAlarma({ vista, alCambiar }) {
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState(null);
   const incidente = esIncidenteVista(vista);
-  const cerrada = vista.estado === "cerrado";
+  const reconocida = accionSobreVista(vista) === "clasificar"; // reconocida o cerrada: Corregir solo clasifica
   const eventoId = vista.eventoIds?.[0] ?? vista.id;
   const detalle = incidente ? `/incidentes/${encodeURIComponent(vista.id)}` : `/alarmas/${encodeURIComponent(eventoId)}`;
 
@@ -54,18 +54,18 @@ export default function ResumenAlarma({ vista, alCambiar }) {
       {vista.tipo === "torre_sin_contacto" && <p className="mt-2 text-sm text-secundario">Confirmar luz o enlace en las otras herramientas</p>}
       {error && <p role="alert" className="mt-2 text-sm text-critico-texto">{error}</p>}
       <div className="mt-3 flex flex-wrap gap-2">
-        {!cerrada && vista.causaSugerida && (
+        {vista.causaSugerida && (
           <button type="button" className={`${BOTON} bg-acento text-sobre-acento hover:bg-acento/90`} disabled={enviando} onClick={confirmar}>
             {enviando && <Loader2 aria-hidden="true" size={16} className="animate-spin" />}
             Confirmar motivo
           </button>
         )}
-        {!cerrada && <button type="button" className={BOTON} disabled={enviando} onClick={() => setCorrigiendo(true)}>Corregir</button>}
+        <button type="button" className={BOTON} disabled={enviando} onClick={() => setCorrigiendo(true)}>Corregir</button>
         <Link to={detalle} className={BOTON}>Abrir detalle</Link>
       </div>
       {corrigiendo && (
         <DialogoReconocer
-          base={baseVista(vista)} alarmaId={incidente ? null : eventoId} reconocida={vista.estado === "reconocido"}
+          base={baseVista(vista)} alarmaId={incidente ? null : eventoId} incidenteId={incidente ? vista.id : null} reconocida={reconocida}
           actual={{ causa: vista.causaSugerida ?? "", nota: "" }}
           alCerrar={() => setCorrigiendo(false)} alHecho={() => alCambiar?.()}
         />

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  CAUSAS, MOTIVOS, clienteSeries, cuerpoReconocer, etiquetasCambio, filasClientes, guardarClasificacion, reconocerConClasificacion, clasificarIncidente, confirmarMotivo,
+  CAUSAS, MOTIVOS, clienteSeries, cuerpoReconocer, etiquetasCambio, filasClientes, guardarClasificacion, reconocerConClasificacion, clasificarIncidente, confirmarMotivo, accionSobreVista, pasosConfirmar,
   seriesAlarma, textoCompactada, textoMotivo, textoParcial, textoSinAlarma,
 } from "./alarma.js";
 import { METRICAS_AP } from "./metricas.js";
@@ -252,4 +252,24 @@ test("clasificarIncidente y confirmarMotivo: evento una llamada; incidente recon
   r = await confirmarMotivo({ id: "i1", alcance: "red", estado: "abierto", causaSugerida: "radio_ap", eventoIds: [] }, falla);
   assert.equal(r.ok, false);
   assert.equal(llamadas.length, 1);
+});
+
+test("decisión de Confirmar/Corregir según alcance y estado: reconocer solo si está abierta, cerrada solo clasifica", async () => {
+  const v = (alcance, estado) => ({ id: "x1", alcance, estado, causaSugerida: "radio_ap", eventoIds: ["e1"] });
+  assert.equal(accionSobreVista(v("ap", "abierto")), "reconocer");
+  assert.equal(accionSobreVista(v("ap", "reconocido")), "clasificar");
+  assert.equal(accionSobreVista(v("ap", "cerrado")), "clasificar");
+  assert.equal(accionSobreVista(v("torre", "abierto")), "reconocer");
+  assert.equal(accionSobreVista(v("torre", "reconocido")), "clasificar");
+  assert.equal(accionSobreVista(v("red", "cerrado")), "clasificar");
+  assert.deepEqual(pasosConfirmar(v("ap", "abierto")), ["reconocer_con_causa"]);
+  assert.deepEqual(pasosConfirmar(v("torre", "abierto")), ["reconocer", "clasificar"]);
+  for (const e of ["reconocido", "cerrado"]) for (const a of ["ap", "torre"]) assert.deepEqual(pasosConfirmar(v(a, e)), ["clasificar"]);
+
+  // llamadas reales para evento y incidente cerrados: solo PUT, nunca reconocer
+  const llamadas = [];
+  const pedir = async (url, op) => { llamadas.push([url, op.method]); return { ok: true, status: 200, json: async () => ({}) }; };
+  await confirmarMotivo(v("ap", "cerrado"), pedir);
+  await confirmarMotivo(v("torre", "cerrado"), pedir);
+  assert.deepEqual(llamadas, [["/api/alarmas/e1/clasificacion", "PUT"], ["/api/incidentes/x1/clasificacion", "PUT"]]);
 });

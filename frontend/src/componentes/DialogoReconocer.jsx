@@ -1,18 +1,18 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { CAUSAS, NOTA_MAX, guardarClasificacion, historialVista, reconocerConClasificacion } from "../utils/alarma.js";
+import { CAUSAS, NOTA_MAX, clasificarIncidente, guardarClasificacion, historialVista, reconocerConClasificacion } from "../utils/alarma.js";
 
 const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-fondo disabled:opacity-60 sm:min-h-9";
 
 // Diálogo de Reconocer (causa y nota opcionales) o, si la alarma ya estaba reconocida, de Guardar causa.
 // Es un <dialog> nativo en modo modal: atrapa el foco, Esc lo cierra y el foco vuelve al botón que lo abrió.
 // props: base ("/api/eventos/<id>" o "/api/incidentes/<id>"), alarmaId (para Guardar causa), reconocida, actual
-// ({ causa, nota } vigentes), historial, alCerrar, alHecho.
-export default function DialogoReconocer({ base, alarmaId = null, reconocida = false, actual = null, historial = [], alCerrar, alHecho }) {
+// ({ causa, nota } vigentes), historial, alCerrar, alHecho. incidenteId: Guardar causa de un incidente ya reconocido o cerrado.
+export default function DialogoReconocer({ base, alarmaId = null, incidenteId = null, reconocida = false, actual = null, historial = [], alCerrar, alHecho }) {
   const ref = useRef(null);
-  // El modo se fija al abrir: Guardar causa solo existe con una alarma guardada (alarmaId). Un incidente no tiene
-  // clasificación propia: aunque pase a reconocido tras un 409, el diálogo sigue en Reconocer y nunca hace PUT sin id.
-  const [guardar] = useState(reconocida && alarmaId != null);
+  // El modo se fija al abrir: Guardar causa solo existe con una alarma guardada (alarmaId) o un incidente (incidenteId).
+  // Aunque pase a reconocido tras un 409, el diálogo sigue en Reconocer y nunca hace PUT sin id.
+  const [guardar] = useState(reconocida && (alarmaId != null || incidenteId != null));
   const idNota = useId();
   const idContador = useId();
   const idError = useId();
@@ -39,7 +39,7 @@ export default function DialogoReconocer({ base, alarmaId = null, reconocida = f
     setEnviando(true);
     setError(null);
     const r = guardar
-      ? await guardarClasificacion(alarmaId, { causa, nota })
+      ? await (incidenteId != null ? clasificarIncidente(incidenteId, { causa, nota }) : guardarClasificacion(alarmaId, { causa, nota }))
       : await reconocerConClasificacion(`${base}/reconocer`, { causa, nota });
     if (!vivo.current) return;
     setEnviando(false);

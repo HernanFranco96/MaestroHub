@@ -29,7 +29,7 @@ const tipoDeError = (error) => {
   return m ? { tipo: m[1] } : null;
 };
 
-export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, publicar, anillo, logger = loggerPorDefecto, esperaReintentoMs = 2000 }) {
+export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, publicar, anillo, logger = loggerPorDefecto, esperaReintentoMs = 2000, refrescarVistas = async () => {} }) {
   // Configuración vigente: umbrales, umbrales por modelo y lista negra (`excluidos`). Se relee al comienzo de cada ronda;
   // si la lectura falla o devuelve algo inservible se sigue con la última buena.
   let cfg = { umbrales, porModelo: {}, excluidos: [] };
@@ -312,6 +312,20 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
     return delta;
   }
 
+  // Clientes en línea de la ronda por MAC: sin conexión cuenta 0; un AP sin dato queda afuera (la vista conserva lo anterior).
+  async function refrescarVistasDeRonda(alarmas, evaluables) {
+    try {
+      const clientesPorMac = new Map();
+      for (const a of evaluables) {
+        if (a.enLinea === false) clientesPorMac.set(a.mac, 0);
+        else if (typeof a.clientesOnline === "number") clientesPorMac.set(a.mac, a.clientesOnline);
+      }
+      await refrescarVistas({ ids: alarmas.map((a) => a.id), clientesPorMac });
+    } catch (err) {
+      logger.error({ err }, "Motor: no se pudieron refrescar las vistas de alarmas");
+    }
+  }
+
   async function ejecutarRonda(ronda, { replay }) {
     const { ts, error, hueco } = ronda;
     const aps = ronda.aps ?? [];
@@ -350,6 +364,8 @@ export function crearMotor({ repos, umbrales = umbralesIniciales, leerConfig, pu
     await guardarEstado(ts, paraAgrupar.length > 0 || cambios.length > 0 || confirmo);
 
     await retirarAlarmasDeAp(cambios);
+    // Las vistas se rearman antes de emitir: cuando el frontend recarga por el aviso de la alarma ya ve las filas al día.
+    if (!replay) await refrescarVistasDeRonda(alarmas, evaluables);
     for (const a of alarmas) await emitirAlarma(a);
     if (!replay) await emitir("ronda", { ts, hueco: false, ceguera: false, resumen: resumir(evaluables, medibles), deltaGrilla: deltaGrilla(aps) });
     return { salud };

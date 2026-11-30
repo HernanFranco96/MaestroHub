@@ -24,11 +24,11 @@ const apM = (mac, clientes, o = {}) => ({
 });
 const identidad = (mac, torre = "T1") => ({ mac, nombre: `AP ${mac}`, ip: "10.0.0.1", modelo: "F300", firmware: "4.7", torre, red: "R", serie: "S" });
 
-function nuevo({ over = {}, anillo = crearAnilloSm(10), logger = mudo, publicar, leerConfig } = {}) {
+function nuevo({ over = {}, anillo = crearAnilloSm(10), logger = mudo, publicar, leerConfig, refrescarVistas } = {}) {
   const pub = [];
   const motor = crearMotor({
     repos: { ...R, ...E, leerEvento: async () => { throw new Error("la ronda no debe leer el evento completo"); }, ...over },
-    umbrales, anillo, logger, esperaReintentoMs: 1, leerConfig,
+    umbrales, anillo, logger, esperaReintentoMs: 1, leerConfig, ...(refrescarVistas ? { refrescarVistas } : {}),
     publicar: publicar ?? ((ev, d) => { pub.push([ev, d]); }),
   });
   return {
@@ -1606,6 +1606,49 @@ describe("motor", { skip: motivoSalto }, () => {
       assert.ok(!(await correr([])).includes("red"));
       // Sin los 12 de la lista negra son 4 de 4.
       assert.ok((await correr(negros)).includes("red"));
+    });
+  });
+  describe("vistas de alarmas", () => {
+    beforeEach(async () => {
+      for (const c of ["eventos", "incidentes", "estado_motor", "estado_ap", "aps"]) await db().collection(c).deleteMany({});
+    });
+
+    it("una ronda que abre un evento refresca las vistas con su id y los clientes de la ronda, antes de emitir la alarma", async () => {
+      const llamadas = [];
+      const orden = [];
+      const ctx = nuevo({
+        refrescarVistas: async (a) => { llamadas.push(a); orden.push(ctx.alarmas().length); },
+      });
+      await caer(ctx, "A1");
+      assert.equal(ctx.alarmas().length, 1);
+      const ultima = llamadas.at(-1);
+      assert.ok(ultima.ids.includes(ctx.alarmas()[0].id));
+      assert.ok(ultima.clientesPorMac instanceof Map);
+      assert.equal(ultima.clientesPorMac.get("A1"), 5);
+      assert.equal(orden.at(-1), 0, "se refresca antes de emitir");
+    });
+
+    it("un AP sin conexión cuenta 0 clientes y uno sin dato queda fuera del mapa", async () => {
+      const llamadas = [];
+      const ctx = nuevo({ refrescarVistas: async (a) => { llamadas.push(a); } });
+      await ronda(ctx, T0, [apM("A1", 7), apM("A2", 9, { enLinea: false }), apM("A3", undefined)]);
+      const m = llamadas.at(-1).clientesPorMac;
+      assert.equal(m.get("A1"), 7);
+      assert.equal(m.get("A2"), 0);
+      assert.equal(m.has("A3"), false);
+    });
+
+    it("si refrescarVistas lanza, la alarma se emite, la ronda devuelve { salud } y se registra el error", async () => {
+      const errores = [];
+      const logger = { ...mudo, error: (...a) => errores.push(a) };
+      const ctx = nuevo({ logger, refrescarVistas: async () => { throw new Error("vistas caídas"); } });
+      const ts = await estable(ctx, "A1", T0);
+      const aps = [apM("A1", 5)];
+      await R.guardarEstados(ts, aps);
+      const r = await ctx.motor.procesarRonda({ ts, hueco: false, error: null, aps, sms: [], transiciones: [] });
+      assert.ok(r.salud);
+      assert.equal(ctx.alarmas().length, 1);
+      assert.ok(errores.some(([o, m]) => m === "Motor: no se pudieron refrescar las vistas de alarmas" && o.err.message === "vistas caídas"));
     });
   });
 });

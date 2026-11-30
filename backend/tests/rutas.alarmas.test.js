@@ -10,6 +10,7 @@ const R = motivoSalto ? null : await import("../src/repos/muestras.js");
 const E = motivoSalto ? null : await import("../src/repos/eventos.js");
 const L = motivoSalto ? null : await import("../src/repos/lecturas.js");
 const A = motivoSalto ? null : await import("../src/repos/alarmas.js");
+const V = motivoSalto ? null : await import("../src/repos/vistas.js");
 const U = motivoSalto ? null : await import("../src/repos/usuarios.js");
 const RS = motivoSalto ? null : await import("../src/repos/sesiones.js");
 const { hashClave } = await import("../src/auth/claves.js");
@@ -40,7 +41,8 @@ const alarma = (mac, inicioTs, o = {}) => ({
   clasificacion: null, historialClasificacion: [], reconocidoPor: null, reconocidoTs: null, ...o,
 });
 
-let servidor, base, cookieOp, ahoraMs = NOW;
+let servidor, base, cookieOp, ahoraMs = NOW, fallaRefresco = false;
+const refrescos = [];
 const pedir = (ruta, { metodo = "GET", cuerpo, cookie = cookieOp, origen = new URL(base).origin, crudo } = {}) => fetch(base + ruta, {
   method: metodo,
   headers: { ...(origen ? { origin: origen } : {}), ...(cookie ? { cookie } : {}), ...(cuerpo !== undefined || crudo !== undefined ? { "content-type": "application/json" } : {}) },
@@ -63,14 +65,21 @@ describe("api de alarmas", { skip: motivoSalto }, () => {
     await A.asegurarIndicesAlarmas();
     await U.asegurarIndicesUsuarios();
     await RS.asegurarIndicesSesiones();
+    await V.asegurarIndicesVistas();
     const repos = { ...R, ...E, ...L, ...A };
+    // Como en app.js: el repo real de vistas, con los mismos argumentos.
+    const refrescarVistas = async (a) => {
+      refrescos.push(a);
+      if (fallaRefresco) throw new Error("vistas caídas");
+      await V.refrescarVistas({ ...a, excluidos: new Set(), ahora: ahoraMs });
+    };
     const app = express();
     app.use("/api", exigirMismoOrigen);
     const sesiones = crearSesiones({ logger: mudo });
     app.use("/api", crearRutaSesion({ sesiones, logger: mudo }));
     app.use("/api", sesiones.exigirSesion);
-    app.use("/api", crearRutaEventos({ repos, motor: { olvidarEvento() {} }, ahora: () => ahoraMs, logger: mudo }));
-    app.use("/api", crearRutaAlarmas({ repos, ahora: () => ahoraMs, logger: mudo }));
+    app.use("/api", crearRutaEventos({ repos, motor: { olvidarEvento() {} }, ahora: () => ahoraMs, logger: mudo, refrescarVistas }));
+    app.use("/api", crearRutaAlarmas({ repos, ahora: () => ahoraMs, logger: mudo, refrescarVistas }));
     servidor = await new Promise((r) => { const x = app.listen(0, "127.0.0.1", () => r(x)); });
     base = `http://127.0.0.1:${servidor.address().port}/api`;
     cookieOp = await entrar("ana", "operador");
@@ -80,8 +89,10 @@ describe("api de alarmas", { skip: motivoSalto }, () => {
     await mongoose.disconnect();
   });
   beforeEach(async () => {
-    for (const c of ["eventos", "incidentes", "alarmas", "aps"]) await db().collection(c).deleteMany({});
+    for (const c of ["eventos", "incidentes", "alarmas", "aps", "alarmas_vista"]) await db().collection(c).deleteMany({});
     ahoraMs = NOW;
+    fallaRefresco = false;
+    refrescos.length = 0;
   });
 
   it("causas: la lista compartida tiene las siete claves", () => {
@@ -329,5 +340,64 @@ describe("api de alarmas", { skip: motivoSalto }, () => {
     assert.equal(porMac[M(3)].reconocidoPor, null, "el cerrado no se reconoce");
     assert.equal((await pedir(`/incidentes/${id}/reconocer`, { metodo: "POST", cuerpo: { causa: "x" } })).status, 400);
     assert.equal((await pedir(`/incidentes/${id}/reconocer`, { metodo: "POST" })).status, 200, "sin cuerpo, como hoy");
+  });
+  it("clasificar una alarma refresca su vista; si el refresco falla la respuesta sigue siendo 200", async () => {
+    const e = evento(M(1), NOW - 5 * MIN);
+    await db().collection("eventos").insertOne(e);
+    const r = await pedir(`/alarmas/${q(e._id)}/clasificacion`, { metodo: "PUT", cuerpo: { causa: "corte_luz" } });
+    assert.equal(r.status, 200);
+    assert.deepEqual(refrescos.at(-1), { ids: [e._id], clientesPorMac: null });
+    assert.equal((await db().collection("alarmas_vista").findOne({ _id: e._id })).gravedad, "info");
+    fallaRefresco = true;
+    assert.equal((await pedir(`/alarmas/${q(e._id)}/clasificacion`, { metodo: "PUT", cuerpo: { causa: "enlace" } })).status, 200);
+  });
+
+  it("reconocer y cerrar un evento refrescan su vista", async () => {
+    const e = evento(M(1), NOW - 5 * MIN);
+    await db().collection("eventos").insertOne(e);
+    assert.equal((await pedir(`/eventos/${q(e._id)}/reconocer`, { metodo: "POST" })).status, 200);
+    assert.deepEqual(refrescos.at(-1), { ids: [e._id], clientesPorMac: null });
+    assert.equal((await db().collection("alarmas_vista").findOne({ _id: e._id })).estado, "reconocido");
+    refrescos.length = 0;
+    assert.equal((await pedir(`/eventos/${q(e._id)}/cerrar`, { metodo: "POST" })).status, 200);
+    assert.deepEqual(refrescos.at(-1), { ids: [e._id], clientesPorMac: null });
+    assert.equal((await db().collection("alarmas_vista").findOne({ _id: e._id })).estado, "cerrado");
+  });
+
+  describe("PUT /incidentes/:id/clasificacion", () => {
+    const INC = "torre|T1|1";
+    async function sembrarIncidente() {
+      const a = evento(M(1), NOW - 10 * MIN, { incidenteId: INC });
+      const b = evento(M(2), NOW - 9 * MIN, { incidenteId: INC });
+      await db().collection("eventos").insertMany([a, b]);
+      await db().collection("incidentes").insertOne({
+        _id: INC, alcance: "torre", clave: "T1", estado: "abierto", inicioTs: NOW - 10 * MIN, eventoIds: [a._id, b._id, `${M(3)}|1`], repeticiones: 1, fecha: new Date(),
+      });
+      return [a, b];
+    }
+
+    it("clasifica la alarma de cada evento que existe y la vista queda en info", async () => {
+      const [a, b] = await sembrarIncidente();
+      const r = await pedir(`/incidentes/${q(INC)}/clasificacion`, { metodo: "PUT", cuerpo: { causa: "corte_luz", nota: "sin luz" } });
+      assert.equal(r.status, 200);
+      assert.deepEqual(await r.json(), { id: INC, causa: "corte_luz", nota: "sin luz" });
+      for (const e of [a, b]) {
+        const al = await db().collection("alarmas").findOne({ _id: e._id });
+        assert.equal(al.clasificacion.causa, "corte_luz");
+        assert.equal(al.clasificacion.usuario, "ana");
+      }
+      assert.equal(await db().collection("alarmas").countDocuments({ _id: `${M(3)}|1` }), 0, "el evento inexistente se omite");
+      assert.deepEqual(refrescos.at(-1), { ids: [INC], clientesPorMac: null });
+      assert.equal((await db().collection("alarmas_vista").findOne({ _id: INC })).gravedad, "info");
+    });
+
+    it("404 si no existe, 400 con causa inválida, 401 sin sesión", async () => {
+      const nf = await pedir(`/incidentes/${q("torre|X|1")}/clasificacion`, { metodo: "PUT", cuerpo: { causa: "corte_luz" } });
+      assert.equal(nf.status, 404);
+      assert.deepEqual(await nf.json(), { error: "incidente_no_encontrado" });
+      await sembrarIncidente();
+      assert.equal((await pedir(`/incidentes/${q(INC)}/clasificacion`, { metodo: "PUT", cuerpo: { causa: "nada" } })).status, 400);
+      assert.equal((await pedir(`/incidentes/${q(INC)}/clasificacion`, { metodo: "PUT", cuerpo: { causa: "otra" }, cookie: "" })).status, 401);
+    });
   });
 });

@@ -29,6 +29,7 @@ import { crearSesiones, exigirMismoOrigen } from "./src/auth/sesiones.js";
 import { crearRutaSesion } from "./src/rutas/sesion.js";
 import { crearRutaUsuarios } from "./src/rutas/usuarios.js";
 import * as reposAlarmas from "./src/repos/alarmas.js";
+import * as reposVistas from "./src/repos/vistas.js";
 import { crearArmadorAlarmas } from "./src/alarmas/armador.js";
 import { crearRetencionAlarmas } from "./src/alarmas/retencion.js";
 
@@ -62,6 +63,7 @@ await reposConfig.asegurarIndicesConfig();
 await asegurarIndicesUsuarios();
 await asegurarIndicesSesiones();
 await reposAlarmas.asegurarIndicesAlarmas();
+await reposVistas.asegurarIndicesVistas();
 
 const anillo = crearAnilloSm(10);
 const app = express();
@@ -72,7 +74,12 @@ let rutaAhora = null; // se crea después del motor: se usa recién al publicar 
 const invalidarAhora = () => rutaAhora?.invalidar();
 const publicar = publicarInvalidando((evento, datos) => sockets.publicar(evento, datos), invalidarAhora);
 const servicioConfig = crearServicioConfig({ repos: reposConfig });
-const motor = crearMotor({ repos: { ...repos, ...reposEventos }, umbrales, leerConfig: servicioConfig.obtener, publicar, anillo });
+// Vistas de alarmas: la lista negra y la hora se suman acá. El motor, además, rearma las que siguen activas en cada ronda
+// (para que el tiempo y la gravedad no queden viejos); las rutas solo la unidad que tocó el operador.
+const excluidosVistas = async () => new Set(((await servicioConfig.obtener()).excluidos ?? []).map((m) => String(m).toUpperCase()));
+const refrescarVistasDe = async (args) => reposVistas.refrescarVistas({ ...args, excluidos: await excluidosVistas(), ahora: Date.now() });
+const refrescarVistasMotor = async (args) => refrescarVistasDe({ ...args, ids: [...new Set([...args.ids, ...(await reposVistas.idsActivos())])] });
+const motor = crearMotor({ repos: { ...repos, ...reposEventos }, umbrales, leerConfig: servicioConfig.obtener, publicar, anillo, refrescarVistas: refrescarVistasMotor });
 try {
   await motor.reconstruir();
 } catch (err) {
@@ -110,8 +117,8 @@ app.use("/api", sesiones.exigirSesion);
 const reposRutas = { ...repos, ...reposEventos, ...reposLecturas, ...reposAlarmas };
 rutaAhora = crearRutaAhora({ repos: reposRutas, colector, leerConfig: servicioConfig.obtener });
 app.use("/api", rutaAhora);
-app.use("/api", crearRutaEventos({ repos: reposRutas, motor, anillo, leerConfig: servicioConfig.obtener, alCambiar: rutaAhora.invalidar }));
-app.use("/api", crearRutaAlarmas({ repos: reposRutas, leerConfig: servicioConfig.obtener }));
+app.use("/api", crearRutaEventos({ repos: reposRutas, motor, anillo, leerConfig: servicioConfig.obtener, alCambiar: rutaAhora.invalidar, refrescarVistas: refrescarVistasDe }));
+app.use("/api", crearRutaAlarmas({ repos: reposRutas, leerConfig: servicioConfig.obtener, refrescarVistas: refrescarVistasDe }));
 app.use("/api", crearRutaAps({ repos: reposRutas, leerConfig: servicioConfig.obtener }));
 app.use("/api", crearRutaReportes({ repos: reposRutas, leerConfig: servicioConfig.obtener }));
 app.use("/api", crearRutaConfig({ repos: reposConfig, servicio: servicioConfig, alCambiar: rutaAhora.invalidar })); // PUT: exigirAdmin

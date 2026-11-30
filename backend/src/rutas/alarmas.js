@@ -56,7 +56,7 @@ export async function asegurarAlarma(repos, id, ahora) {
   return true;
 }
 
-export function crearRutaAlarmas({ repos, leerConfig, ahora = () => Date.now(), logger = loggerPorDefecto }) {
+export function crearRutaAlarmas({ repos, leerConfig, ahora = () => Date.now(), logger = loggerPorDefecto, refrescarVistas = async () => {} }) {
   const router = Router();
   const manejar = crearManejar(logger);
 
@@ -96,6 +96,11 @@ export function crearRutaAlarmas({ repos, leerConfig, ahora = () => Date.now(), 
     const { causa, nota } = leerClasificacion(req.body);
     if (!(await asegurarAlarma(repos, id, ahora()))) throw new ErrorHttp(404, "alarma_no_encontrada");
     await repos.clasificarAlarma(id, { causa, nota, usuario: req.usuario.usuario, ts: ahora() });
+    try {
+      await refrescarVistas({ ids: [id], clientesPorMac: null });
+    } catch (err) {
+      logger.error({ err, id }, "Alarmas: no se pudo refrescar la vista tras clasificar");
+    }
     res.json({ id, causa, nota });
   }));
 

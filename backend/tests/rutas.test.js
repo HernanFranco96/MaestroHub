@@ -60,6 +60,7 @@ function contar(repos) {
   return out;
 }
 
+const refrescos = [];
 async function levantar(over = {}) {
   const repos = contar({ ...R, ...E, ...L, ...A, ...over });
   const colector = { estado: () => ({ ultimaRondaTs: ultimaRonda, ultimaExitosaTs: ultimaRonda, ultimoError: null, rondasHoy: 1, huecosHoy: 0, apsEnLinea: 0 }) };
@@ -74,7 +75,7 @@ async function levantar(over = {}) {
   const ahoraRuta = crearRutaAhora({ repos, colector, ahora: () => reloj(), logger });
   app.use("/api", ahoraRuta);
   if (!Object.keys(over).length) rutaAhora = ahoraRuta;
-  app.use("/api", crearRutaEventos({ repos, motor, ahora: () => NOW, logger, alCambiar: () => { cambios++; ahoraRuta.invalidar(); } }));
+  app.use("/api", crearRutaEventos({ repos, motor, ahora: () => NOW, logger, alCambiar: () => { cambios++; ahoraRuta.invalidar(); }, refrescarVistas: async (a) => { refrescos.push(a); } }));
   app.use("/api", crearRutaAps({ repos, ahora: () => NOW, logger }));
   const s = await new Promise((r) => { const x = app.listen(0, "127.0.0.1", () => r(x)); });
   return { s, base: `http://127.0.0.1:${s.address().port}/api` };
@@ -482,6 +483,18 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
     assert.equal((await db().collection("eventos").findOne({ _id: e._id })).estado, "cerrado");
     assert.equal((await post(`/eventos/${q(M(1) + "|1")}/reconocer`)).status, 404);
     assert.equal((await post(`/eventos/${q("xx")}/reconocer`)).status, 400);
+  });
+
+  it("reconocer_incidente y cerrar_evento piden refrescar las vistas", async () => {
+    refrescos.length = 0;
+    const a = evento(M(1), NOW - 10 * MIN, { incidenteId: "torre|T1|1" });
+    const b = evento(M(2), NOW - 9 * MIN);
+    await db().collection("eventos").insertMany([a, b]);
+    await db().collection("incidentes").insertOne({ _id: "torre|T1|1", alcance: "torre", clave: "T1", estado: "abierto", inicioTs: NOW - 10 * MIN, eventoIds: [a._id], repeticiones: 1, fecha: new Date() });
+    assert.equal((await post(`/incidentes/${q("torre|T1|1")}/reconocer`)).status, 200);
+    assert.deepEqual(refrescos.at(-1), { ids: ["torre|T1|1"], clientesPorMac: null });
+    assert.equal((await post(`/eventos/${q(b._id)}/cerrar`)).status, 200);
+    assert.deepEqual(refrescos.at(-1), { ids: [b._id], clientesPorMac: null });
   });
 
   it("acciones_sin_sesion_401", async () => {

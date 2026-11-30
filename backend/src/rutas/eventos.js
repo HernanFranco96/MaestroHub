@@ -7,7 +7,7 @@ import {
 } from "./comun.js";
 import { filtroEventos, MAX_CAIDAS_SM, MAX_CSV } from "../repos/lecturas.js";
 import { VENTANA_INICIO_MS, clientesAlCerrar, clientesAlLeer } from "../motor/clientesEvento.js";
-import { asegurarAlarma, leerClasificacionReconocer } from "./alarmas.js";
+import { asegurarAlarma, leerClasificacion, leerClasificacionReconocer } from "./alarmas.js";
 import loggerPorDefecto from "../config/logger.js";
 
 const LIMITE_MAXIMO = 200;
@@ -61,9 +61,18 @@ function conUsuario(req, res, next) {
   return next();
 }
 
-export function crearRutaEventos({ repos, motor, anillo, leerConfig, ahora = () => Date.now(), alCambiar = () => {}, logger = loggerPorDefecto }) {
+export function crearRutaEventos({ repos, motor, anillo, leerConfig, ahora = () => Date.now(), alCambiar = () => {}, logger = loggerPorDefecto, refrescarVistas = async () => {} }) {
   const router = Router();
   const manejar = crearManejar(logger);
+
+  // La vista de la unidad se rearma tras la acción del operador; si falla solo se registra: la acción ya está hecha.
+  async function refrescarVista(id) {
+    try {
+      await refrescarVistas({ ids: [id], clientesPorMac: null });
+    } catch (err) {
+      logger.error({ err, id }, "Eventos: no se pudo refrescar la vista de la alarma");
+    }
+  }
 
   router.get("/eventos", manejar(async (req, res) => {
     const q = leerQuery(req, [...FILTROS, "page", "limit"]);
@@ -203,6 +212,7 @@ export function crearRutaEventos({ repos, motor, anillo, leerConfig, ahora = () 
       if (actual?.estado === "cerrado") throw new ErrorHttp(409, "evento_cerrado");
     }
     await alarmasDeReconocer({ reconocer: [id], clasificar: clasificacion ? [id] : [], clasificacion, usuario, ts });
+    await refrescarVista(id);
     alCambiar();
     res.json({ id, estado: "reconocido" });
   }));
@@ -217,6 +227,7 @@ export function crearRutaEventos({ repos, motor, anillo, leerConfig, ahora = () 
     await completarClientes(id, evento.mac, finTs);
     // El detector suelta el evento en la ronda siguiente; el incidente, si lo hay, sigue con sus otros eventos.
     motor?.olvidarEvento(evento.mac, id);
+    await refrescarVista(id);
     alCambiar();
     res.json({ id, estado: "cerrado", cierre: "operador", finTs });
   }));
@@ -235,8 +246,25 @@ export function crearRutaEventos({ repos, motor, anillo, leerConfig, ahora = () 
     if (incidente.estado === "abierto") await repos.reconocerIncidenteAbierto(id);
     await repos.reconocerEventosAbiertos(eventoIds, usuario, ts);
     await alarmasDeReconocer({ reconocer: enCurso, clasificar: clasificacion ? eventoIds : [], clasificacion, usuario, ts });
+    await refrescarVista(id);
     alCambiar();
     res.json({ id, estado: "reconocido" });
+  }));
+
+  // Misma causa y nota para la alarma de cada evento del incidente que exista; el cuerpo es el de /alarmas/:id/clasificacion.
+  router.put("/incidentes/:id/clasificacion", conUsuario, express.json({ limit: "10kb" }), manejar(async (req, res) => {
+    const id = validarParam(req.params.id, ID_INCIDENTE_RE);
+    const { causa, nota } = leerClasificacion(req.body);
+    const incidente = await repos.leerIncidente(id);
+    if (!incidente) throw new ErrorHttp(404, "incidente_no_encontrado");
+    const usuario = req.usuario.usuario;
+    const ts = ahora();
+    for (const eventoId of incidente.eventoIds ?? []) {
+      if (await asegurarAlarma(repos, eventoId, ts)) await repos.clasificarAlarma(eventoId, { causa, nota, usuario, ts });
+    }
+    await refrescarVista(id);
+    alCambiar();
+    res.json({ id, causa, nota });
   }));
 
   router.use(erroresCuerpo); // errores de lectura del cuerpo

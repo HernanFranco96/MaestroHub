@@ -375,6 +375,14 @@ describe("rutas de lectura", { skip: motivoSalto }, () => {
       assert.equal(b[M(2)].clientes, null);
     });
 
+    it("una racha de mas de 20 huecos no esconde la ultima muestra real", async () => {
+      const real = NOW - 55 * MIN;
+      await sembrarEstado(M(1), real, NOW, (ts) => (ts === real ? { clientes: 8 } : { hueco: true, clientes: 99 }));
+      const b = (await porMac())[M(1)];
+      assert.equal(b.estado, "en_linea");
+      assert.equal(b.clientes, 8);
+    });
+
     it("alarma activa gana aunque este en linea; prolongada no marca", async () => {
       await sembrarEstado(M(1), NOW - MIN, NOW);
       await sembrarEstado(M(2), NOW - MIN, NOW);

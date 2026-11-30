@@ -124,17 +124,21 @@ export async function leerEstadosGrilla(ts) {
 // Última muestra no hueco de cada AP desde el inicio de la hora anterior a `ts`: al minuto 1 de una hora la actual casi no tiene
 // muestras. Devuelve Map<mac en mayúsculas, { ts, clientes, enLinea }>; un AP sin muestra en la ventana no aparece.
 export async function leerUltimosEstados(ts) {
+  // Los huecos son entradas reales de `m` (una racha puede pasar de cualquier tope): se filtran en la base y solo vuelve la última real.
   const docs = await EstadoAp.collection
-    .find({ hora: { $gte: new Date(inicioHora(ts - HORA_MS)) } }, { projection: { mac: 1, m: { $slice: -20 } }, limit: 10000, maxTimeMS: MAX_TIME_MS })
+    .aggregate([
+      { $match: { hora: { $gte: new Date(inicioHora(ts - HORA_MS)) } } },
+      { $limit: 10000 },
+      { $project: { mac: 1, ultima: { $arrayElemAt: [{ $filter: { input: { $ifNull: ["$m", []] }, as: "x", cond: { $and: [{ $ne: ["$$x.hueco", true] }, { $lte: ["$$x.ts", ts] }] } } }, -1] } } },
+    ], { maxTimeMS: MAX_TIME_MS })
     .toArray();
   const mapa = new Map();
   for (const d of docs) {
     const clave = String(d.mac).toUpperCase();
-    for (const m of d.m ?? []) {
-      if (m.hueco === true || typeof m.ts !== "number" || m.ts > ts) continue;
-      if (m.ts > (mapa.get(clave)?.ts ?? -Infinity)) {
-        mapa.set(clave, { ts: m.ts, clientes: typeof m.clientes === "number" ? m.clientes : null, enLinea: typeof m.enLinea === "boolean" ? m.enLinea : null });
-      }
+    const m = d.ultima;
+    if (!m || typeof m.ts !== "number") continue;
+    if (m.ts > (mapa.get(clave)?.ts ?? -Infinity)) {
+      mapa.set(clave, { ts: m.ts, clientes: typeof m.clientes === "number" ? m.clientes : null, enLinea: typeof m.enLinea === "boolean" ? m.enLinea : null });
     }
   }
   return mapa;

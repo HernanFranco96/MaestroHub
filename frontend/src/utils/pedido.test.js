@@ -93,3 +93,11 @@ test("motivoFrecuente devuelve la moda con su cuenta, o null sin motivos", () =>
   assert.equal(motivoFrecuente([{}, { motivo: null }]), null);
   assert.equal(motivoFrecuente(undefined), null);
 });
+
+test("el motivo de una alarma de torre no arrastra el conteo «N de M AP:»", () => {
+  const motivo = { clave: "sin_motivo", texto: "6 de 13 AP: Sin motivo visible" };
+  const m = motivoFrecuente([{ motivo }, { motivo }]);
+  assert.equal(m.texto, "Sin motivo visible");
+  assert.equal(m.n, 2);
+  assert.equal(m.clave, "sin_motivo");
+});

@@ -23,13 +23,14 @@ const perdidoAp = (ap) => {
   return esNum(ap?.antes) && esNum(fin) ? Math.max(0, ap.antes - fin) : 0;
 };
 
+// En alarmas de torre el backend antepone «N de M AP: » al texto; se quita (se agrupa por clave).
 // Moda de `motivo.clave` ({ clave, texto, n } o null); empate por la precedencia de la tabla de motivos.
 export function motivoFrecuente(alarmas) {
   const cuenta = new Map();
   for (const a of lista(alarmas)) {
     const clave = a.motivo?.clave;
     if (!clave) continue;
-    const c = cuenta.get(clave) ?? { n: 0, texto: a.motivo.texto || clave };
+    const c = cuenta.get(clave) ?? { n: 0, texto: (a.motivo.texto || clave).replace(/^\d+ de \d+ AP: /, "") };
     c.n += 1;
     cuenta.set(clave, c);
   }

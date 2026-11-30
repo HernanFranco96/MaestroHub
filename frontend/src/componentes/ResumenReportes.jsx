@@ -1,16 +1,16 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { Link } from "react-router-dom";
-import { ClipboardList, Loader2 } from "lucide-react";
+import BotonPedido, { ErrorArmarPedido } from "./BotonPedido.jsx";
 import CargaApi from "./CargaApi.jsx";
 import Cifra from "./Cifra.jsx";
 import DialogoPedido from "./DialogoPedido.jsx";
-import { pedirJson, useApi } from "../hooks/useApi.js";
+import { useApi } from "../hooks/useApi.js";
+import { usePedido } from "../hooks/usePedido.js";
 import { etiquetaCausa } from "../utils/alarma.js";
 import { ETIQUETA_TIPO } from "../utils/alarmasNoc.js";
-import { textoPedidoAp, textoPedidoTorre } from "../utils/pedido.js";
 import { fechaInput } from "../utils/reportes.js";
 import {
-  PERIODOS, cargarAlarmasPedido, enlaceAlarmas, entradaPedidoAp, entradaPedidoTorre, fechaCorta, filasHoras, filasReparto,
+  PERIODOS, enlaceAlarmas, fechaCorta, filasHoras, filasReparto,
   filasVisibles, miles, porcentaje, rangoDeEstado, redesDeAps, textoMotivo, TOPE_VISIBLE, urlResumen,
 } from "../utils/resumenReportes.js";
 
@@ -72,16 +72,6 @@ function Filtros({ estado, rango, ahora, redes, irA }) {
       </div>
       {estado.periodo === "personalizado" && <Personalizado key={`${estado.desde}|${estado.hasta}`} estado={estado} ahora={ahora} irA={irA} />}
     </div>
-  );
-}
-
-function BotonPedido({ nombre, ocupado, onClick }) {
-  // aria-disabled y no disabled: un botón deshabilitado pierde el foco, y el cuadro lo devuelve al que lo abrió.
-  return (
-    <button type="button" aria-disabled={ocupado} aria-label={`Armar pedido de ${nombre}`} onClick={() => { if (!ocupado) onClick(); }} className={`${BOTON} shrink-0`}>
-      {ocupado ? <Loader2 aria-hidden="true" size={16} className="animate-spin" /> : <ClipboardList aria-hidden="true" size={16} />}
-      {ocupado ? "Armando…" : "Armar pedido"}
-    </button>
   );
 }
 
@@ -155,42 +145,8 @@ function Horas({ horas }) {
   );
 }
 
-// Pedido a campo: pide las alarmas del período (todas las páginas) y la identidad de /api/aps, y arma el texto.
-function usePedido({ rango, red, aps }) {
-  const [pedido, setPedido] = useState(null); // { clave, texto?, error?, reintentar }
-  const control = useRef(null);
-  useEffect(() => () => control.current?.abort(), []);
-
-  async function armar(clave, filtro, construir) {
-    control.current?.abort();
-    const c = new AbortController();
-    control.current = c;
-    const reintentar = () => armar(clave, filtro, construir);
-    setPedido({ clave, reintentar });
-    try {
-      const [alarmas, identidad] = await Promise.all([
-        cargarAlarmasPedido({ ...filtro, desde: rango.desde, hasta: rango.hasta, red }, pedirJson, c.signal),
-        aps ?? pedirJson("/api/aps", c.signal),
-      ]);
-      const periodo = { desde: rango.desde, hasta: rango.hasta };
-      setPedido({ clave, texto: construir({ alarmas, aps: identidad, periodo, origen: window.location.origin }), reintentar });
-    } catch (err) {
-      if (err?.name === "AbortError") return;
-      setPedido({ clave, error: err?.message || "error desconocido", reintentar });
-    }
-  }
-
-  return {
-    pedido,
-    cerrar: () => setPedido(null),
-    deAp: (fila) => armar(`ap:${fila.mac}`, { mac: fila.mac }, (d) => textoPedidoAp(entradaPedidoAp({ fila, ...d }))),
-    deTorre: (torre) => armar(`torre:${torre}`, { torre }, (d) => textoPedidoTorre(entradaPedidoTorre({ torre, ...d }))),
-  };
-}
-
 function Contenido({ d, rango, red, aps }) {
-  const { pedido, cerrar, deAp, deTorre } = usePedido({ rango, red, aps });
-  const ocupado = (clave) => pedido?.clave === clave && !pedido.texto && !pedido.error;
+  const { pedido, ocupado, cerrar, deAp, deTorre } = usePedido({ rango, red, aps });
   const t = d.totales;
   const enlace = (filtro) => enlaceAlarmas({ ...filtro, desde: rango.desde, hasta: rango.hasta, red });
   const vacio = t.alarmas === 0 ? "Sin alarmas en este período." : null;
@@ -208,15 +164,7 @@ function Contenido({ d, rango, red, aps }) {
       </dl>
       {vacio && <p role="status" className="mt-3 rounded-xl border border-borde bg-tarjeta p-3 text-sm">{vacio}</p>}
 
-      {pedido?.error && (
-        <div role="alert" className="mt-4 rounded-xl border border-critico bg-tarjeta p-3 text-sm">
-          <p className="text-critico-texto">No se pudo armar el pedido: {pedido.error}</p>
-          <div className="mt-2 flex gap-2">
-            <button type="button" className={BOTON} onClick={pedido.reintentar}>Reintentar</button>
-            <button type="button" className={BOTON} onClick={cerrar}>Descartar</button>
-          </div>
-        </div>
-      )}
+      <ErrorArmarPedido pedido={pedido} cerrar={cerrar} className="mt-4" />
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <Ranking titulo="Torres que más se caen" lista={d.torres.map((x) => ({ clave: x.torre, item: x }))} totalDistintos={t.torres}

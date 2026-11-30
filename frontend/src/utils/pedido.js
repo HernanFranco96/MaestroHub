@@ -23,9 +23,10 @@ const perdidoAp = (ap) => {
   return esNum(ap?.antes) && esNum(fin) ? Math.max(0, ap.antes - fin) : 0;
 };
 
-function motivoMasFrecuente(alarmas) {
+// Moda de `motivo.clave` ({ clave, texto, n } o null); empate por la precedencia de la tabla de motivos.
+export function motivoFrecuente(alarmas) {
   const cuenta = new Map();
-  for (const a of alarmas) {
+  for (const a of lista(alarmas)) {
     const clave = a.motivo?.clave;
     if (!clave) continue;
     const c = cuenta.get(clave) ?? { n: 0, texto: a.motivo.texto || clave };
@@ -34,7 +35,12 @@ function motivoMasFrecuente(alarmas) {
   }
   const rango = (k) => { const i = PRECEDENCIA.indexOf(k); return i < 0 ? 99 : i; };
   const [clave, c] = [...cuenta].sort((x, y) => y[1].n - x[1].n || rango(x[0]) - rango(y[0]))[0] ?? [];
-  return clave ? `Motivo probable más frecuente: ${c.texto} (${c.n} de ${alarmas.length})` : null;
+  return clave ? { clave, texto: c.texto, n: c.n } : null;
+}
+
+function motivoMasFrecuente(alarmas) {
+  const m = motivoFrecuente(alarmas);
+  return m ? `Motivo probable más frecuente: ${m.texto} (${m.n} de ${alarmas.length})` : null;
 }
 
 function clasificacion(alarmas) {

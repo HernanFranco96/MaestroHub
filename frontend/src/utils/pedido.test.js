@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { textoPedidoAp, textoPedidoTorre } from "./pedido.js";
+import { motivoFrecuente, textoPedidoAp, textoPedidoTorre } from "./pedido.js";
 
 const T = (d, m, h, mi) => new Date(2026, m - 1, d, h, mi).getTime();
 const periodo = { desde: new Date(2026, 10, 23).getTime(), hasta: new Date(2026, 10, 30, 23, 59, 59, 999).getTime() };
@@ -85,4 +85,11 @@ test("textoPedidoTorre con 20 AP o menos no dice «y N más»; el enlace codific
   const txt = textoPedidoTorre({ torre: "Cerro Nevado & Co", aps: aps.slice(0, 20), alarmas: lista.filter((a) => Number(a.macs[0].slice(1)) < 20), periodo, origen: "http://h" });
   assert.doesNotMatch(txt, /y \d+ más/);
   assert.match(txt, /alarmas\?torre=Cerro%20Nevado%20%26%20Co&/);
+});
+
+test("motivoFrecuente devuelve la moda con su cuenta, o null sin motivos", () => {
+  assert.deepEqual(motivoFrecuente([{ motivo: { clave: "gps", texto: "GPS" } }, { motivo: { clave: "gps", texto: "GPS" } }, { motivo: { clave: "dfs", texto: "DFS" } }]),
+    { clave: "gps", texto: "GPS", n: 2 });
+  assert.equal(motivoFrecuente([{}, { motivo: null }]), null);
+  assert.equal(motivoFrecuente(undefined), null);
 });

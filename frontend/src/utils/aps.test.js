@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { filtrarAps, filtrarApsNoc, ordenarApsNoc } from "./aps.js";
+import {
+  ESTADOS_AP, estadoApsDeUrl, filtrarAps, filtrarApsNoc, opcionesFiltro, ordenarApsNoc, ordenSiguiente, paginarAps, resumenCabeceraAp, sortAria,
+  urlDeEstadoAps,
+} from "./aps.js";
 
 const lista = [
   { mac: "AA:BB:CC:00:00:01", nombre: "Torre Norte AP1", ip: "10.0.0.1", torre: "Norte", red: "Centro", modelo: "ePMP 3000" },
@@ -59,4 +62,103 @@ test("filtrarApsNoc: texto en nombre, MAC o IP; red, torre y estado exactos; com
   assert.equal(filtrarApsNoc(noc, { q: " ", red: "", torre: "", estado: "" }).length, 5);
   assert.equal(filtrarApsNoc(noc).length, 5);
   assert.deepEqual(filtrarApsNoc(null, {}), []);
+});
+
+// ---- Estado de la URL, paginado y cabecera de la ficha (Task 5) ----
+
+test("estadoApsDeUrl lee filtros, orden y página; descarta lo inválido", () => {
+  assert.deepEqual(estadoApsDeUrl("?q=ap1&red=Esquel&torre=Aguas&estado=alarma&orden=clientes&sentido=desc&pagina=3"),
+    { q: "ap1", red: "Esquel", torre: "Aguas", estado: "alarma", columna: "clientes", sentido: "desc", pagina: 3 });
+  assert.deepEqual(estadoApsDeUrl(""), { q: "", red: "", torre: "", estado: "", columna: null, sentido: "asc", pagina: 1 });
+  const malo = estadoApsDeUrl("?estado=raro&orden=_id&sentido=x&pagina=-2");
+  assert.equal(malo.estado, "");
+  assert.equal(malo.columna, null);
+  assert.equal(malo.sentido, "asc");
+  assert.equal(malo.pagina, 1);
+  assert.equal(estadoApsDeUrl("?pagina=2.5").pagina, 1);
+});
+
+test("urlDeEstadoAps no escribe lo que vale por defecto y es inversa de estadoApsDeUrl", () => {
+  assert.equal(urlDeEstadoAps(estadoApsDeUrl("")), "");
+  const e = { q: "10.0 ", red: "Esquel", torre: "", estado: "sin_contacto", columna: "alarmas7d", sentido: "desc", pagina: 2 };
+  const q = urlDeEstadoAps(e);
+  assert.equal(q, "q=10.0+&red=Esquel&estado=sin_contacto&orden=alarmas7d&sentido=desc&pagina=2");
+  assert.deepEqual(estadoApsDeUrl(`?${q}`), e);
+  // Sin columna el sentido no se escribe: el orden por defecto no tiene sentido.
+  assert.equal(urlDeEstadoAps({ ...e, columna: null, sentido: "desc", pagina: 1, q: "", red: "", estado: "" }), "");
+});
+
+test("ordenSiguiente: misma columna invierte; columna nueva arranca en su sentido natural", () => {
+  assert.deepEqual(ordenSiguiente({ columna: null, sentido: "asc" }, "nombre"), { columna: "nombre", sentido: "asc" });
+  assert.deepEqual(ordenSiguiente({ columna: "nombre", sentido: "asc" }, "nombre"), { columna: "nombre", sentido: "desc" });
+  assert.deepEqual(ordenSiguiente({ columna: "nombre", sentido: "desc" }, "nombre"), { columna: "nombre", sentido: "asc" });
+  // Cantidades: de mayor a menor primero.
+  assert.deepEqual(ordenSiguiente({ columna: "nombre", sentido: "asc" }, "alarmas7d"), { columna: "alarmas7d", sentido: "desc" });
+  assert.deepEqual(ordenSiguiente({ columna: null, sentido: "asc" }, "clientes"), { columna: "clientes", sentido: "desc" });
+});
+
+test("sortAria marca solo la columna ordenada", () => {
+  assert.equal(sortAria({ columna: "ip", sentido: "asc" }, "ip"), "ascending");
+  assert.equal(sortAria({ columna: "ip", sentido: "desc" }, "ip"), "descending");
+  assert.equal(sortAria({ columna: "ip", sentido: "asc" }, "red"), "none");
+  assert.equal(sortAria({ columna: null, sentido: "asc" }, "estado"), "none");
+});
+
+test("paginarAps corta de a 100 y ajusta una página fuera de rango", () => {
+  const l = Array.from({ length: 250 }, (_, i) => ({ mac: `M${i}` }));
+  const p1 = paginarAps(l, 1);
+  assert.equal(p1.filas.length, 100);
+  assert.deepEqual([p1.pagina, p1.paginas, p1.desde, p1.hasta, p1.total], [1, 3, 1, 100, 250]);
+  const p3 = paginarAps(l, 3);
+  assert.equal(p3.filas.length, 50);
+  assert.deepEqual([p3.desde, p3.hasta], [201, 250]);
+  assert.equal(p3.filas[0].mac, "M200");
+  const lejos = paginarAps(l, 9);
+  assert.equal(lejos.pagina, 3);
+  const vacia = paginarAps([], 2);
+  assert.deepEqual([vacia.pagina, vacia.paginas, vacia.desde, vacia.hasta, vacia.total, vacia.filas.length], [1, 1, 0, 0, 0, 0]);
+  assert.equal(paginarAps(l, 1, 50).paginas, 5);
+});
+
+test("opcionesFiltro: valores distintos ordenados; la torre se acota a la red elegida", () => {
+  assert.deepEqual(opcionesFiltro(noc, "red"), ["Esquel", "Trevelin"]);
+  const aps = [
+    { torre: "Sur", red: "A" }, { torre: "norte", red: "A" }, { torre: "Oeste", red: "B" }, { torre: null, red: "A" }, { torre: "Sur", red: "A" },
+  ];
+  assert.deepEqual(opcionesFiltro(aps, "torre"), ["norte", "Oeste", "Sur"]);
+  assert.deepEqual(opcionesFiltro(aps, "torre", { red: "A" }), ["norte", "Sur"]);
+  assert.deepEqual(opcionesFiltro(null, "red"), []);
+});
+
+test("ESTADOS_AP tiene texto para los cuatro estados, en el orden de gravedad", () => {
+  assert.deepEqual(ESTADOS_AP.map((e) => e.clave), ["alarma", "sin_contacto", "en_linea", "sin_datos"]);
+  assert.deepEqual(ESTADOS_AP.map((e) => e.texto), ["Con alarma", "Sin contacto", "En línea", "Sin datos"]);
+});
+
+test("resumenCabeceraAp: cuenta sin prolongadas, motivo por moda, última y alarma activa", () => {
+  const al = [
+    { id: "a1", inicioTs: 100, estado: "cerrado", motivo: { clave: "canal", texto: "Canal" } },
+    { id: "a2", inicioTs: 300, estado: "cerrado", motivo: { clave: "interferencia", texto: "Interferencia" } },
+    { id: "a3", inicioTs: 200, estado: "reconocido", motivo: { clave: "interferencia", texto: "Interferencia" } },
+    { id: "a4", inicioTs: 900, estado: "abierto", prolongado: true, motivo: { clave: "canal", texto: "Canal" } },
+  ];
+  const r = resumenCabeceraAp(al);
+  assert.equal(r.alarmas, 3);
+  assert.deepEqual(r.motivo, { clave: "interferencia", texto: "Interferencia", n: 2 });
+  assert.deepEqual(r.ultima, { id: "a2", inicioTs: 300 });
+  assert.equal(r.activa, true);
+});
+
+test("resumenCabeceraAp sin alarmas o con datos raros no rompe", () => {
+  assert.deepEqual(resumenCabeceraAp([]), { alarmas: 0, motivo: null, ultima: null, activa: false });
+  assert.deepEqual(resumenCabeceraAp(null), { alarmas: 0, motivo: null, ultima: null, activa: false });
+  // Empate de motivos: gana el de mayor precedencia (canal antes que interferencia).
+  const r = resumenCabeceraAp([
+    { id: "x", inicioTs: 1, estado: "cerrado", motivo: { clave: "interferencia", texto: "I" } },
+    { id: "y", inicioTs: 2, estado: "cerrado", motivo: { clave: "canal", texto: "C" } },
+  ]);
+  assert.equal(r.motivo.clave, "canal");
+  assert.equal(r.activa, false);
+  // Solo una prolongada abierta: no cuenta ni enciende el estado.
+  assert.equal(resumenCabeceraAp([{ id: "p", inicioTs: 5, estado: "abierto", prolongado: true }]).activa, false);
 });

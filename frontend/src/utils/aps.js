@@ -1,4 +1,6 @@
 // Lista de AP: búsqueda por texto. Sin reloj, base ni red.
+import { motivoFrecuente } from "./pedido.js";
+
 export const MAX_FILAS_APS = 200;
 
 const norm = (v) => (typeof v === "string" ? v.toLowerCase() : "");
@@ -56,4 +58,86 @@ export function ordenarApsNoc(aps, { columna = null, sentido = "asc" } = {}) {
   }
   const signo = sentido === "desc" ? -1 : 1;
   return [...aps].sort((a, b) => comparar(a, b, columna, signo) || porNombre(a, b));
+}
+
+// ---- Estado de la pantalla APs en la URL, paginado y cabecera de la ficha (Task 5) ----
+export const ESTADOS_AP = [
+  { clave: "alarma", texto: "Con alarma" },
+  { clave: "sin_contacto", texto: "Sin contacto" },
+  { clave: "en_linea", texto: "En línea" },
+  { clave: "sin_datos", texto: "Sin datos" },
+];
+export const COLUMNAS_APS = ["nombre", "estado", "clientes", "alarmas7d", "torre", "red", "modelo", "firmware", "ip"];
+export const FILAS_POR_PAGINA = 100;
+const CLAVES_ESTADO = new Set(ESTADOS_AP.map((e) => e.clave));
+const CLAVES_COLUMNA = new Set(COLUMNAS_APS);
+// Cantidades: lo primero que se quiere ver es el AP con más.
+const DESC_PRIMERO = new Set(["clientes", "alarmas7d"]);
+
+// URL → { q, red, torre, estado, columna, sentido, pagina }. Lo desconocido cae en el valor por defecto.
+export function estadoApsDeUrl(search) {
+  const p = new URLSearchParams(search);
+  const columna = CLAVES_COLUMNA.has(p.get("orden")) ? p.get("orden") : null;
+  const pagina = Number(p.get("pagina"));
+  return {
+    q: p.get("q") ?? "",
+    red: p.get("red") ?? "",
+    torre: p.get("torre") ?? "",
+    estado: CLAVES_ESTADO.has(p.get("estado")) ? p.get("estado") : "",
+    columna,
+    sentido: columna && p.get("sentido") === "desc" ? "desc" : "asc",
+    pagina: Number.isInteger(pagina) && pagina >= 1 ? pagina : 1,
+  };
+}
+
+// Estado → query (sin «?»). Lo que vale por defecto no se escribe.
+export function urlDeEstadoAps({ q, red, torre, estado, columna, sentido, pagina }) {
+  const u = new URLSearchParams();
+  if (q) u.set("q", q);
+  if (red) u.set("red", red);
+  if (torre) u.set("torre", torre);
+  if (estado) u.set("estado", estado);
+  if (columna) {
+    u.set("orden", columna);
+    if (sentido === "desc") u.set("sentido", "desc");
+  }
+  if (pagina > 1) u.set("pagina", String(pagina));
+  return u.toString();
+}
+
+// Clic en un encabezado: la misma columna invierte el sentido; otra arranca en su sentido natural.
+export function ordenSiguiente({ columna, sentido }, nueva) {
+  if (columna === nueva) return { columna, sentido: sentido === "desc" ? "asc" : "desc" };
+  return { columna: nueva, sentido: DESC_PRIMERO.has(nueva) ? "desc" : "asc" };
+}
+
+export const sortAria = ({ columna, sentido }, col) => (columna !== col ? "none" : sentido === "desc" ? "descending" : "ascending");
+
+// Página pedida acotada a las que hay: { filas, pagina, paginas, desde, hasta, total } (desde/hasta 1-based, 0 si vacía).
+export function paginarAps(lista, pagina, tam = FILAS_POR_PAGINA) {
+  const l = Array.isArray(lista) ? lista : [];
+  const paginas = Math.max(1, Math.ceil(l.length / tam));
+  const p = Math.min(Math.max(1, Number.isInteger(pagina) ? pagina : 1), paginas);
+  const filas = l.slice((p - 1) * tam, p * tam);
+  const desde = filas.length ? (p - 1) * tam + 1 : 0;
+  return { filas, pagina: p, paginas, desde, hasta: desde ? desde + filas.length - 1 : 0, total: l.length };
+}
+
+// Valores distintos de un campo para un selector; con `red` solo los de esa red (las torres de la red elegida).
+export function opcionesFiltro(aps, campo, { red = "" } = {}) {
+  const l = (Array.isArray(aps) ? aps : []).filter((a) => !red || a.red === red);
+  return [...new Set(l.map((a) => a[campo]).filter((v) => typeof v === "string" && v !== ""))].sort(colador.compare);
+}
+
+// Cabecera de la ficha a partir de las alarmas agrupadas del AP (últimos 7 días). Las prolongadas no cuentan, como en
+// los reportes. `activa`: alguna abierta o reconocida.
+export function resumenCabeceraAp(alarmas) {
+  const al = (Array.isArray(alarmas) ? alarmas : []).filter((a) => a && a.prolongado !== true);
+  const ultima = al.reduce((m, a) => (Number.isFinite(a.inicioTs) && (!m || a.inicioTs > m.inicioTs) ? a : m), null);
+  return {
+    alarmas: al.length,
+    motivo: motivoFrecuente(al),
+    ultima: ultima ? { id: ultima.id, inicioTs: ultima.inicioTs } : null,
+    activa: al.some((a) => a.estado === "abierto" || a.estado === "reconocido"),
+  };
 }

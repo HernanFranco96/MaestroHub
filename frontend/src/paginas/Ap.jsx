@@ -2,21 +2,27 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { CheckCircle2, HelpCircle, Loader2, RefreshCw, Siren } from "lucide-react";
 import AvisoListaNegra from "../componentes/AvisoListaNegra.jsx";
+import BotonPedido, { BOTON, ErrorArmarPedido } from "../componentes/BotonPedido.jsx";
 import Ayuda from "../componentes/Ayuda.jsx";
 import CargaApi from "../componentes/CargaApi.jsx";
+import DialogoPedido from "../componentes/DialogoPedido.jsx";
 import Etiqueta from "../componentes/Etiqueta.jsx";
 import FilaMetrica from "../componentes/FilaMetrica.jsx";
 import GraficoArea from "../componentes/GraficoArea.jsx";
 import ListaEventosAp from "../componentes/ListaEventosAp.jsx";
 import SelectorRango from "../componentes/SelectorRango.jsx";
 import TablaSerie from "../componentes/TablaSerie.jsx";
-import { useApi } from "../hooks/useApi.js";
+import { pedirJson, useApi } from "../hooks/useApi.js";
+import { usePedido } from "../hooks/usePedido.js";
 import {
   PERIODO_CLIENTES_MS, PERIODO_METRICAS_MS, eventosAMarcas, estadoActual, identidadVista, normalizarRango, periodoEfectivo,
   puntosSerie, queryRango, textoPeriodo,
 } from "../utils/ap.js";
+import { resumenCabeceraAp } from "../utils/aps.js";
 import { formatearAntiguedad } from "../utils/formato.js";
 import { METRICAS_AP, formatoValor, resumenMetrica, valorActual } from "../utils/metricas.js";
+import { rangoPeriodo } from "../utils/periodo.js";
+import { cargarAlarmasPedido, enlaceAlarmas, fechaCorta, miles, textoMotivo } from "../utils/resumenReportes.js";
 
 const SYNC = "ap";
 const SERIES_CLIENTES = [
@@ -55,7 +61,68 @@ function EstadoAp({ estado, ultimo, marcas }) {
   if (estado.texto === "Sin contacto") return <Etiqueta tono="critico" icono={Siren}>{abierta ? `Sin contacto desde ${hora(abierta.inicioTs)}` : "Sin contacto"}</Etiqueta>;
   const n = ultimo?.clientes;
   if (n === 0) return <Etiqueta tono="critico" icono={Siren}>{abierta ? `Sin clientes desde ${hora(abierta.inicioTs)}` : "Sin clientes"}</Etiqueta>;
-  return <Etiqueta tono="normal" icono={CheckCircle2}>Normal{Number.isFinite(n) ? ` · ${n} cliente${n === 1 ? "" : "s"}` : ""}</Etiqueta>;
+  return <Etiqueta tono="normal" icono={CheckCircle2}>En línea</Etiqueta>;
+}
+
+// Alarmas agrupadas del AP en los últimos 7 días (todas las páginas, sin prolongadas) para la cabecera.
+function useAlarmasSemana(mac, rango) {
+  const [estado, setEstado] = useState({ clave: null, alarmas: null, error: null });
+  const [intento, setIntento] = useState(0);
+  const clave = `${mac}|${rango.desde}|${intento}`;
+  useEffect(() => {
+    const c = new AbortController();
+    cargarAlarmasPedido({ mac, desde: rango.desde, hasta: rango.hasta }, pedirJson, c.signal).then(
+      (alarmas) => setEstado({ clave, alarmas, error: null }),
+      (error) => { if (error?.name !== "AbortError") setEstado({ clave, alarmas: null, error }); },
+    );
+    return () => c.abort();
+  }, [clave, mac, rango.desde, rango.hasta]);
+  const vigente = estado.clave === clave;
+  return { alarmas: vigente ? estado.alarmas : null, error: vigente ? estado.error : null, reintentar: () => setIntento((n) => n + 1) };
+}
+
+function Dato({ titulo, children }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-secundario">{titulo}</dt>
+      <dd className="mt-0.5 text-sm">{children}</dd>
+    </div>
+  );
+}
+
+// Cabecera operativa: clientes ahora, alarmas de los últimos 7 días, motivo más frecuente, última alarma y el pedido a campo.
+function ResumenSemana({ mac, nombre, identidad, clientes, semana, rango }) {
+  const aps = useMemo(() => [{ ...identidad, mac: identidad.mac ?? mac }], [identidad, mac]);
+  const { pedido, ocupado, cerrar, deAp } = usePedido({ rango, red: "", aps });
+  const r = semana.alarmas ? resumenCabeceraAp(semana.alarmas) : null;
+  const pendiente = <span className="text-secundario">{semana.error ? "sin dato" : "cargando…"}</span>;
+  return (
+    <section aria-label="Resumen de los últimos 7 días" className="rounded-xl border border-borde bg-tarjeta p-3">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <dl className="grid flex-1 grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
+          <Dato titulo="Clientes ahora"><span className="numero">{Number.isFinite(clientes) ? miles(clientes) : "sin dato"}</span></Dato>
+          <Dato titulo="Alarmas en 7 días">
+            {r ? <Link to={enlaceAlarmas({ mac, desde: rango.desde, hasta: rango.hasta })} className="numero underline underline-offset-2">{miles(r.alarmas)}</Link> : pendiente}
+          </Dato>
+          <Dato titulo="Motivo más frecuente">
+            {r ? (r.motivo ? <>{textoMotivo(r.motivo)} <span className="numero text-secundario">({r.motivo.n} de {r.alarmas})</span></> : <span className="text-secundario">{r.alarmas ? "sin motivo probable" : "sin alarmas"}</span>) : pendiente}
+          </Dato>
+          <Dato titulo="Última alarma">
+            {r ? (r.ultima ? <Link to={`/alarmas/${encodeURIComponent(r.ultima.id)}`} className="numero underline underline-offset-2">{fechaCorta(r.ultima.inicioTs)}</Link> : <span className="text-secundario">ninguna en 7 días</span>) : pendiente}
+          </Dato>
+        </dl>
+        <BotonPedido nombre={nombre} ocupado={ocupado(`ap:${aps[0].mac}`)} onClick={() => deAp({ mac: aps[0].mac, nombre, torre: identidad.torre ?? null })} />
+      </div>
+      {semana.error && (
+        <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-sm text-critico-texto">
+          No se pudieron cargar las alarmas de los últimos 7 días: {semana.error.message}
+          <button type="button" className={BOTON} onClick={semana.reintentar}>Reintentar</button>
+        </div>
+      )}
+      <ErrorArmarPedido pedido={pedido} cerrar={cerrar} className="mt-2" />
+      {pedido?.texto && <DialogoPedido texto={pedido.texto} alCerrar={cerrar} />}
+    </section>
+  );
 }
 
 // Historia de un AP: cabecera, clientes con las alarmas como franjas y una fila fina por métrica, todo con cursor sincronizado.
@@ -65,6 +132,10 @@ export default function Ap() {
   const rango = normalizarRango(params.get("rango"));
   const [ancla, setAncla] = useState(() => Date.now());
   const [reloj, setReloj] = useState(() => Date.now());
+  // Últimos 7 días de la cabecera y del pedido: días completos en hora local, como Reportes; el reloj se toma al entrar.
+  const [inicio] = useState(() => Date.now());
+  const semanaRango = useMemo(() => rangoPeriodo("7d", inicio), [inicio]);
+  const semana = useAlarmasSemana(mac, semanaRango);
   // Al cambiar de rango useApi no devuelve datos: se conservan los últimos de este AP mientras carga.
   const [previos, setPrevios] = useState(null);
   const api = useApi(`/api/ap/${encodeURIComponent(mac)}${queryRango(rango, ancla)}`);
@@ -112,6 +183,7 @@ export default function Ap() {
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h1 className="break-all text-xl font-semibold">{nombre}</h1>
+            {semana.alarmas && resumenCabeceraAp(semana.alarmas).activa && <Etiqueta tono="critico" icono={Siren}>Con alarma activa</Etiqueta>}
             <EstadoAp estado={estado} ultimo={d.ultimo} marcas={vistas.marcas} />
           </div>
           <p className="mt-1 text-sm text-secundario">
@@ -127,6 +199,8 @@ export default function Ap() {
           </button>
         </div>
       </header>
+      <ResumenSemana mac={mac} nombre={nombre} identidad={d.identidad} semana={semana} rango={semanaRango}
+        clientes={estado.texto === "sin datos" || d.ultimo?.enLinea === false ? null : d.ultimo?.clientes} />
       {api.cargando && <p role="status" className="flex items-center gap-2 text-sm text-secundario"><Loader2 aria-hidden="true" size={16} className="animate-spin" />Cargando el rango nuevo; se ven los datos anteriores</p>}
 
       <section aria-labelledby="titulo-clientes" className="rounded-xl border border-borde bg-tarjeta p-4">

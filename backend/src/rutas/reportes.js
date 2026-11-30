@@ -62,14 +62,15 @@ export function crearRutaReportes({ repos, leerConfig, ahora = () => Date.now(),
   const cache = new Map(); // clave → { t, promesa }
   let calculando = false;
 
-  function leerParametros(req) {
-    const q = leerQuery(req, ["desde", "hasta", "torre"]);
+  // `extra`: parámetro propio de cada ruta (torre en coincidencias, red en el resumen); el rango se valida igual.
+  function leerParametros(req, extra = "torre") {
+    const q = leerQuery(req, ["desde", "hasta", extra]);
     const hasta = q.hasta === undefined ? Math.floor(ahora() / REDONDEO_MS) * REDONDEO_MS : entero(q.hasta);
     const desde = q.desde === undefined ? hasta - POR_DEFECTO_MS : entero(q.desde);
     if (desde >= hasta) throw malPedido("rango_invalido");
     if (hasta - desde > MAX_RANGO_MS) throw malPedido("rango_excesivo");
-    const torre = q.torre === undefined ? null : texto(q.torre);
-    return { desde, hasta, torre };
+    const valor = q[extra] === undefined ? null : texto(q[extra]);
+    return { desde, hasta, [extra]: valor };
   }
 
   // Los eventos de los AP en lista negra no entran: no cuentan en ningún número ni se eligen para el control.
@@ -127,6 +128,13 @@ export function crearRutaReportes({ repos, leerConfig, ahora = () => Date.now(),
     res.set("Content-Disposition", 'attachment; filename="coincidencias.csv"');
     if (filas.length > MAX_FILAS_CSV) res.set("X-Truncado", "true");
     res.send(armarCsvReporte(filas.slice(0, MAX_FILAS_CSV)));
+  }));
+
+  // Resumen del período para el NOC: agrega `alarmas_vista` (barato), sin caché: la lista negra y las alarmas nuevas se ven al instante.
+  router.get("/reportes/resumen", manejar(async (req, res) => {
+    const { desde, hasta, red } = leerParametros(req, "red");
+    const excluidos = new Set((await leerListaNegra(leerConfig)).map((m) => m.toUpperCase()));
+    res.json(await repos.resumenPeriodo({ desde, hasta, red, excluidos }));
   }));
 
   return router;

@@ -61,7 +61,7 @@ const REGLAS = [
 ];
 
 const SIN_MOTIVO = { clave: "sin_motivo", texto: "Sin motivo visible" };
-const PRECEDENCIA = [...REGLAS.map((r) => r.clave), SIN_MOTIVO.clave];
+export const PRECEDENCIA = [...REGLAS.map((r) => r.clave), SIN_MOTIVO.clave];
 
 export function motivoDe(evidencia, clase) {
   const senales = REGLAS.map((r) => {

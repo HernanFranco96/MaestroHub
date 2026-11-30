@@ -437,3 +437,36 @@ describe("GET /reportes/coincidencias", { skip: motivoSalto }, () => {
     assert.match(t, /contexto,periodos_normales,"?Períodos normales: momentos sin evento/);
   });
 });
+
+describe("GET /reportes/resumen", { skip: motivoSalto }, () => {
+  let llamadas, servidor2, base2;
+  const falso = { async resumenPeriodo(a) { llamadas.push(a); return { desde: a.desde, hasta: a.hasta, totales: { alarmas: 0 } }; } };
+  before(async () => { ({ s: servidor2, base: base2 } = await levantar(falso)); });
+  after(async () => { await new Promise((r) => servidor2.close(r)); });
+  beforeEach(() => { llamadas = []; });
+  const pedir = (p) => fetch(base2 + p);
+
+  it("valida el rango como coincidencias (90 días máximo, parámetros estrictos)", async () => {
+    const r = await pedir(`/reportes/resumen?desde=${NOW - 91 * DIA}&hasta=${NOW}`);
+    assert.equal(r.status, 400);
+    assert.deepEqual(await r.json(), { error: "rango_excesivo" });
+    assert.equal((await pedir(`/reportes/resumen?desde=${NOW}&hasta=${NOW - DIA}`)).status, 400);
+    assert.equal((await pedir(`/reportes/resumen?${rango()}&otro=1`)).status, 400);
+    assert.equal((await pedir(`/reportes/resumen?${rango()}&red=A&red=B`)).status, 400);
+    assert.equal((await pedir(`/reportes/resumen?${rango(90)}`)).status, 200);
+  });
+
+  it("pasa desde, hasta, red y la lista negra al repo", async () => {
+    const r = await pedir(`/reportes/resumen?${rango(7)}&red=Esquel`);
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { desde: NOW - 7 * DIA, hasta: NOW, totales: { alarmas: 0 } });
+    assert.equal(llamadas[0].desde, NOW - 7 * DIA);
+    assert.equal(llamadas[0].red, "Esquel");
+    assert.ok(llamadas[0].excluidos instanceof Set);
+  });
+
+  it("sin red pide todas (red null)", async () => {
+    await pedir(`/reportes/resumen?${rango(1)}`);
+    assert.equal(llamadas[0].red, null);
+  });
+});

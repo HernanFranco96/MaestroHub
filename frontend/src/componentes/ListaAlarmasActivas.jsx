@@ -2,20 +2,21 @@ import { memo } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, ChevronRight } from "lucide-react";
 import ChipGravedad from "./ChipGravedad.jsx";
+import { useMinuto } from "../hooks/useMinuto.js";
 import { ETIQUETA_TIPO } from "../utils/alarmasNoc.js";
 import { formatoMiles } from "../utils/ahoraNoc.js";
 import { formatearAntiguedad } from "../utils/formato.js";
 
 // Clases completas por gravedad (Tailwind no ve nombres armados con texto).
 const BORDE = { critica: "border-l-g-critica", alta: "border-l-g-alta", media: "border-l-g-media", info: "border-l-g-info" };
-const hace = (ts, incierto = false) => (typeof ts === "number" ? `hace ${incierto ? "más de " : ""}${formatearAntiguedad((Date.now() - ts) / 1000)}` : "");
+const hace = (ts, incierto = false, ahora = Date.now()) => (typeof ts === "number" ? `hace ${incierto ? "más de " : ""}${formatearAntiguedad((ahora - ts) / 1000)}` : "");
 
 function textoPerdidos(a) {
   if (typeof a.clientesPerdidos !== "number") return "clientes perdidos: sin dato";
   return a.clientesPerdidos === 0 ? "sin clientes perdidos" : `−${formatoMiles(a.clientesPerdidos)} clientes`;
 }
 
-function Item({ alarma, elegido, alElegir }) {
+function Item({ alarma, elegido, alElegir, ahora }) {
   const ap = alarma.apAfectados ?? alarma.macs?.length ?? null;
   return (
     <li>
@@ -32,7 +33,7 @@ function Item({ alarma, elegido, alElegir }) {
         )}
         <span className="mt-0.5 block text-sm">
           <span className="numero font-semibold">{textoPerdidos(alarma)}</span>
-          <span className="text-secundario"> · {hace(alarma.inicioTs)}</span>
+          <span className="text-secundario"> · {hace(alarma.inicioTs, false, ahora)}</span>
         </span>
         <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
           <ChipGravedad gravedad={alarma.gravedad} />
@@ -48,7 +49,7 @@ function Item({ alarma, elegido, alElegir }) {
 }
 
 // Sin contacto prolongado: AP que siguen sin responder hace mucho; lista compacta debajo de las activas.
-function SinContacto({ lista }) {
+function SinContacto({ lista, ahora }) {
   if (!lista?.length) return null;
   return (
     <details className="mt-3 rounded-lg border border-dashed border-borde bg-tarjeta">
@@ -59,7 +60,7 @@ function SinContacto({ lista }) {
         {lista.map((e) => (
           <li key={e.id} className="border-t border-borde px-3 py-1.5 text-sm first:border-t-0">
             <Link to={`/alarmas/${encodeURIComponent(e.id)}`} className="font-medium underline underline-offset-2">{e.nombreAp ?? e.mac}</Link>
-            <span className="block text-secundario">{e.torre ? `${e.torre} · ` : ""}sin contacto {hace(e.inicioTs, e.inicioIncierto === true)}</span>
+            <span className="block text-secundario">{e.torre ? `${e.torre} · ` : ""}sin contacto {hace(e.inicioTs, e.inicioIncierto === true, ahora)}</span>
           </li>
         ))}
       </ul>
@@ -71,6 +72,7 @@ function SinContacto({ lista }) {
 // vigente = datos frescos: solo entonces se afirma que no hay alarmas. errorLectura: el servidor no pudo leerlas.
 function ListaAlarmasActivas({ alarmas, elegidaId, alElegir, sinContacto, vigente, errorLectura = false }) {
   const n = alarmas.length;
+  const ahora = useMinuto(); // el «hace X» se renueva cada minuto aunque no llegue nada nuevo
   return (
     <section aria-labelledby="titulo-activas">
       <h2 id="titulo-activas" className="text-sm font-semibold uppercase tracking-wide text-secundario">
@@ -87,10 +89,10 @@ function ListaAlarmasActivas({ alarmas, elegidaId, alElegir, sinContacto, vigent
         </p>
       ) : (
         <ul className="mt-2 space-y-1.5">
-          {alarmas.map((a) => <Item key={a.id} alarma={a} elegido={a.id === elegidaId} alElegir={alElegir} />)}
+          {alarmas.map((a) => <Item key={a.id} alarma={a} elegido={a.id === elegidaId} alElegir={alElegir} ahora={ahora} />)}
         </ul>
       )}
-      <SinContacto lista={sinContacto} />
+      <SinContacto lista={sinContacto} ahora={ahora} />
     </section>
   );
 }

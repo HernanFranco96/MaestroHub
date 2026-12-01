@@ -13,8 +13,11 @@ const CLASE_CELDA = {
 const GRAVEDAD = { 3: "Sin contacto", 2: "Evento activo", 1: "Evento cerrado", 0: "Sin eventos" };
 const claseCampo = "min-h-11 rounded border border-borde bg-fondo px-2 text-sm text-texto sm:min-h-9";
 
-const Celda = ({ c, extra = "" }) => (
-  <td title={c.titulo} aria-label={c.titulo} className={`px-1.5 py-1 text-center text-[13px] ${CLASE_CELDA[c.simbolo]} ${extra}`}>
+// Fondo de las celdas de una fila con alarma (en el <tr> lo taparían las celdas); las de evento o sin contacto conservan el suyo.
+const FONDO_ALARMA = "bg-g-critica-fondo/40";
+const Celda = ({ c, extra = "", conAlarma = false }) => (
+  <td title={c.titulo} aria-label={c.titulo}
+    className={`px-1.5 py-1 text-center text-[13px] ${CLASE_CELDA[c.simbolo]} ${conAlarma && (c.simbolo === "normal" || c.simbolo === "sin_datos") ? FONDO_ALARMA : ""} ${extra}`}>
     {c.texto}
   </td>
 );
@@ -25,9 +28,9 @@ const FilaAp = memo(function FilaAp({ fila, conAlarma }) {
   const nombre = fila.nombre ?? fila.mac;
   const detalle = `${GRAVEDAD[fila.gravedad] ?? ""}${fila.torre ? ` · ${fila.torre}` : ""}`;
   return (
-    <tr className={`border-t border-borde ${conAlarma ? "bg-g-critica-fondo/40" : ""}`}>
+    <tr className="border-t border-borde">
       <th scope="row" title={`${nombre}${fila.torre ? ` · ${fila.torre}` : ""}${conAlarma ? " · alarma activa" : ""}`}
-        className={`sticky left-0 z-10 max-w-48 border-r border-borde bg-tarjeta px-2 py-1 text-left text-sm font-normal ${conAlarma ? "border-l-4 border-l-g-critica" : ""}`}>
+        className={`sticky left-0 z-10 max-w-48 border-r border-borde px-2 py-1 text-left text-sm font-normal ${conAlarma ? "border-l-4 border-l-g-critica bg-[color-mix(in_srgb,var(--color-g-critica-fondo)_40%,var(--color-tarjeta))]" : "bg-tarjeta"}`}>
         <Link to={`/ap/${encodeURIComponent(fila.mac)}`} className="block truncate underline underline-offset-2">
           {nombre}
         </Link>
@@ -35,8 +38,8 @@ const FilaAp = memo(function FilaAp({ fila, conAlarma }) {
           {conAlarma ? <span className="font-medium text-g-critica-texto">Alarma activa · </span> : null}{detalle}
         </span>
       </th>
-      {fila.celdas.map((c) => <Celda key={c.ts} c={c} />)}
-      <Celda c={fila.ultimo} extra="border-l border-borde" />
+      {fila.celdas.map((c) => <Celda key={c.ts} c={c} conAlarma={conAlarma} />)}
+      <Celda c={fila.ultimo} extra="border-l border-borde" conAlarma={conAlarma} />
     </tr>
   );
 });

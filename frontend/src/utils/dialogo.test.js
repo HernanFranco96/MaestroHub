@@ -88,3 +88,18 @@ test("con alFondo, el clic en el fondo lo delega y no cierra por su cuenta", asy
   assert.equal(n, 1);
   assert.equal(d.open, true);
 });
+
+const apretar = (d, x, y) => d.dispatchEvent(Object.assign(new Event("pointerdown"), { clientX: x, clientY: y }));
+
+test("apretar dentro y soltar sobre el fondo (arrastre de selección) no cierra; apretar y soltar en el fondo sí", async () => {
+  const d = conRect(falso());
+  abrirModal(d, () => {});
+  apretar(d, 150, 150);
+  clic(d, 20, 20);
+  await esperar();
+  assert.equal(d.open, true);
+  apretar(d, 20, 20);
+  clic(d, 20, 20);
+  await esperar();
+  assert.equal(d.open, false);
+});

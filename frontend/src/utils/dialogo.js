@@ -13,16 +13,27 @@ export function abrirModal(dialogo, alCierre, alFondo = null) {
   const oyente = () => { if (!dialogo.open) alCierre(); };
   // Con el cuadro modal, un clic en el fondo llega con target = el propio <dialog>; el relleno interno también, de ahí el
   // control por coordenadas. Un clic sin coordenadas (teclado: Enter sobre un botón) nunca cuenta como «fuera».
+  // El clic solo cuenta si también el botón se apretó en el fondo: un arrastre que empezó dentro (seleccionar texto) y se
+  // soltó sobre el fondo no cierra. Sin pointerdown previo (teclado) se decide solo por el clic.
+  let apretoFuera = null;
+  const abajo = (ev) => {
+    apretoFuera = ev.target === dialogo && clicFuera(ev, dialogo.getBoundingClientRect());
+  };
   const clic = (ev) => {
+    const aprieteFuera = apretoFuera;
+    apretoFuera = null;
+    if (aprieteFuera === false) return;
     if (ev.target !== dialogo || (ev.clientX === 0 && ev.clientY === 0)) return;
     if (!clicFuera(ev, dialogo.getBoundingClientRect())) return;
     if (alFondo) alFondo(); else dialogo.close();
   };
   dialogo.addEventListener("close", oyente);
+  dialogo.addEventListener("pointerdown", abajo);
   dialogo.addEventListener("click", clic);
   if (!dialogo.open) dialogo.showModal();
   return () => {
     dialogo.removeEventListener("close", oyente);
+    dialogo.removeEventListener("pointerdown", abajo);
     dialogo.removeEventListener("click", clic);
     if (dialogo.open) dialogo.close();
   };

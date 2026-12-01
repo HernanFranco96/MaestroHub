@@ -124,12 +124,17 @@ export async function leerEstadosGrilla(ts) {
 // Última muestra no hueco de cada AP desde el inicio de la hora anterior a `ts`: al minuto 1 de una hora la actual casi no tiene
 // muestras. Devuelve Map<mac en mayúsculas, { ts, clientes, enLinea }>; un AP sin muestra en la ventana no aparece.
 export async function leerUltimosEstados(ts) {
-  // Los huecos son entradas reales de `m` (una racha puede pasar de cualquier tope): se filtran en la base y solo vuelve la última real.
+  // Los huecos son entradas reales de `m` (una racha puede pasar de cualquier tope): se filtran en la base y solo vuelve la real de mayor ts.
   const docs = await EstadoAp.collection
     .aggregate([
       { $match: { hora: { $gte: new Date(inicioHora(ts - HORA_MS)) } } },
       { $limit: 10000 },
-      { $project: { mac: 1, ultima: { $arrayElemAt: [{ $filter: { input: { $ifNull: ["$m", []] }, as: "x", cond: { $and: [{ $ne: ["$$x.hueco", true] }, { $lte: ["$$x.ts", ts] }] } } }, -1] } } },
+      { $project: { mac: 1, ultima: { $reduce: {
+        // La de mayor ts, no la última del arreglo: `m` no está garantizado en orden.
+        input: { $filter: { input: { $ifNull: ["$m", []] }, as: "x", cond: { $and: [{ $ne: ["$$x.hueco", true] }, { $lte: ["$$x.ts", ts] }] } } },
+        initialValue: null,
+        in: { $cond: [{ $gt: ["$$this.ts", { $ifNull: ["$$value.ts", -1] }] }, "$$this", "$$value"] },
+      } } } },
     ], { maxTimeMS: MAX_TIME_MS })
     .toArray();
   const mapa = new Map();

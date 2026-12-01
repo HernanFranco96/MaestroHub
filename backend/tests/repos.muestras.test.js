@@ -6,6 +6,7 @@ import { conectarMongoPrueba } from "./conectarMongo.js";
 const motivoSalto = await conectarMongoPrueba();
 
 const R = motivoSalto ? null : await import("../src/repos/muestras.js");
+const L = motivoSalto ? null : await import("../src/repos/lecturas.js");
 const db = () => mongoose.connection.db;
 const HORA = 3600000;
 const base = Math.floor(Date.now() / HORA) * HORA - 3 * HORA; // inicio de hora UTC, pasado reciente
@@ -123,6 +124,19 @@ describe("repos/muestras", { skip: motivoSalto }, () => {
     assert.equal(await ttl("transiciones_sm"), 365 * 86400);
     const idx = await db().collection("metricas_ap").indexes();
     assert.ok(idx.some((i) => i.unique && i.key.mac === 1 && i.key.lstUpd === 1));
+  });
+
+  it("leerUltimosEstados: toma la muestra de mayor ts aunque `m` no venga ordenada, sin huecos ni futuras", async () => {
+    const ahora = base + 2 * HORA + 30 * 60000;
+    const h = new Date(base + 2 * HORA);
+    const m = (ts, o = {}) => ({ ts, clientes: ts % 1000, offline: 0, nosta: 0, enLinea: true, hueco: false, ...o });
+    await db().collection("estado_ap").insertOne({
+      _id: `UU|${h.toISOString()}`, mac: "uu", hora: h, fecha: h,
+      // El último elemento NO es el de mayor ts; el de mayor ts válido es base+2H+10min.
+      m: [m(base + 2 * HORA + 600000), m(base + 2 * HORA + 300000), m(base + 2 * HORA + 900000, { hueco: true }), m(ahora + 60000)],
+    });
+    const mapa = await L.leerUltimosEstados(ahora);
+    assert.equal(mapa.get("UU").ts, base + 2 * HORA + 600000);
   });
 
   it("I4: marcarRondaHueco corrige la ronda ya guardada", async () => {

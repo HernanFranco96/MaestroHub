@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { elegida, fraseEstado, rondaPideRecarga, variacionHora } from "./ahoraNoc.js";
+import { alarmaPerdida, elegida, fraseEstado, rondaPideRecarga, variacionHora } from "./ahoraNoc.js";
 
 const fila = (valores) => ({ mac: "m", valores });
 
@@ -71,4 +71,16 @@ test("rondaPideRecarga: solo con alarmas activas y una ronda con datos", () => {
   assert.equal(rondaPideRecarga(null, { ts: 1 }), false);
   assert.equal(rondaPideRecarga([{ id: "e1" }], { ts: 1, hueco: true }), false);
   assert.equal(rondaPideRecarga([{ id: "e1" }], null), false);
+});
+
+test("alarmaPerdida: la de la URL que ya no está activa; nada si está, si no hay id o si la lista no es confiable", () => {
+  const activas = [{ id: "i1", eventoIds: ["e1", "e2"] }, { id: "e3", eventoIds: undefined }];
+  assert.equal(alarmaPerdida(activas, "e9"), "e9");
+  assert.equal(alarmaPerdida([], "e9"), "e9");
+  assert.equal(alarmaPerdida(activas, "e3"), null);
+  assert.equal(alarmaPerdida(activas, "e2"), null); // evento ahora dentro de un incidente activo
+  assert.equal(alarmaPerdida(activas, null), null);
+  assert.equal(alarmaPerdida(activas, ""), null);
+  assert.equal(alarmaPerdida(null, "e9"), null);
+  assert.equal(alarmaPerdida([], "e9", false), null); // sin foto o con la lectura fallida
 });

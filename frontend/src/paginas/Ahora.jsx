@@ -1,13 +1,15 @@
 import { useCallback, useMemo } from "react";
-import { useOutletContext, useSearchParams } from "react-router-dom";
+import { Link, useOutletContext, useSearchParams } from "react-router-dom";
 import { AlertOctagon, AlertTriangle, CheckCircle2, EyeOff, Loader2 } from "lucide-react";
 import Ayuda from "../componentes/Ayuda.jsx";
 import GrillaAps from "../componentes/GrillaAps.jsx";
 import ListaAlarmasActivas from "../componentes/ListaAlarmasActivas.jsx";
 import PanelAlarma, { UltimasCerradas } from "../componentes/PanelAlarma.jsx";
+import { useApi } from "../hooks/useApi.js";
 import { useEstadoFrescura, useFrescura } from "../hooks/useTiempoReal.js";
 import { avisoCeguera } from "../utils/ahora.js";
-import { elegida, formatoMiles, fraseEstado, variacionHora } from "../utils/ahoraNoc.js";
+import { enlaceDetalleVista } from "../utils/alarma.js";
+import { alarmaPerdida, elegida, formatoMiles, fraseEstado, variacionHora } from "../utils/ahoraNoc.js";
 import { formatearAntiguedad } from "../utils/formato.js";
 
 const NIVEL = {
@@ -29,6 +31,20 @@ function EnVivo({ ultimaTs, conectado }) {
     <span className={`inline-flex items-center gap-1.5 font-medium ${viejos ? "text-critico-texto" : "text-atencion-texto"}`}>
       <AlertTriangle aria-hidden="true" size={14} />{viejos ? "Datos viejos" : "Datos demorados"} · {edad}
     </span>
+  );
+}
+
+// La URL pedía una alarma que ya no está activa: se avisa en vez de mostrar otra en silencio. El enlace va a su detalle
+// (la vista se pide aparte porque una cerrada ya no viene en la lista; si no se encuentra, se prueba como alarma de AP).
+function AvisoAlarmaCerrada({ id }) {
+  const { datos } = useApi(`/api/alarmas/vista/${encodeURIComponent(id)}`);
+  const enlace = datos ? enlaceDetalleVista(datos) : `/alarmas/${encodeURIComponent(id)}`;
+  return (
+    <p role="status" className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-atencion bg-atencion-fondo p-3 text-sm font-medium text-atencion-texto">
+      <AlertTriangle aria-hidden="true" size={16} className="shrink-0" />
+      Esa alarma ya se cerró.
+      <Link to={enlace} className="underline underline-offset-2">Ver su detalle</Link>
+    </p>
   );
 }
 
@@ -79,6 +95,7 @@ export default function Ahora() {
   const activas = useMemo(() => alarmasActivas ?? [], [alarmasActivas]);
   const idUrl = params.get("alarma");
   const elegidaId = elegida(activas, idUrl);
+  const cerrada = alarmaPerdida(alarmasActivas, idUrl, alarmasActivasError !== true);
   const vistaElegida = activas.find((a) => a.id === elegidaId) ?? null;
   const macsConAlarma = useMemo(() => new Set(activas.flatMap((a) => a.macs ?? [])), [activas]);
 
@@ -121,6 +138,7 @@ export default function Ahora() {
           <p className="font-medium text-critico-texto">{aviso.texto}</p>
         </div>
       )}
+      {cerrada && <AvisoAlarmaCerrada key={cerrada} id={cerrada} />}
       <Franja ronda={ronda} conectado={conectado} activas={activas} conDatos={conDatos} errorActivas={alarmasActivasError === true} />
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(280px,360px)_1fr]">

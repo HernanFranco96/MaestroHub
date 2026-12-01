@@ -46,6 +46,14 @@ export function elegida(alarmasActivas, idEnUrl) {
   return lista[0]?.id ?? null;
 }
 
+// La alarma que pide la URL y ya no está activa (se cerró, o nunca existió): su id, o null si no hay nada que avisar.
+// `cargadas` en false (todavía sin foto, o la lectura de activas falló) nunca avisa: la lista vacía no prueba nada.
+export function alarmaPerdida(alarmasActivas, idEnUrl, cargadas = true) {
+  if (!idEnUrl || !cargadas || !Array.isArray(alarmasActivas)) return null;
+  const esta = alarmasActivas.some((a) => a.id === idEnUrl || a.eventoIds?.includes(idEnUrl));
+  return esta ? null : idEnUrl;
+}
+
 // Con alarmas activas, cada ronda con datos pide la foto de nuevo para que «antes → ahora» siga al día;
 // sin alarmas las rondas solo aplican su delta. Si la última foto no pudo leer las activas (errorActivas), también reintenta.
 export const rondaPideRecarga = (alarmasActivas, ronda, errorActivas = false) =>

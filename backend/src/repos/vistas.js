@@ -88,7 +88,7 @@ function mezclarClientes(clientesPorMac, previa) {
 async function cerrarHuerfana(id, ahora) {
   await col().updateOne(
     { _id: id, estado: { $in: ACTIVOS } },
-    { $set: { estado: "cerrado", finTs: ahora ?? Date.now(), cierre: "sin_recuperacion", actualizada: ahora ?? Date.now() } },
+    { $set: { estado: "cerrado", finTs: ahora ?? Date.now(), cierre: "unidad_borrada", actualizada: ahora ?? Date.now() } },
   );
 }
 

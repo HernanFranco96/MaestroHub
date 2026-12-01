@@ -120,7 +120,7 @@ describe("repos/vistas", { skip: motivoSalto }, () => {
     for (const v of [a, b]) {
       assert.equal(v.estado, "cerrado");
       assert.equal(v.finTs, AHORA + 9);
-      assert.equal(v.cierre, "sin_recuperacion");
+      assert.equal(v.cierre, "unidad_borrada");
     }
     assert.equal(c.cierre, "recuperado");
     assert.equal(c.finTs, 700);

@@ -32,6 +32,7 @@ test("textoEstado: una que se recuperó sola dice «se recuperó» aunque la hay
   assert.equal(textoEstado({ ...cerrado, cierre: "operador", reconocidoPor: "ana", clasificadoPor: "luis" }), "Cerrada · ana · clasificada por luis");
   assert.equal(textoEstado({ ...cerrado, cierre: "operador" }), "Cerrada · por un operador");
   assert.equal(textoEstado({ ...cerrado, cierre: "sin_recuperacion" }), "Cerrada · sin recuperación");
+  assert.equal(textoEstado({ ...cerrado, cierre: "unidad_borrada" }), "Cerrada · ya no existe en el sistema");
   assert.equal(textoEstado({ ...cerrado, cierre: "absorbido" }), "Cerrada · pasó a un incidente de red");
 });
 

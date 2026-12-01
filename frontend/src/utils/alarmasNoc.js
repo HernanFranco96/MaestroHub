@@ -9,7 +9,7 @@ export const ETIQUETA_TIPO = {
 };
 
 const CIERRES = {
-  recuperado: "se recuperó", sin_recuperacion: "sin recuperación", excluido: "en lista negra", absorbido: "pasó a un incidente de red",
+  recuperado: "se recuperó", sin_recuperacion: "sin recuperación", excluido: "en lista negra", absorbido: "pasó a un incidente de red", unidad_borrada: "ya no existe en el sistema",
 };
 
 // Cerrada: cómo terminó. Una que se recuperó sola dice «se recuperó» aunque la hayan clasificado después; quién la clasificó

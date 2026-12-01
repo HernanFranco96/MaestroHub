@@ -22,7 +22,7 @@ import {
 import { formatoValor } from "../utils/metricas.js";
 
 const SYNC = "alarma";
-const CIERRES = { recuperado: "recuperado", sin_recuperacion: "sin recuperación", operador: "cerrado por un operador", excluido: "en lista negra" };
+const CIERRES = { recuperado: "recuperado", sin_recuperacion: "sin recuperación", operador: "cerrado por un operador", excluido: "en lista negra", unidad_borrada: "ya no existe en el sistema" };
 const SERIES_CLIENTES = [
   { clave: "valores", nombre: "En línea", color: "var(--color-m-clientes)" },
   { clave: "offline", nombre: "Fuera de línea", color: "var(--color-sin-datos)", trazo: "5 3" },

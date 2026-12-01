@@ -184,7 +184,7 @@ export function armarVista({ unidad, eventos, clientesPorMac, apsDeTorre, clasif
     estado: unidad.estado,
     inicioTs: unidad.inicioTs,
     finTs: unidad.finTs ?? null,
-    cierre: unidad.cierre ?? null, // recuperado | sin_recuperacion | operador | excluido | absorbido
+    cierre: unidad.cierre ?? null, // recuperado | sin_recuperacion | operador | excluido | absorbido | unidad_borrada
     clientesAntes,
     clientesAhora,
     clientesMin,

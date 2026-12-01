@@ -1,9 +1,10 @@
+import { almacenLocal } from "./almacen.js";
 // Tema claro/oscuro por operador: se guarda en localStorage y se marca en <html data-tema="...">.
 export const CLAVE = "vigia-tema";
 const VALIDOS = ["claro", "oscuro"];
 
 // Valor guardado si es válido; si no (o si el almacén falla), la preferencia del sistema.
-export function leerTema(almacen = globalThis.localStorage, prefiereOscuro = false) {
+export function leerTema(almacen = almacenLocal(), prefiereOscuro = false) {
   try {
     const guardado = almacen?.getItem(CLAVE);
     if (VALIDOS.includes(guardado)) return guardado;
@@ -13,7 +14,7 @@ export function leerTema(almacen = globalThis.localStorage, prefiereOscuro = fal
   return prefiereOscuro ? "oscuro" : "claro";
 }
 
-export function guardarTema(tema, almacen = globalThis.localStorage) {
+export function guardarTema(tema, almacen = almacenLocal()) {
   try {
     almacen?.setItem(CLAVE, tema);
   } catch {
@@ -26,7 +27,7 @@ export function aplicarTema(tema, raiz = document.documentElement) {
 }
 
 // Elección de la persona: "claro", "oscuro" o "sistema" (sin valor guardado: sigue prefers-color-scheme).
-export function leerEleccion(almacen = globalThis.localStorage) {
+export function leerEleccion(almacen = almacenLocal()) {
   try {
     const guardado = almacen?.getItem(CLAVE);
     if (VALIDOS.includes(guardado)) return guardado;
@@ -37,7 +38,7 @@ export function leerEleccion(almacen = globalThis.localStorage) {
 }
 
 // «Del sistema» borra la elección guardada; claro y oscuro la escriben. -> el tema que corresponde aplicar ahora.
-export function guardarEleccion(eleccion, prefiereOscuro = false, almacen = globalThis.localStorage) {
+export function guardarEleccion(eleccion, prefiereOscuro = false, almacen = almacenLocal()) {
   if (eleccion === "sistema") {
     try {
       almacen?.removeItem(CLAVE);

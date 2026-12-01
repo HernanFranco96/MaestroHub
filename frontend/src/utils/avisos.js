@@ -1,3 +1,4 @@
+import { almacenLocal } from "./almacen.js";
 // Avisos de alarmas nuevas: qué avisar, título de la pestaña y preferencias del operador. Funciones puras (sin DOM).
 const RANGO = { info: 0, media: 1, alta: 2, critica: 3 };
 const ETIQUETA = { critica: "Crítica", alta: "Alta", media: "Media" };
@@ -74,7 +75,7 @@ export function textoAviso(a) {
   return a.clientesPerdidos != null ? `${base} · ${a.clientesPerdidos} clientes` : base;
 }
 
-export function leerPreferenciasAviso(almacen = globalThis.localStorage) {
+export function leerPreferenciasAviso(almacen = almacenLocal()) {
   try {
     const p = JSON.parse(almacen?.getItem(CLAVE) ?? "null");
     return {
@@ -86,7 +87,7 @@ export function leerPreferenciasAviso(almacen = globalThis.localStorage) {
   }
 }
 
-export function guardarPreferenciasAviso(p, almacen = globalThis.localStorage) {
+export function guardarPreferenciasAviso(p, almacen = almacenLocal()) {
   try {
     almacen?.setItem(CLAVE, JSON.stringify({ sonido: p.sonido === true, minimo: p.minimo }));
   } catch {

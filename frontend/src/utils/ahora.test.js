@@ -1,8 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  agruparAlarmas, avisoCeguera, estabilizarFilas, gravedadEfectiva, filaVista, filtrarYOrdenar, opcionesFiltro,
-  enlaceAlarma, resumenVista, rutaAlarma, rutaReconocer, textoCelda,
+  avisoCeguera, estabilizarFilas, gravedadEfectiva, filaVista, filtrarYOrdenar, opcionesFiltro, textoCelda,
 } from "./ahora.js";
 import { fusionarFoto } from "./fusion.js";
 
@@ -82,30 +81,6 @@ test("estabilizarFilas: reutiliza el mismo objeto cuando la fila no cambio", () 
   assert.equal(otra[0].ultimo.texto, "6");
 });
 
-test("agruparAlarmas: incidentes y eventos de AP aparte, mas nuevos primero", () => {
-  const l = [
-    { id: "a|1|1", alcance: "ap", inicioTs: 10 },
-    { id: "torre|T1|5", alcance: "torre", inicioTs: 5, eventoIds: [] },
-    { id: "red|x|9", alcance: "red", inicioTs: 9, eventoIds: [] },
-    { id: "b|1|20", alcance: "ap", inicioTs: 20 },
-  ];
-  const g = agruparAlarmas(l);
-  assert.deepEqual(g.incidentes.map((a) => a.id), ["red|x|9", "torre|T1|5"]);
-  assert.deepEqual(g.eventos.map((a) => a.id), ["b|1|20", "a|1|1"]);
-  assert.deepEqual(agruparAlarmas(null), { incidentes: [], eventos: [] });
-});
-
-test("rutas: ids codificados, evento o incidente", () => {
-  const ev = { id: "aa:bb|1700", alcance: "ap" };
-  const inc = { id: "torre|T 1|1700", alcance: "torre", eventoIds: [] };
-  assert.equal(rutaAlarma(ev), "/eventos/aa%3Abb%7C1700");
-  assert.equal(rutaAlarma(inc), "/incidentes/torre%7CT%201%7C1700");
-  assert.equal(enlaceAlarma(ev), "/alarmas/aa%3Abb%7C1700");
-  assert.equal(enlaceAlarma(inc), "/incidentes/torre%7CT%201%7C1700");
-  assert.equal(rutaReconocer(ev), "/api/eventos/aa%3Abb%7C1700/reconocer");
-  assert.equal(rutaReconocer(inc), "/api/incidentes/torre%7CT%201%7C1700/reconocer");
-});
-
 test("avisoCeguera: nada si no hay ceguera ni error vigente", () => {
   assert.equal(avisoCeguera({ ceguera: false, ultimaTs: 100 }, { ultimoError: null }), null);
   assert.equal(avisoCeguera(null, null), null);
@@ -122,13 +97,6 @@ test("avisoCeguera: ceguera sin error y otros tipos de error", () => {
   assert.match(avisoCeguera({ ceguera: true, ultimaTs: 1 }, null).texto, /No se están tomando muestras/);
   assert.match(avisoCeguera({ ceguera: false, ultimaTs: 1 }, { ultimoError: { tipo: "login", ts: 5 } }).texto, /inicio de sesión/);
   assert.match(avisoCeguera({ ceguera: false, ultimaTs: 1 }, { ultimoError: { tipo: "inventado", ts: 5 } }).texto, /No se están tomando muestras/);
-});
-
-test("resumenVista: sin vigencia nunca muestra cifras", () => {
-  const r = { aps: 324, apsEnLinea: 300, apsSinContacto: 24, clientes: 5000 };
-  assert.deepEqual(resumenVista(r, true).map((x) => x.valor), ["324", "300", "24", "5000"]);
-  assert.ok(resumenVista(r, false).every((x) => x.valor === "sin datos"));
-  assert.ok(resumenVista(null, true).every((x) => x.valor === "sin datos"));
 });
 
 test("avisoCeguera: el tipo que trae la ronda manda sobre salud", () => {

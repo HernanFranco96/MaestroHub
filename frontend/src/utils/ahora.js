@@ -79,22 +79,6 @@ export function estabilizarFilas(previas, nuevas) {
   });
 }
 
-const porInicioDesc = (a, b) => b.inicioTs - a.inicioTs;
-export const esEvento = (a) => a.alcance === "ap" && !Array.isArray(a.eventoIds);
-
-export function agruparAlarmas(alarmas) {
-  const lista = Array.isArray(alarmas) ? alarmas : [];
-  return {
-    incidentes: lista.filter((a) => !esEvento(a)).sort(porInicioDesc),
-    eventos: lista.filter(esEvento).sort(porInicioDesc),
-  };
-}
-
-export const rutaAlarma = (a) => `/${esEvento(a) ? "eventos" : "incidentes"}/${encodeURIComponent(a.id)}`;
-// Dónde se ve la alarma: una alarma guardada tiene el mismo id que su evento; el incidente tiene su propia pantalla.
-export const enlaceAlarma = (a) => (esEvento(a) ? `/alarmas/${encodeURIComponent(a.id)}` : `/incidentes/${encodeURIComponent(a.id)}`);
-export const rutaReconocer = (a) => `/api${rutaAlarma(a)}/reconocer`;
-
 const SIN_MUESTRAS = "No se están tomando muestras.";
 const TEXTO_ERROR = {
   certificado: `El certificado de cnMaestro no coincide. ${SIN_MUESTRAS}`,
@@ -117,17 +101,4 @@ export function avisoCeguera(ronda, salud) {
   }
   if (ronda?.ceguera === true) return { tipo: null, texto: `cnMaestro devolvió muy pocos AP. ${SIN_MUESTRAS}` };
   return null;
-}
-
-const TARJETAS = [
-  ["aps", "AP conocidos"],
-  ["apsEnLinea", "AP en línea"],
-  ["apsSinContacto", "AP sin contacto"],
-  ["clientes", "Clientes en línea"],
-];
-export function resumenVista(resumen, vigente) {
-  return TARJETAS.map(([clave, etiqueta]) => ({
-    clave, etiqueta,
-    valor: vigente && typeof resumen?.[clave] === "number" ? String(resumen[clave]) : "sin datos",
-  }));
 }

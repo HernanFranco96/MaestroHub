@@ -1,5 +1,5 @@
 // Texto plano del pedido de revisión a campo (RF 4). Funciones puras: `origen` (location.origin) y el período entran por
-// parámetro. Las fechas van en hora local («dd/mm hh:mm»), como el resto de la interfaz.
+// parámetro. Las fechas van en hora de Buenos Aires («dd/mm hh:mm»), no en la del navegador.
 import { etiquetaCausa } from "./alarma.js";
 import { ETIQUETA_GRAVEDAD } from "./alarmasNoc.js";
 
@@ -9,9 +9,12 @@ export const MAX_ULTIMAS = 5;
 const PRECEDENCIA = ["sin_respuesta", "reinicio", "canal", "dfs", "gps", "interferencia", "firmware", "sin_motivo"];
 
 const esNum = (v) => typeof v === "number" && Number.isFinite(v);
-const pad = (n) => String(n).padStart(2, "0");
-const dm = (ts) => `${pad(new Date(ts).getDate())}/${pad(new Date(ts).getMonth() + 1)}`;
-const dmhm = (ts) => `${dm(ts)} ${pad(new Date(ts).getHours())}:${pad(new Date(ts).getMinutes())}`;
+// Fecha y hora del NOC (Argentina, UTC-3 todo el año), no las del navegador de quien arma el pedido.
+const ZONA = "America/Argentina/Buenos_Aires";
+const formato = new Intl.DateTimeFormat("en-GB", { timeZone: ZONA, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const partes = (ts) => Object.fromEntries(formato.formatToParts(new Date(ts)).map((p) => [p.type, p.value]));
+const dm = (ts) => { const p = partes(ts); return `${p.day}/${p.month}`; };
+const dmhm = (ts) => { const p = partes(ts); return `${p.day}/${p.month} ${p.hour}:${p.minute}`; };
 const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 const lista = (v) => (Array.isArray(v) ? v : []);
 
@@ -69,8 +72,8 @@ function ultimas(alarmas, mac) {
   return filas.length ? `Últimas: ${filas.join(" · ")}` : null;
 }
 
-const ymd = (ts) => `${new Date(ts).getFullYear()}-${pad(new Date(ts).getMonth() + 1)}-${pad(new Date(ts).getDate())}`;
-// La página de Alarmas toma las fechas como AAAA-MM-DD (hora local): con ms las ignoraría y mostraría todo.
+const ymd = (ts) => { const p = partes(ts); return `${p.year}-${p.month}-${p.day}`; };
+// La página de Alarmas toma las fechas como AAAA-MM-DD (hora de Buenos Aires): con ms las ignoraría y mostraría todo.
 const enlace = (origen, filtro, { desde, hasta }) => `Ver en Vigía: ${origen}/alarmas?${filtro}&desde=${ymd(desde)}&hasta=${ymd(hasta)}`;
 const lineaPeriodo = (periodo, n, clientes) => `Período: ${dm(periodo.desde)} – ${dm(periodo.hasta)} · ${plural(n, "alarma", "alarmas")} · ${clientes} clientes afectados en total`;
 const dondeTexto = (torre, red) => [torre ? `torre ${torre}` : null, red ? `red ${red}` : null].filter(Boolean).join(", ");

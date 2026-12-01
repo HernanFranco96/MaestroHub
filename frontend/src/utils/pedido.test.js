@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { motivoFrecuente, textoPedidoAp, textoPedidoTorre } from "./pedido.js";
 
-const T = (d, m, h, mi) => new Date(2026, m - 1, d, h, mi).getTime();
-const periodo = { desde: new Date(2026, 10, 23).getTime(), hasta: new Date(2026, 10, 30, 23, 59, 59, 999).getTime() };
+// Hora de Buenos Aires (UTC-3 fijo), sin depender de la zona de quien corre las pruebas.
+const T = (d, m, h, mi) => Date.UTC(2026, m - 1, d, h + 3, mi);
+const periodo = { desde: T(23, 11, 0, 0), hasta: T(30, 11, 23, 59) + 59999 };
 const ap = { mac: "00:04:56:27:0D:C1", nombre: "AP118-TPP-AGUAS", ip: "10.26.128.118", modelo: "ePMP3000 (ROW/ETSI)", firmware: "5.11.1", torre: "Aguas", red: "Esquel" };
 const INTERF = { clave: "interferencia", texto: "Interferencia o canal saturado" };
 const SINRESP = { clave: "sin_respuesta", texto: "AP sin respuesta" };
@@ -100,4 +101,13 @@ test("el motivo de una alarma de torre no arrastra el conteo «N de M AP:»", ()
   assert.equal(m.texto, "Sin motivo visible");
   assert.equal(m.n, 2);
   assert.equal(m.clave, "sin_motivo");
+});
+
+test("las fechas del pedido salen en hora de Buenos Aires aunque el navegador esté en otra zona", () => {
+  // 31/12 23:30 en Buenos Aires = 01/01 02:30 UTC: en UTC cambiaría día, mes y año del enlace
+  const ts = Date.UTC(2027, 0, 1, 2, 30);
+  const txt = textoPedidoAp({ ap, alarmas: [{ ...alarmas[0], inicioTs: ts }], periodo: { desde: ts, hasta: ts }, origen: "http://x" });
+  assert.match(txt, /Período: 31\/12 – 31\/12/);
+  assert.match(txt, /Últimas: 31\/12 23:30/);
+  assert.match(txt, /desde=2026-12-31&hasta=2026-12-31/);
 });

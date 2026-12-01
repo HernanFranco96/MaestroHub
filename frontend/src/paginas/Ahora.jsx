@@ -42,7 +42,7 @@ function AvisoAlarmaCerrada({ id }) {
   return (
     <p role="status" className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-atencion bg-atencion-fondo p-3 text-sm font-medium text-atencion-texto">
       <AlertTriangle aria-hidden="true" size={16} className="shrink-0" />
-      Esa alarma ya se cerró.
+      Esa alarma ya no está entre las activas.
       <Link to={enlace} className="underline underline-offset-2">Ver su detalle</Link>
     </p>
   );

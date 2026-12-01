@@ -108,6 +108,37 @@ describe("repos/vistas", { skip: motivoSalto }, () => {
     await R.refrescarVistas({ ids: [], unidades: [INC], clientesPorMac: null, excluidos: new Set([macX]), ahora: AHORA + 4 });
   });
 
+  it("huérfana: si la unidad se borró, la vista activa se cierra (por unidades o por ids) y la cerrada no se toca", async () => {
+    const base = { alcance: "evento", macs: [macX], eventoIds: [], inicioTs: 500, fecha: new Date(500), prolongado: false };
+    await col("alarmas_vista").insertMany([
+      { _id: "ORF|1", estado: "abierto", ...base }, { _id: "ORF|2", estado: "reconocido", ...base },
+      { _id: "ORF|3", estado: "cerrado", finTs: 700, cierre: "recuperado", ...base },
+    ]);
+    const n = await R.refrescarVistas({ ids: ["ORF|2"], unidades: ["ORF|1", "ORF|3"], clientesPorMac: null, ahora: AHORA + 9 });
+    assert.equal(n, 0, "no escribe vistas nuevas");
+    const [a, b, c] = await R.leerVistas(["ORF|1", "ORF|2", "ORF|3"]);
+    for (const v of [a, b]) {
+      assert.equal(v.estado, "cerrado");
+      assert.equal(v.finTs, AHORA + 9);
+      assert.equal(v.cierre, "sin_recuperacion");
+    }
+    assert.equal(c.cierre, "recuperado");
+    assert.equal(c.finTs, 700);
+    assert.deepEqual(await R.idsActivos().then((ids) => ids.filter((i) => i.startsWith("ORF"))), []);
+  });
+
+  it("unidad sin inicioTs: la vista se guarda con una fecha válida (no new Date(undefined))", async () => {
+    const ev = evento("FF:00:00:00:00:01", { incidenteId: undefined, inicioTs: undefined });
+    delete ev.inicioTs;
+    await col("eventos").insertOne(ev);
+    await R.refrescarVistas({ ids: [ev._id], clientesPorMac: null, ahora: AHORA + 10 });
+    const [v] = await R.leerVistas([ev._id]);
+    assert.ok(v.fecha instanceof Date && !Number.isNaN(v.fecha.getTime()), "fecha válida");
+    assert.equal(v.inicioTs, AHORA + 10, "sin inicio propio, el de la actualización");
+    await col("alarmas_vista").deleteOne({ _id: ev._id });
+    await col("eventos").deleteOne({ _id: ev._id });
+  });
+
   it("clientesPorMac sin una MAC activa conserva el ahora anterior de esa MAC", async () => {
     await R.refrescarVistas({ ids: [INC], clientesPorMac: new Map([[macA, 4]]), excluidos: new Set(), ahora: AHORA + 1 });
     const [v] = await R.leerVistas([INC]);

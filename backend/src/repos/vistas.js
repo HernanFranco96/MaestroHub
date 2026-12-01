@@ -83,6 +83,15 @@ function mezclarClientes(clientesPorMac, previa) {
   return mezcla;
 }
 
+// La unidad se borró (retención, limpieza) pero su vista seguía activa: se cierra en vez de quedar «abierta» hasta el TTL de un año.
+// Una vista ya cerrada no se toca.
+async function cerrarHuerfana(id, ahora) {
+  await col().updateOne(
+    { _id: id, estado: { $in: ACTIVOS } },
+    { $set: { estado: "cerrado", finTs: ahora ?? Date.now(), cierre: "sin_recuperacion", actualizada: ahora ?? Date.now() } },
+  );
+}
+
 // Rearma la vista de la unidad de cada id (evento o incidente) y la guarda. Devuelve cuántas escribió.
 // `unidades`: ids que ya son de una unidad (los de idsActivos): no se resuelven con unidadDe.
 export async function refrescarVistas({ ids, unidades: yaUnidades = [], clientesPorMac, excluidos = new Set(), ahora }) {
@@ -91,14 +100,24 @@ export async function refrescarVistas({ ids, unidades: yaUnidades = [], clientes
   for (const id of ids ?? []) {
     const u = await unidadDe(id);
     if (u) unidades.add(u);
+    else await cerrarHuerfana(id, ahora);
     // Un evento que ya pertenece a un incidente no tiene vista propia.
     if (u && u !== id) await col().deleteOne({ _id: id });
   }
   let escritas = 0;
+  // El total de AP de una torre se cuenta una vez por torre en cada llamada.
+  const apsPorTorre = new Map();
+  const apsDeTorre = (torre) => {
+    if (!apsPorTorre.has(torre)) apsPorTorre.set(torre, contarApsDeTorre(torre, negros));
+    return apsPorTorre.get(torre);
+  };
   // El Set también recorre lo que se le agrega mientras se itera (el incidente de un evento que se sumó a uno).
   for (const id of unidades) {
     const leida = await leerUnidad(id);
-    if (!leida) continue;
+    if (!leida) {
+      await cerrarHuerfana(id, ahora);
+      continue;
+    }
     // Una vista activa de un evento que ya entró en un incidente: se borra y se rearma la del incidente.
     if (!Array.isArray(leida.unidad.eventoIds) && leida.unidad.incidenteId) {
       const padre = await col("incidentes").findOne({ _id: leida.unidad.incidenteId }, { projection: { _id: 1 }, maxTimeMS: MAX_TIME_MS });
@@ -127,11 +146,16 @@ export async function refrescarVistas({ ids, unidades: yaUnidades = [], clientes
       unidad: { ...unidad, ...(incidente ? { eventoIds: eventos.map((e) => e._id) } : {}) },
       eventos,
       clientesPorMac: mezclarClientes(clientesPorMac, previa),
-      apsDeTorre: await contarApsDeTorre(torre, negros),
+      apsDeTorre: await apsDeTorre(torre),
       clasificaciones,
       minimos,
       ahora,
     });
+    // Sin inicioTs válido (dato dañado) la vista no se podría ordenar ni expiraría: se usa el del primer evento o el momento actual.
+    if (!Number.isFinite(vista.inicioTs)) {
+      const propios = eventos.map((e) => e.inicioTs).filter(Number.isFinite);
+      vista.inicioTs = propios.length ? Math.min(...propios) : (ahora ?? Date.now());
+    }
     await col().replaceOne({ _id: id }, { ...vista, fecha: new Date(vista.inicioTs) }, { upsert: true });
     escritas++;
   }

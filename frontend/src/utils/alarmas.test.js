@@ -1,4 +1,5 @@
 import test from "node:test";
+import { ba } from "./horaBA.test-util.js";
 import assert from "node:assert/strict";
 import {
   ATAJOS, MAX_COMPARAR, POR_PAGINA, alternarId, atajosDeUrl, filtrosActivos, filtrosDeUrl, motivoComparar, paginasDe, paramsDeAtajos, queryAlarmas, queryApi, queryPagina,
@@ -20,8 +21,8 @@ test("queryAlarmas: la página 1 no se escribe", () => {
 
 test("queryApi: fechas a ms locales (día completo) y página", () => {
   const q = new URLSearchParams(queryApi({ desde: "2026-11-01", hasta: "2026-11-02", clase: "gradual", pagina: "3" }));
-  assert.equal(Number(q.get("desde")), new Date(2026, 10, 1).getTime());
-  assert.equal(Number(q.get("hasta")), new Date(2026, 10, 3).getTime() - 1);
+  assert.equal(Number(q.get("desde")), ba(2026, 10, 1));
+  assert.equal(Number(q.get("hasta")), ba(2026, 10, 3) - 1);
   assert.equal(q.get("clase"), "gradual");
   assert.equal(q.get("pagina"), "3");
 });
@@ -69,8 +70,8 @@ test("filtrosActivos cuenta sin la página", () => {
 });
 
 // Lista agrupada (atajos). `ahora` fijo: 30/11/2026 15:20 hora local.
-const AHORA = new Date(2026, 10, 30, 15, 20).getTime();
-const MEDIANOCHE = new Date(2026, 10, 30).getTime();
+const AHORA = ba(2026, 10, 30, 15, 20);
+const MEDIANOCHE = ba(2026, 10, 30);
 
 test("ATAJOS: las cinco claves en orden", () => {
   assert.deepEqual(ATAJOS.map((a) => a.clave), ["hoy", "activas", "sinReconocer", "criticas", "ocultarTorreSinContacto"]);
@@ -89,12 +90,12 @@ test("paramsDeAtajos: hoy pone desde a la medianoche local", () => {
 
 test("paramsDeAtajos: hoy y un desde del formulario: gana el más reciente", () => {
   assert.equal(Number(paramsDeAtajos(new Set(["hoy"]), { desde: "2026-11-01" }, AHORA).get("desde")), MEDIANOCHE);
-  assert.equal(Number(paramsDeAtajos(new Set(), { desde: "2026-11-01" }, AHORA).get("desde")), new Date(2026, 10, 1).getTime());
+  assert.equal(Number(paramsDeAtajos(new Set(), { desde: "2026-11-01" }, AHORA).get("desde")), ba(2026, 10, 1));
 });
 
 test("paramsDeAtajos: filtros de la vista, fechas a ms; clase y fechas inválidas no pasan; página > 1", () => {
   const q = paramsDeAtajos(new Set(), { hasta: "2026-11-02", red: "Salta", torre: "Tronador", mac: "AA:BB:CC:DD:EE:FF", tipo: "toda_la_torre", causa: "energia", estado: "cerrado", q: "AP2", clase: "gradual", pagina: "3" });
-  assert.equal(Number(q.get("hasta")), new Date(2026, 10, 3).getTime() - 1);
+  assert.equal(Number(q.get("hasta")), ba(2026, 10, 3) - 1);
   assert.equal(q.get("red"), "Salta");
   assert.equal(q.get("torre"), "Tronador");
   assert.equal(q.get("mac"), "AA:BB:CC:DD:EE:FF");
@@ -136,15 +137,23 @@ test("queryPagina y filtrosDeUrl: ida y vuelta con la URL de la página", () => 
 });
 
 test("msHastaMedianoche: lo que falta para las 00:00 locales, siempre positivo", () => {
-  assert.equal(msHastaMedianoche(new Date(2026, 10, 30, 23, 59, 0).getTime()), 60000);
-  assert.equal(msHastaMedianoche(new Date(2026, 11, 1, 0, 0, 0).getTime()), 24 * 3600 * 1000);
-  assert.equal(msHastaMedianoche(new Date(2026, 11, 31, 12, 0, 0).getTime()), 12 * 3600 * 1000); // pasa de año
+  assert.equal(msHastaMedianoche(ba(2026, 10, 30, 23, 59, 0)), 60000);
+  assert.equal(msHastaMedianoche(ba(2026, 11, 1, 0, 0, 0)), 24 * 3600 * 1000);
+  assert.equal(msHastaMedianoche(ba(2026, 11, 31, 12, 0, 0)), 12 * 3600 * 1000); // pasa de año
 });
 
 test("«Hoy» se renueva con el reloj: tras la medianoche el desde es el del día nuevo", () => {
-  const antes = new Date(2026, 10, 30, 23, 59, 30).getTime();
+  const antes = ba(2026, 10, 30, 23, 59, 30);
   const despues = antes + msHastaMedianoche(antes) + 1000;
   const desde = (t) => Number(paramsDeAtajos(new Set(["hoy"]), {}, t).get("desde"));
-  assert.equal(desde(antes), new Date(2026, 10, 30).getTime());
-  assert.equal(desde(despues), new Date(2026, 11, 1).getTime());
+  assert.equal(desde(antes), ba(2026, 10, 30));
+  assert.equal(desde(despues), ba(2026, 11, 1));
+});
+
+test("queryApi y msHastaMedianoche cuentan los días de Buenos Aires", async () => {
+  const { queryApi, msHastaMedianoche } = await import("./alarmas.js");
+  const q = new URLSearchParams(queryApi({ desde: "2026-11-01", hasta: "2026-11-02" }));
+  assert.equal(Number(q.get("desde")), Date.UTC(2026, 10, 1, 3));
+  assert.equal(Number(q.get("hasta")), Date.UTC(2026, 10, 3, 3) - 1);
+  assert.equal(msHastaMedianoche(Date.UTC(2026, 11, 1, 2, 59)), 60000); // 23:59 en Buenos Aires
 });

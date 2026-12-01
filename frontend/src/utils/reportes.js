@@ -1,11 +1,12 @@
 // Ayudas puras de la pantalla de Reportes: fechas, URL y las frases de lectura. Nada aquí habla de causas.
+import { inicioDiaBA, partesBA } from "./zonaBA.js";
 const DIA_MS = 86400000;
 export const MAX_DIAS = 90;
 
 const dos = (n) => String(n).padStart(2, "0");
 export const fechaInput = (ts) => {
-  const d = new Date(ts);
-  return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
+  const { a, m, d } = partesBA(ts);
+  return `${a}-${dos(m)}-${dos(d)}`;
 };
 
 // Últimos 30 días, incluido hoy, en fechas locales para los <input type="date">.
@@ -17,18 +18,18 @@ function partes(texto) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto ?? "");
   if (!m) return null;
   const [a, mes, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  const f = new Date(a, mes - 1, d);
-  return f.getFullYear() === a && f.getMonth() === mes - 1 && f.getDate() === d ? [a, mes, d] : null;
+  const f = new Date(Date.UTC(a, mes - 1, d));
+  return f.getUTCFullYear() === a && f.getUTCMonth() === mes - 1 && f.getUTCDate() === d ? [a, mes, d] : null;
 }
 
-// Fechas "AAAA-MM-DD" → { desde, hasta } en ms: desde el inicio del primer día hasta el final del último, hora local.
+// Fechas "AAAA-MM-DD" → { desde, hasta } en ms: desde el inicio del primer día hasta el final del último, hora de Buenos Aires.
 // Con un problema devuelve { error } en castellano.
 export function fechasARango(desdeTexto, hastaTexto) {
   const a = partes(desdeTexto);
   const b = partes(hastaTexto);
   if (!a || !b) return { error: "Elegí una fecha desde y una fecha hasta válidas." };
-  const desde = new Date(a[0], a[1] - 1, a[2]).getTime();
-  const hasta = new Date(b[0], b[1] - 1, b[2] + 1).getTime() - 1;
+  const desde = inicioDiaBA(a[0], a[1], a[2]);
+  const hasta = inicioDiaBA(b[0], b[1], b[2] + 1) - 1;
   if (desde > hasta) return { error: "La fecha desde no puede ser posterior a la fecha hasta." };
   if (hasta - desde > MAX_DIAS * DIA_MS) return { error: `El rango máximo es de ${MAX_DIAS} días.` };
   return { desde, hasta };

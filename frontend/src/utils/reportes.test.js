@@ -1,4 +1,5 @@
 import test from "node:test";
+import { ba } from "./horaBA.test-util.js";
 import assert from "node:assert/strict";
 import { fechasARango, filasGrafico, filasHora, fraseCondicion, nombreCondicion, pctTexto, rangoPorDefecto, urlReporte } from "./reportes.js";
 
@@ -38,8 +39,8 @@ test("nombres de condicion en castellano", () => {
 
 test("fechas: dia completo local, validaciones y maximo de 90 dias", () => {
   const r = fechasARango("2026-11-01", "2026-11-05");
-  assert.equal(r.desde, new Date(2026, 10, 1).getTime());
-  assert.equal(r.hasta, new Date(2026, 10, 6).getTime() - 1);
+  assert.equal(r.desde, ba(2026, 10, 1));
+  assert.equal(r.hasta, ba(2026, 10, 6) - 1);
   assert.ok(fechasARango("2026-11-05", "2026-11-01").error);
   assert.ok(fechasARango("", "2026-11-01").error);
   assert.ok(fechasARango("2026-02-30", "2026-03-01").error);
@@ -48,7 +49,7 @@ test("fechas: dia completo local, validaciones y maximo de 90 dias", () => {
 });
 
 test("rango por defecto: 30 dias incluido hoy", () => {
-  const ahora = new Date(2026, 10, 5, 12).getTime();
+  const ahora = ba(2026, 10, 5, 12);
   const { desde, hasta } = rangoPorDefecto(ahora);
   assert.equal(hasta, "2026-11-05");
   assert.equal(desde, "2026-10-07");
@@ -64,4 +65,10 @@ test("filas del grafico", () => {
   assert.deepEqual(filasGrafico([{ clave: "A", eventos: 3 }, { clave: "B", eventos: 2 }], 1), [{ nombre: "A", eventos: 3 }]);
   assert.deepEqual(filasGrafico(undefined), []);
   assert.deepEqual(filasHora([{ hora: 3, eventos: 1 }]), [{ nombre: "03 h", eventos: 1 }]);
+});
+
+test("fechasARango y fechaInput: los días son los de Buenos Aires (00:00 = 03:00 UTC)", async () => {
+  const { fechasARango, fechaInput } = await import("./reportes.js");
+  assert.deepEqual(fechasARango("2026-11-01", "2026-11-02"), { desde: Date.UTC(2026, 10, 1, 3), hasta: Date.UTC(2026, 10, 3, 3) - 1 });
+  assert.equal(fechaInput(Date.UTC(2026, 11, 1, 2, 30)), "2026-11-30");
 });

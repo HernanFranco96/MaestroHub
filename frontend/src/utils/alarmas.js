@@ -1,5 +1,6 @@
 // Funciones puras de la lista de alarmas: query de la URL y de la API, selección para comparar y textos del total.
-// Sin base ni red; el reloj solo entra como valor por defecto de `ahora`.
+// Sin base ni red; el reloj solo entra como valor por defecto de `ahora`. Los días son los de Buenos Aires.
+import { inicioDiaBA, medianocheBA, proximaMedianocheBA } from "./zonaBA.js";
 export const POR_PAGINA = 50; // igual que el backend
 export const MIN_COMPARAR = 2;
 export const MAX_COMPARAR = 8;
@@ -25,18 +26,18 @@ function dia(texto) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto ?? "");
   if (!m) return null;
   const [a, mes, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  const f = new Date(a, mes - 1, d);
-  return f.getFullYear() === a && f.getMonth() === mes - 1 && f.getDate() === d ? [a, mes, d] : null;
+  const f = new Date(Date.UTC(a, mes - 1, d));
+  return f.getUTCFullYear() === a && f.getUTCMonth() === mes - 1 && f.getUTCDate() === d ? [a, mes, d] : null;
 }
 
-// Query para GET /api/alarmas: las fechas "AAAA-MM-DD" pasan a ms (hora local; desde = inicio del día, hasta = fin del día).
+// Query para GET /api/alarmas: las fechas "AAAA-MM-DD" pasan a ms (hora de Buenos Aires; desde = inicio del día, hasta = fin del día).
 // Una fecha inválida se ignora.
 function fechasMs(filtros) {
   const d = dia(filtros.desde);
   const h = dia(filtros.hasta);
   return {
-    desde: d ? new Date(d[0], d[1] - 1, d[2]).getTime() : "",
-    hasta: h ? new Date(h[0], h[1] - 1, h[2] + 1).getTime() - 1 : "",
+    desde: d ? inicioDiaBA(d[0], d[1], d[2]) : "",
+    hasta: h ? inicioDiaBA(h[0], h[1], h[2] + 1) - 1 : "",
   };
 }
 
@@ -84,16 +85,10 @@ export const ATAJOS = [
 // Filtros de «Más filtros» y el buscador (q). `tipo` reemplaza a `clase`, que la lista agrupada rechaza.
 export const CLAVES_VISTA = ["desde", "hasta", "red", "torre", "mac", "tipo", "causa", "estado", "q"];
 
-const medianoche = (ahora) => {
-  const d = new Date(ahora);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-};
+const medianoche = medianocheBA;
 
 // Milisegundos hasta la próxima medianoche local (siempre > 0): cuándo el atajo «Hoy» tiene que renovarse.
-export const msHastaMedianoche = (ahora) => {
-  const d = new Date(ahora);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() - ahora;
-};
+export const msHastaMedianoche = (ahora) => proximaMedianocheBA(ahora) - ahora;
 
 // Atajos que la API recibe tal cual (todos menos hoy).
 function ponerAtajos(q, atajos) {

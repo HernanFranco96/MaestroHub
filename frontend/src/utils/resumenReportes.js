@@ -1,6 +1,7 @@
 // Ayudas puras de la pestaña «Resumen» de Reportes: estado de la URL, rangos, enlaces a Alarmas, repartos y los datos de
 // entrada del pedido a campo. Sin reloj ni red: `ahora` y `pedir` entran por parámetro.
 import { rangoPeriodo } from "./periodo.js";
+import { partesBA } from "./zonaBA.js";
 import { fechaInput, fechasARango } from "./reportes.js";
 
 export const PERIODOS = [
@@ -127,8 +128,8 @@ export const AVISO_TOPE_PEDIDO = `El período tiene más de ${MAX_PAGINAS_PEDIDO
 export const AVISO_TRUNCADO = "El período tiene más de 5.000 alarmas: el resumen cuenta solo una parte. Acotá el período para ver todo.";
 export const NOTA_PROLONGADAS = "Los reportes no cuentan las alarmas prolongadas, por eso pueden diferir de la pantalla Alarmas.";
 
-// «dd/mm/aaaa» en hora local (los períodos son días completos locales).
-export const fechaConAnio = (ts) => { const d = new Date(ts); return `${dos(d.getDate())}/${dos(d.getMonth() + 1)}/${d.getFullYear()}`; };
+// «dd/mm/aaaa» en hora de Buenos Aires (los períodos son días completos de allá, como en rangoPeriodo).
+export const fechaConAnio = (ts) => { const { a, m, d } = partesBA(ts); return `${dos(d)}/${dos(m)}/${a}`; };
 
 const clave = (mac) => String(mac ?? "").toUpperCase();
 const lista = (v) => (Array.isArray(v) ? v : []);
@@ -158,11 +159,11 @@ export function entradaPedidoTorre({ torre, aps, alarmas, periodo, origen }) {
 export const miles = (n) => (Number.isFinite(n) ? n : 0).toLocaleString("es-AR");
 
 const dos = (n) => String(n).padStart(2, "0");
-// «dd/mm hh:mm» en hora local; sin dato, «sin dato».
+// «dd/mm hh:mm» en hora de Buenos Aires; sin dato, «sin dato».
 export function fechaCorta(ts) {
   if (!Number.isFinite(ts) || ts <= 0) return "sin dato";
-  const d = new Date(ts);
-  return `${dos(d.getDate())}/${dos(d.getMonth() + 1)} ${dos(d.getHours())}:${dos(d.getMinutes())}`;
+  const { m, d, h, mi } = partesBA(ts);
+  return `${dos(d)}/${dos(m)} ${dos(h)}:${dos(mi)}`;
 }
 
 // Motivo más frecuente de una fila del ranking (el backend manda { clave, texto } o null).

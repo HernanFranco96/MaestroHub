@@ -1,4 +1,5 @@
 import test from "node:test";
+import { ba } from "./horaBA.test-util.js";
 import assert from "node:assert/strict";
 import {
   cargarAlarmasPedido, cargarAlarmasPedidoConTope, fechaConAnio, enlaceAlarmas, entradaPedidoAp, entradaPedidoTorre, estadoDeUrl, filasHoras, filasReparto, filasVisibles,
@@ -6,7 +7,7 @@ import {
 } from "./resumenReportes.js";
 import { textoPedidoAp, textoPedidoTorre } from "./pedido.js";
 
-const ahora = new Date(2026, 10, 30, 15, 42).getTime();
+const ahora = ba(2026, 10, 30, 15, 42);
 
 test("estadoDeUrl: por defecto resumen y 7 días; ignora fechas fuera de personalizado", () => {
   assert.deepEqual(estadoDeUrl(""), { vista: "resumen", periodo: "7d", desde: "", hasta: "", red: "" });
@@ -32,10 +33,10 @@ test("urlDeEstado omite lo que vale por defecto y es la inversa de estadoDeUrl",
 });
 
 test("rangoDeEstado: atajos con rangoPeriodo; personalizado valida fechas y 90 días", () => {
-  assert.deepEqual(rangoDeEstado({ periodo: "7d" }, ahora), { desde: new Date(2026, 10, 24).getTime(), hasta: new Date(2026, 10, 30, 23, 59, 59, 999).getTime() });
-  assert.deepEqual(rangoDeEstado({ periodo: "hoy" }, ahora).desde, new Date(2026, 10, 30).getTime());
+  assert.deepEqual(rangoDeEstado({ periodo: "7d" }, ahora), { desde: ba(2026, 10, 24), hasta: ba(2026, 10, 30, 23, 59, 59, 999) });
+  assert.deepEqual(rangoDeEstado({ periodo: "hoy" }, ahora).desde, ba(2026, 10, 30));
   assert.deepEqual(rangoDeEstado({ periodo: "personalizado", desde: "2026-11-01", hasta: "2026-11-02" }, ahora),
-    { desde: new Date(2026, 10, 1).getTime(), hasta: new Date(2026, 10, 2, 23, 59, 59, 999).getTime() });
+    { desde: ba(2026, 10, 1), hasta: ba(2026, 10, 2, 23, 59, 59, 999) });
   assert.match(rangoDeEstado({ periodo: "personalizado", desde: "2026-01-01", hasta: "2026-11-02" }, ahora).error, /90 días/);
   assert.ok(rangoDeEstado({ periodo: "personalizado", desde: "", hasta: "" }, ahora).error);
 });
@@ -48,8 +49,8 @@ test("urlResumen y urlAlarmasPedido llevan la red solo si hay", () => {
 });
 
 test("enlaceAlarmas usa fechas AAAA-MM-DD locales, como la página de Alarmas", () => {
-  const desde = new Date(2026, 10, 24).getTime();
-  const hasta = new Date(2026, 10, 30, 23, 59, 59, 999).getTime();
+  const desde = ba(2026, 10, 24);
+  const hasta = ba(2026, 10, 30, 23, 59, 59, 999);
   assert.equal(enlaceAlarmas({ torre: "Iglesia Adoración", desde, hasta }), "/alarmas?torre=Iglesia+Adoraci%C3%B3n&desde=2026-11-24&hasta=2026-11-30");
   assert.equal(enlaceAlarmas({ mac: "00:04", desde, hasta, red: "Esquel" }), "/alarmas?mac=00%3A04&desde=2026-11-24&hasta=2026-11-30&red=Esquel");
 });
@@ -105,17 +106,17 @@ test("cargarAlarmasPedido no pasa del tope de páginas aunque el total no venga"
   assert.equal(r.length, 50 * MAX_PAGINAS_PEDIDO);
 });
 
-const periodo = { desde: new Date(2026, 10, 24).getTime(), hasta: new Date(2026, 10, 30, 23, 59, 59, 999).getTime() };
+const periodo = { desde: ba(2026, 10, 24), hasta: ba(2026, 10, 30, 23, 59, 59, 999) };
 const identidad = [
   { mac: "00:04:56:AA:00:01", nombre: "AP1", ip: "10.0.0.1", modelo: "ePMP3000", firmware: "5.11", torre: "Aguas", red: "Esquel" },
   { mac: "00:04:56:AA:00:02", nombre: "AP2", ip: "10.0.0.2", modelo: "ePMP3000", firmware: "5.11", torre: "Aguas", red: "Esquel" },
 ];
 // MAC en minúsculas en la vista: tiene que coincidir igual con la identidad.
 const alarmas = [
-  { inicioTs: new Date(2026, 10, 29, 10).getTime(), torre: "Aguas", red: "Esquel", gravedad: "alta", clientesPerdidos: 30, motivo: { clave: "canal", texto: "Canal" },
+  { inicioTs: ba(2026, 10, 29, 10), torre: "Aguas", red: "Esquel", gravedad: "alta", clientesPerdidos: 30, motivo: { clave: "canal", texto: "Canal" },
     macs: ["00:04:56:aa:00:01", "00:04:56:aa:00:02", "00:04:56:aa:00:99"],
     aps: [{ mac: "00:04:56:aa:00:01", antes: 20, ahora: 5, min: null }, { mac: "00:04:56:aa:00:02", antes: 15, ahora: 0, min: 0 }] },
-  { inicioTs: new Date(2026, 10, 28, 10).getTime(), torre: "Aguas", red: "Esquel", gravedad: "media", clientesPerdidos: 7, motivo: { clave: "canal", texto: "Canal" },
+  { inicioTs: ba(2026, 10, 28, 10), torre: "Aguas", red: "Esquel", gravedad: "media", clientesPerdidos: 7, motivo: { clave: "canal", texto: "Canal" },
     macs: ["00:04:56:aa:00:01"], aps: [{ mac: "00:04:56:aa:00:01", antes: 10, ahora: 3, min: 3 }] },
 ];
 
@@ -143,7 +144,7 @@ test("entradaPedidoTorre lista los AP de las alarmas con identidad; el que /api/
 test("miles, fechaCorta y textoMotivo", () => {
   assert.equal(miles(4100), "4.100");
   assert.equal(miles(null), "0");
-  assert.equal(fechaCorta(new Date(2026, 10, 30, 13, 5).getTime()), "30/11 13:05");
+  assert.equal(fechaCorta(ba(2026, 10, 30, 13, 5)), "30/11 13:05");
   assert.equal(fechaCorta(0), "sin dato");
   assert.equal(textoMotivo({ clave: "sin_respuesta", texto: "AP sin respuesta" }), "AP sin respuesta");
   assert.equal(textoMotivo({ clave: "canal", texto: null }), "canal");
@@ -166,5 +167,11 @@ test("cargarAlarmasPedidoConTope avisa del tope solo si quedaban alarmas", async
 });
 
 test("fechaConAnio muestra día, mes y año", () => {
-  assert.equal(fechaConAnio(new Date(2026, 10, 3, 9).getTime()), "03/11/2026");
+  assert.equal(fechaConAnio(ba(2026, 10, 3, 9)), "03/11/2026");
+});
+
+test("fechaConAnio y fechaCorta usan la hora de Buenos Aires, no la del navegador", () => {
+  const ts = Date.UTC(2026, 11, 1, 2, 5); // 23:05 del 30/11 en Buenos Aires
+  assert.equal(fechaConAnio(ts), "30/11/2026");
+  assert.equal(fechaCorta(ts), "30/11 23:05");
 });

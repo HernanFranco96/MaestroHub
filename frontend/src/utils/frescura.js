@@ -17,3 +17,10 @@ export function edadSegundos(ultimaTs, ahora) {
   if (typeof ts !== "number" || !Number.isFinite(ts)) return null;
   return Math.max(0, Math.floor((ahora - ts) / 1000));
 }
+
+// «No se pudo actualizar; mostrando datos de HH:MM» (hora local; sin hora conocida, sin ella).
+export function textoAvisoActualizacion(ts) {
+  if (!Number.isFinite(ts)) return "No se pudo actualizar; mostrando los datos anteriores";
+  const d = new Date(ts);
+  return `No se pudo actualizar; mostrando datos de ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}

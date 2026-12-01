@@ -35,3 +35,9 @@ test("acepta marca ISO", () => {
 test("reloj adelantado no da negativo ni rompe", () => {
   assert.equal(estadoFrescura(AHORA + 5_000, AHORA, true), "vigente");
 });
+
+test("textoAvisoActualizacion dice de qué hora son los datos que se muestran", async () => {
+  const { textoAvisoActualizacion } = await import("./frescura.js");
+  assert.equal(textoAvisoActualizacion(new Date(2026, 10, 30, 9, 5).getTime()), "No se pudo actualizar; mostrando datos de 09:05");
+  assert.equal(textoAvisoActualizacion(null), "No se pudo actualizar; mostrando los datos anteriores");
+});

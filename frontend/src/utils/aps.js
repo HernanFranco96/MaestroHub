@@ -67,10 +67,21 @@ export const ESTADOS_AP = [
   { clave: "en_linea", texto: "En línea" },
   { clave: "sin_datos", texto: "Sin datos" },
 ];
-export const COLUMNAS_APS = ["nombre", "estado", "clientes", "alarmas7d", "torre", "red", "modelo", "firmware", "ip"];
+// Columnas de la tabla de APs: una sola definición (clave, encabezado y si es numérica) para la URL, el orden y la página.
+export const COLUMNAS_APS = [
+  { clave: "nombre", texto: "AP" },
+  { clave: "estado", texto: "Estado" },
+  { clave: "clientes", texto: "Clientes", num: true },
+  { clave: "alarmas7d", texto: "Alarmas 7 d", num: true },
+  { clave: "torre", texto: "Torre" },
+  { clave: "red", texto: "Red" },
+  { clave: "modelo", texto: "Modelo" },
+  { clave: "firmware", texto: "Firmware" },
+  { clave: "ip", texto: "IP" },
+];
 export const FILAS_POR_PAGINA = 100;
 const CLAVES_ESTADO = new Set(ESTADOS_AP.map((e) => e.clave));
-const CLAVES_COLUMNA = new Set(COLUMNAS_APS);
+const CLAVES_COLUMNA = new Set(COLUMNAS_APS.map((c) => c.clave));
 // Cantidades: lo primero que se quiere ver es el AP con más.
 const DESC_PRIMERO = new Set(["clientes", "alarmas7d"]);
 

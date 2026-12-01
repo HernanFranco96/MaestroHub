@@ -5,13 +5,14 @@ import {
 } from "lucide-react";
 import Ayuda from "../componentes/Ayuda.jsx";
 import { ErrorArmarPedido } from "../componentes/BotonPedido.jsx";
+import AvisoActualizacion from "../componentes/AvisoActualizacion.jsx";
 import CargaApi from "../componentes/CargaApi.jsx";
 import DialogoPedido from "../componentes/DialogoPedido.jsx";
 import EstadoApNoc from "../componentes/EstadoApNoc.jsx";
 import { useApi } from "../hooks/useApi.js";
 import { usePedido } from "../hooks/usePedido.js";
 import {
-  ESTADOS_AP, estadoApsDeUrl, filtrarApsNoc, opcionesFiltro, ordenarApsNoc, ordenSiguiente, paginarAps, sortAria, urlDeEstadoAps,
+  COLUMNAS_APS, ESTADOS_AP, estadoApsDeUrl, filtrarApsNoc, opcionesFiltro, ordenarApsNoc, ordenSiguiente, paginarAps, sortAria, urlDeEstadoAps,
 } from "../utils/aps.js";
 import { rangoPeriodo } from "../utils/periodo.js";
 import { miles } from "../utils/resumenReportes.js";
@@ -21,17 +22,6 @@ const CAMPO = "min-h-11 rounded border border-borde bg-fondo px-2 text-sm text-t
 const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-fondo disabled:opacity-50 sm:min-h-9";
 const ITEM = "flex min-h-11 w-full items-center gap-2 rounded px-3 text-left text-sm hover:bg-fondo sm:min-h-9";
 const sinDato = (v) => (typeof v === "string" && v !== "" ? v : "sin dato");
-const COLUMNAS = [
-  { clave: "nombre", texto: "AP" },
-  { clave: "estado", texto: "Estado" },
-  { clave: "clientes", texto: "Clientes", num: true },
-  { clave: "alarmas7d", texto: "Alarmas 7 d", num: true },
-  { clave: "torre", texto: "Torre" },
-  { clave: "red", texto: "Red" },
-  { clave: "modelo", texto: "Modelo" },
-  { clave: "firmware", texto: "Firmware" },
-  { clave: "ip", texto: "IP" },
-];
 
 function Encabezado({ col, orden, ordenar }) {
   const aria = sortAria(orden, col.clave);
@@ -175,15 +165,10 @@ function Paginas({ p, irA }) {
 // APs como vista operativa (GET /api/aps): estado, clientes y alarmas de 7 días por AP, con orden, filtros y página en
 // la URL; desde cada fila se va a la ficha, a sus alarmas o se arma el pedido a campo de los últimos 7 días.
 export default function APs() {
-  const api = useApi("/api/aps");
+  const api = useApi("/api/aps", { conservar: true });
   const { reintentar } = api;
   // La lista se renueva sola cada minuto mientras la pestaña se ve; la hora dice de cuándo son los datos.
-  const [vistos, setVistos] = useState(null);
-  const [horaDatos, setHoraDatos] = useState(null);
-  if (api.datos && api.datos !== vistos) {
-    setVistos(api.datos);
-    setHoraDatos(Date.now());
-  }
+  const horaDatos = api.actualizadoTs;
   useEffect(() => {
     const t = setInterval(() => { if (document.visibilityState === "visible") reintentar(); }, REFRESCO_MS);
     return () => clearInterval(t);
@@ -233,6 +218,7 @@ export default function APs() {
               </button>
             </p>
           )}
+          <AvisoActualizacion errorRecarga={api.errorRecarga} actualizadoTs={horaDatos} className="mt-1" />
           <ErrorArmarPedido pedido={pedido} cerrar={cerrar} className="mt-2" />
           {ordenadas.length === 0 ? (
             <p className="mt-2 rounded-xl border border-borde bg-tarjeta p-4 text-secundario">{lista.length === 0 ? "Todavía no hay AP registrados." : "Ningún AP coincide con los filtros."}</p>
@@ -243,7 +229,7 @@ export default function APs() {
                   <caption className="solo-lector">AP ePMP; los encabezados ordenan la tabla</caption>
                   <thead>
                     <tr className="text-left text-secundario">
-                      {COLUMNAS.map((c) => <Encabezado key={c.clave} col={c} orden={estado} ordenar={ordenar} />)}
+                      {COLUMNAS_APS.map((c) => <Encabezado key={c.clave} col={c} orden={estado} ordenar={ordenar} />)}
                       <th scope="col" className="px-2 py-1 font-normal"><span className="solo-lector">Acciones</span></th>
                     </tr>
                   </thead>

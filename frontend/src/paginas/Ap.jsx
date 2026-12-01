@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Loader2, RefreshCw } from "lucide-react";
+import AvisoActualizacion from "../componentes/AvisoActualizacion.jsx";
 import AvisoListaNegra from "../componentes/AvisoListaNegra.jsx";
 import BotonPedido, { BOTON, ErrorArmarPedido } from "../componentes/BotonPedido.jsx";
 import Ayuda from "../componentes/Ayuda.jsx";
@@ -25,6 +26,7 @@ import { rangoPeriodo } from "../utils/periodo.js";
 import { cargarAlarmasPedido, enlaceAlarmas, fechaCorta, miles, textoMotivo } from "../utils/resumenReportes.js";
 
 const SYNC = "ap";
+const REFRESCO_APS_MS = 60000;
 const SERIES_CLIENTES = [
   { clave: "valores", nombre: "En línea", color: "var(--color-m-clientes)" },
   { clave: "offline", nombre: "Fuera de línea", color: "var(--color-sin-datos)", trazo: "5 3" },
@@ -128,7 +130,7 @@ export default function Ap() {
   const semanaRango = useMemo(() => rangoPeriodo("7d", inicio), [inicio]);
   const semana = useAlarmasSemana(mac, semanaRango);
   // Estado y clientes de la cabecera: la misma fila que muestra la lista APs.
-  const apsApi = useApi("/api/aps");
+  const apsApi = useApi("/api/aps", { conservar: true });
   const { reintentar: recargarAps } = apsApi;
   // Al cambiar de rango useApi no devuelve datos: se conservan los últimos de este AP mientras carga.
   const [previos, setPrevios] = useState(null);
@@ -147,6 +149,11 @@ export default function Ap() {
     const t = setInterval(() => setReloj(Date.now()), 15000);
     return () => clearInterval(t);
   }, []);
+  // Estado y clientes de la cabecera se renuevan cada minuto, como la lista de APs; useApi conserva lo anterior mientras carga.
+  useEffect(() => {
+    const t = setInterval(() => { if (document.visibilityState === "visible") recargarAps(); }, REFRESCO_APS_MS);
+    return () => clearInterval(t);
+  }, [recargarAps]);
   // El rango pedido se ancla al momento de elegirlo o de actualizar; si no, la URL cambiaría en cada render.
   const cambiar = (r) => {
     setAncla(Date.now());
@@ -203,6 +210,7 @@ export default function Ap() {
             {estado.edadS !== null && <span> · última muestra hace {formatearAntiguedad(estado.edadS)}</span>}
           </p>
           {d.listaNegra === true && <AvisoListaNegra />}
+          <AvisoActualizacion errorRecarga={apsApi.errorRecarga} actualizadoTs={apsApi.actualizadoTs} className="mt-1" />
         </div>
         <div className="flex items-center gap-2">
           <SelectorRango valor={rango} alCambiar={cambiar} />

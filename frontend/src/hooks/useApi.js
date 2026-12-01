@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { ESTADO_INICIAL, alFallar, alLlegar, alReintentar } from "../utils/apiEstado.js";
 
 // error.tipo: "sin_sesion" (HTTP 401), "no_encontrado" (HTTP 404), "servidor" (otro HTTP no exitoso) o "red" (sin respuesta).
 // Aviso global de sesión perdida (401 de la API o corte del socket): SesionProvider lo escucha.
@@ -47,28 +48,30 @@ export async function pedirJson(url, signal) {
   }
 }
 
-// useApi(url) -> { datos, error, cargando, reintentar }. Con url nula no pide nada.
+// useApi(url, { conservar }) -> { datos, error, errorRecarga, actualizadoTs, cargando, reintentar }. Con url nula no pide nada.
 // Al cambiar la url o al desmontar cancela el pedido en curso; los datos de otra url no se muestran.
-export function useApi(url) {
-  const [estado, setEstado] = useState({ url: null, datos: null, error: null });
+// Con `conservar`, una recarga (no la primera carga) que falla deja los datos anteriores y expone el fallo en
+// `errorRecarga` para avisar sin reemplazar la pantalla; sin la opción, el fallo reemplaza los datos (`error`).
+export function useApi(url, { conservar = false } = {}) {
+  const [estado, setEstado] = useState(ESTADO_INICIAL);
   const [intento, setIntento] = useState(0);
 
   useEffect(() => {
     if (!url) return undefined;
     const control = new AbortController();
     pedirJson(url, control.signal).then(
-      (datos) => setEstado({ url, datos, error: null }),
+      (datos) => setEstado(alLlegar(url, datos, Date.now())),
       (error) => {
         if (error?.name === "AbortError") return;
-        setEstado({ url, datos: null, error });
+        setEstado((e) => alFallar(e, url, error, conservar));
       },
     );
     return () => control.abort();
-  }, [url, intento]);
+  }, [url, intento, conservar]);
 
   const reintentar = useCallback(() => {
     // Conserva los datos previos mientras recarga: la pantalla no se borra tras una acción.
-    setEstado((e) => ({ ...e, error: null }));
+    setEstado(alReintentar);
     setIntento((n) => n + 1);
   }, []);
 
@@ -76,6 +79,8 @@ export function useApi(url) {
   return {
     datos: vigente ? estado.datos : null,
     error: vigente ? estado.error : null,
+    errorRecarga: vigente ? estado.errorRecarga : null,
+    actualizadoTs: vigente ? estado.ts : null,
     cargando: Boolean(url) && !vigente,
     reintentar,
   };

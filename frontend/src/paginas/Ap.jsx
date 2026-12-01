@@ -113,7 +113,7 @@ function ResumenSemana({ mac, nombre, identidad, clientes, semana, rango }) {
         </div>
       )}
       <ErrorArmarPedido pedido={pedido} cerrar={cerrar} className="mt-2" />
-      {pedido?.texto && <DialogoPedido texto={pedido.texto} alCerrar={cerrar} />}
+      {pedido?.texto && <DialogoPedido texto={pedido.texto} aviso={pedido.aviso} alCerrar={cerrar} />}
     </section>
   );
 }

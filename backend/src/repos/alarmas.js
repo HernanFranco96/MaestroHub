@@ -145,7 +145,8 @@ export async function listarAlarmas(filtro, { skip, limit }) {
     .toArray();
 }
 
-// La clasificación que eligió un operador (causa); queda también en el historial. true si la alarma existe.
+// La clasificación que eligió un operador (causa); queda también en el historial. Devuelve la clasificación guardada (con la
+// causa y la nota ya resueltas) o null si la alarma no existe.
 // Con `causa` o `nota` undefined (no vinieron en el cuerpo) se conserva la actual de la alarma; null las borra.
 export async function clasificarAlarma(id, { causa, nota, usuario, ts }) {
   if (causa === undefined || nota === undefined) {
@@ -160,7 +161,7 @@ export async function clasificarAlarma(id, { causa, nota, usuario, ts }) {
     { $set: { clasificacion }, $push: { historialClasificacion: clasificacion } },
     { maxTimeMS: MAX_TIME_MS },
   );
-  return r.matchedCount === 1;
+  return r.matchedCount === 1 ? clasificacion : null;
 }
 
 // Total para la paginación (acotado: nunca cuenta más de MAX_TOTAL).

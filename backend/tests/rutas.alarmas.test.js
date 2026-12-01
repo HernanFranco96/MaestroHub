@@ -116,8 +116,10 @@ describe("api de alarmas", { skip: motivoSalto }, () => {
     assert.deepEqual(Object.keys(j.filas[0]).sort(), ["causa", "cerrada", "clase", "clientesAntes", "clientesMin", "estado", "finTs", "id", "inicioTs", "mac", "nombre", "red", "torre"]);
     assert.equal(j.filas[0].clientesAntes, 20);
     assert.equal(j.filas[0].estado, "abierto");
+    assert.equal(j.hayMas, true, "54 alarmas: la primera página no es la última");
     j = await (await pedir("/alarmas?pagina=2")).json();
     assert.equal(j.filas.length, 4);
+    assert.equal(j.hayMas, false);
     j = await (await pedir("/alarmas?causa=corte_luz")).json();
     assert.equal(j.total, 3);
     assert.ok(j.filas.every((f) => f.causa === "corte_luz"));
@@ -194,8 +196,12 @@ describe("api de alarmas", { skip: motivoSalto }, () => {
       for (let i = 0; i < 52; i++) docs.push(vista(`v${i}`, { inicioTs: NOW - (i + 1) * 1000 }));
       docs.push(vista("neg", { macs: [M(8), M(9)] }), vista("mixta", { macs: [M(8), M(1)] }));
       await db().collection("alarmas_vista").insertMany(docs);
-      assert.equal((await (await pedir("/alarmas?agrupar=1")).json()).filas.length, 50);
-      assert.equal((await (await pedir("/alarmas?agrupar=1&pagina=2")).json()).filas.length, 4);
+      const p1 = await (await pedir("/alarmas?agrupar=1")).json();
+      assert.equal(p1.filas.length, 50);
+      assert.equal(p1.hayMas, true);
+      const p2 = await (await pedir("/alarmas?agrupar=1&pagina=2")).json();
+      assert.equal(p2.filas.length, 4);
+      assert.equal(p2.hayMas, false);
       await conServidor({ repos: { ...R, ...E, ...L, ...A, ...V }, leerConfig: async () => ({ excluidos: [M(8).toLowerCase(), M(9)] }) }, async (get) => {
         const j = await (await get("/alarmas?agrupar=1&pagina=2")).json();
         assert.deepEqual([j.total, j.filas.length], [53, 3], "neg fuera, mixta se queda");
@@ -276,6 +282,10 @@ describe("api de alarmas", { skip: motivoSalto }, () => {
     let doc = await db().collection("alarmas").findOne({ _id: a._id });
     assert.equal(doc.clasificacion.causa, "radio_ap");
     assert.equal(doc.clasificacion.nota, "cayó el backhaul");
+    // La respuesta trae la nota que quedó guardada, no la que (no) vino en el cuerpo.
+    const r2 = await pedir(ruta, { metodo: "PUT", cuerpo: { causa: "corte_luz" } });
+    assert.deepEqual(await r2.json(), { id: a._id, causa: "corte_luz", nota: "cayó el backhaul" });
+    await pedir(ruta, { metodo: "PUT", cuerpo: { causa: "radio_ap" } });
     assert.equal(doc.historialClasificacion.at(-1).nota, "cayó el backhaul");
     assert.equal((await pedir(ruta, { metodo: "PUT", cuerpo: { causa: "radio_ap", nota: "" } })).status, 200);
     doc = await db().collection("alarmas").findOne({ _id: a._id });
@@ -517,6 +527,17 @@ describe("api de alarmas", { skip: motivoSalto }, () => {
       assert.equal(await db().collection("alarmas").countDocuments({ _id: `${M(3)}|1` }), 0, "el evento inexistente se omite");
       assert.deepEqual(refrescos.at(-1), { ids: [INC], clientesPorMac: null });
       assert.equal((await db().collection("alarmas_vista").findOne({ _id: INC })).gravedad, "info");
+    });
+
+    it("sin la clave nota la respuesta trae la nota guardada (la común, o null si las alarmas difieren)", async () => {
+      const [a, b] = await sembrarIncidente();
+      const ruta = `/incidentes/${q(INC)}/clasificacion`;
+      await pedir(ruta, { metodo: "PUT", cuerpo: { causa: "corte_luz", nota: "sin luz" } });
+      assert.deepEqual(await (await pedir(ruta, { metodo: "PUT", cuerpo: { causa: "enlace" } })).json(), { id: INC, causa: "enlace", nota: "sin luz" });
+      await db().collection("alarmas").updateOne({ _id: b._id }, { $set: { "clasificacion.nota": "otra" } });
+      assert.deepEqual(await (await pedir(ruta, { metodo: "PUT", cuerpo: { causa: "enlace" } })).json(), { id: INC, causa: "enlace", nota: null });
+      assert.deepEqual(await (await pedir(ruta, { metodo: "PUT", cuerpo: { causa: "enlace", nota: "" } })).json(), { id: INC, causa: "enlace", nota: null });
+      assert.equal((await db().collection("alarmas").findOne({ _id: a._id })).clasificacion.nota, null);
     });
 
     it("404 si no existe, 400 con causa inválida, 401 sin sesión", async () => {

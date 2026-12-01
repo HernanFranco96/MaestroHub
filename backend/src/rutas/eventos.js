@@ -259,12 +259,17 @@ export function crearRutaEventos({ repos, motor, anillo, leerConfig, ahora = () 
     if (!incidente) throw new ErrorHttp(404, "incidente_no_encontrado");
     const usuario = req.usuario.usuario;
     const ts = ahora();
+    const guardadas = [];
     for (const eventoId of incidente.eventoIds ?? []) {
-      if (await asegurarAlarma(repos, eventoId, ts)) await repos.clasificarAlarma(eventoId, { causa, nota, usuario, ts });
+      if (!(await asegurarAlarma(repos, eventoId, ts))) continue;
+      const g = await repos.clasificarAlarma(eventoId, { causa, nota, usuario, ts });
+      if (g) guardadas.push(g);
     }
     await refrescarVista(id);
     alCambiar();
-    res.json({ id, causa, nota });
+    // Sin la clave `nota` cada alarma conserva la suya: se responde la común, o null si difieren (o no hubo ninguna).
+    const notas = new Set(guardadas.map((g) => g.nota));
+    res.json({ id, causa, nota: notas.size === 1 ? [...notas][0] : null });
   }));
 
   router.use(erroresCuerpo); // errores de lectura del cuerpo

@@ -113,11 +113,11 @@ export function crearRutaAlarmas({ repos, leerConfig, ahora = () => Date.now(), 
       return null;
     });
     const [total, filas] = await Promise.all([contar, repos.listarVistas(filtro, { skip: (pagina - 1) * POR_PAGINA, limit: POR_PAGINA })]);
-    res.json({ total, filas: filas.slice(0, POR_PAGINA).map((v) => vistaPublica(v)) });
+    res.json({ total, hayMas: filas.length > POR_PAGINA, filas: filas.slice(0, POR_PAGINA).map((v) => vistaPublica(v)) });
   }
 
   router.get("/alarmas", manejar(async (req, res) => {
-    const q = leerQuery(req, [...new Set([...FILTROS, ...FILTROS_VISTA])]);
+    const q = leerQuery(req, [...FILTROS, ...FILTROS_VISTA]);
     if (q.agrupar !== undefined) {
       marca(q.agrupar);
       if (Object.keys(q).some((k) => !FILTROS_VISTA.includes(k))) throw malPedido();
@@ -135,6 +135,7 @@ export function crearRutaAlarmas({ repos, leerConfig, ahora = () => Date.now(), 
     const [total, filas] = await Promise.all([contar, repos.listarAlarmas(filtro, { skip: (pagina - 1) * POR_PAGINA, limit: POR_PAGINA })]);
     res.json({
       total,
+      hayMas: filas.length > POR_PAGINA,
       filas: filas.slice(0, POR_PAGINA).map((a) => ({
         id: a._id, mac: a.mac, nombre: a.nombre ?? null, torre: a.torre ?? null, red: a.red ?? null, clase: a.clase ?? null,
         inicioTs: a.inicioTs, finTs: a.finTs ?? null, cerrada: a.cerrada === true,
@@ -169,13 +170,15 @@ export function crearRutaAlarmas({ repos, leerConfig, ahora = () => Date.now(), 
     const id = validarParam(req.params.id, ID_EVENTO_RE);
     const { causa, nota } = leerClasificacion(req.body);
     if (!(await asegurarAlarma(repos, id, ahora()))) throw new ErrorHttp(404, "alarma_no_encontrada");
-    await repos.clasificarAlarma(id, { causa, nota, usuario: req.usuario.usuario, ts: ahora() });
+    const guardada = await repos.clasificarAlarma(id, { causa, nota, usuario: req.usuario.usuario, ts: ahora() });
+    if (!guardada) throw new ErrorHttp(404, "alarma_no_encontrada");
     try {
       await refrescarVistas({ ids: [id], clientesPorMac: null });
     } catch (err) {
       logger.error({ err, id }, "Alarmas: no se pudo refrescar la vista tras clasificar");
     }
-    res.json({ id, causa, nota });
+    // Sin la clave `nota` en el cuerpo la alarma conserva la suya: se responde lo que quedó guardado.
+    res.json({ id, causa: guardada.causa, nota: guardada.nota });
   }));
 
   router.use(erroresCuerpo);

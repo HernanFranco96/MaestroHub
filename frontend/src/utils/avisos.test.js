@@ -151,3 +151,14 @@ test("avisoSonido: sin una alarma que deba sonar no avisa del bloqueo", () => {
   assert.equal(avisoSonido({ sonido: true, estadoAudio: "suspended", hayAlarma: false }), null);
   assert.match(avisoSonido({ sonido: true, estadoAudio: "suspended", hayAlarma: true }), /Sonido bloqueado/);
 });
+
+test("poda: una alarma activa de larga vida no vuelve a sonar aunque entren más de TOPE eventos después", () => {
+  const larga = v("larga", "critica", ["e-larga"]);
+  let r = decidirAvisos({ previas: null, actuales: [larga], avisadas: new Set(), minimo: "alta" });
+  for (let i = 0; i < TOPE_AVISADAS + 50; i++) {
+    r = decidirAvisos({ previas: [larga], actuales: [larga, v(`x${i}`, "alta", [`e${i}`])], avisadas: r.avisadas, maximas: r.maximas, minimo: "alta" });
+  }
+  assert.ok(r.avisadas.has("e-larga"));
+  const otra = decidirAvisos({ previas: [larga], actuales: [larga], avisadas: r.avisadas, maximas: r.maximas, minimo: "alta" });
+  assert.deepEqual(otra.avisar, []);
+});

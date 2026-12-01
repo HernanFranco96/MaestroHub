@@ -13,7 +13,7 @@ export const TOPE_AVISADAS = 1000;
 // no vuelve a sonar. `maximas` (id de vista -> rango) recuerda la gravedad más alta ya vista de cada una: una que oscila
 // en un umbral (alta, crítica, alta, crítica) avisa una sola vez por la subida. Con previas === null (primera carga) solo
 // se marca todo como avisado. `maximas` solo conserva las alarmas activas de ahora y `avisadas` tiene tope (se descartan las
-// más viejas). No muta lo que recibe.
+// más viejas que no sean de una alarma activa). No muta lo que recibe.
 export function decidirAvisos({ previas, actuales, avisadas, maximas: maximasPrevias, minimo }) {
   const nuevas = new Set(avisadas);
   const activas = (actuales ?? []).filter((a) => a.estado !== "cerrado");
@@ -21,7 +21,9 @@ export function decidirAvisos({ previas, actuales, avisadas, maximas: maximasPre
   const idsActivos = new Set(activas.map((a) => a.id));
   const maximas = new Map([...(maximasPrevias ?? [])].filter(([id]) => idsActivos.has(id)));
   const recordar = (a) => maximas.set(a.id, Math.max(maximas.get(a.id) ?? -1, rango(a.gravedad)));
-  const recortar = () => { for (const e of nuevas) { if (nuevas.size <= TOPE_AVISADAS) break; nuevas.delete(e); } };
+  // Nunca se descartan los eventos de alarmas activas: una de larga vida volvería a sonar al olvidarse sus ids.
+  const enUso = new Set(activas.flatMap((a) => a.eventoIds ?? []));
+  const recortar = () => { for (const e of [...nuevas]) { if (nuevas.size <= TOPE_AVISADAS) break; if (!enUso.has(e)) nuevas.delete(e); } };
   if (previas === null) {
     for (const a of activas) {
       for (const e of a.eventoIds ?? []) nuevas.add(e);

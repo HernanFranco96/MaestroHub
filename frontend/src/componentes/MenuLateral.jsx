@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { Activity, Bell, GitCompare, FileText, UserCog, LogOut, Menu, Moon, Radio, Settings, Sun, Users, X } from "lucide-react";
 import { useSesion } from "../hooks/useSesion.js";
-import { aplicarTema, guardarTema } from "../utils/tema.js";
+import { gestorTema } from "../utils/temaApp.js";
 
 const ENLACES = [
   { a: "/", texto: "Ahora", Icono: Activity, fin: true },
@@ -21,21 +21,9 @@ const claseEnlace = ({ isActive }) =>
 export default function MenuLateral() {
   const { nombre, usuario, rol, salir } = useSesion();
   const [abierto, setAbierto] = useState(false);
-  // main.jsx ya marcó <html data-tema>; acá solo se lee para mostrar el botón y se cambia al hacer clic.
-  const [oscuro, setOscuro] = useState(() => document.documentElement.getAttribute("data-tema") === "oscuro");
-  const cambiarTema = () => {
-    const nuevo = oscuro ? "claro" : "oscuro";
-    aplicarTema(nuevo);
-    guardarTema(nuevo);
-    setOscuro(!oscuro);
-  };
-  // «Mi cuenta» también cambia el tema: el botón sigue a <html data-tema> en lugar de guardar su propia copia.
-  useEffect(() => {
-    const raiz = document.documentElement;
-    const ob = new MutationObserver(() => setOscuro(raiz.getAttribute("data-tema") === "oscuro"));
-    ob.observe(raiz, { attributes: true, attributeFilter: ["data-tema"] });
-    return () => ob.disconnect();
-  }, []);
+  // El tema aplicado lo lleva el gestor: sigue lo que se elija en Mi cuenta, el sistema y otras pestañas.
+  const oscuro = useSyncExternalStore(gestorTema.suscribir, gestorTema.temaActual) === "oscuro";
+  const cambiarTema = () => gestorTema.elegir(oscuro ? "claro" : "oscuro");
   const { pathname } = useLocation();
 
   useEffect(() => setAbierto(false), [pathname]);

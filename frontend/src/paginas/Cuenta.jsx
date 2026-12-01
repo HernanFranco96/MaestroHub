@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { CheckCircle2, Loader2, Monitor, Moon, Sun } from "lucide-react";
 import CampoTexto from "../componentes/CampoTexto.jsx";
 import { useSesion } from "../hooks/useSesion.js";
 import { enviarUsuarios, validarClaveNueva } from "../utils/usuarios.js";
 import { guardarPreferenciasAviso, leerPreferenciasAviso } from "../utils/avisos.js";
-import { guardarEleccion, aplicarTema, leerEleccion } from "../utils/tema.js";
+import { gestorTema } from "../utils/temaApp.js";
 import { avisarCambioAudio, desbloquearAudio, notificacionesDisponibles, sonar } from "../hooks/useAvisos.js";
 
 // Cambiar la propia contraseña (todos los roles). El servidor cierra las demás sesiones y abre una nueva para esta.
@@ -64,12 +64,9 @@ const OPCIONES_TEMA = [
 
 // Tema de este navegador. «Del sistema» borra la elección guardada y sigue prefers-color-scheme.
 function PreferenciaTema() {
-  const [eleccion, setEleccion] = useState(() => leerEleccion());
-  const elegir = (valor) => {
-    const oscuro = typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
-    aplicarTema(guardarEleccion(valor, oscuro));
-    setEleccion(valor);
-  };
+  // La elección la lleva el gestor: si se cambia desde el menú (o en otra pestaña), el radio la sigue.
+  const eleccion = useSyncExternalStore(gestorTema.suscribir, gestorTema.eleccion);
+  const elegir = (valor) => gestorTema.elegir(valor);
   return (
     <section className="mt-6 max-w-md" aria-labelledby="cuenta-tema">
       <h2 id="cuenta-tema" className="text-lg font-semibold">Tema</h2>

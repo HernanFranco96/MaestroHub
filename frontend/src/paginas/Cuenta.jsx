@@ -7,7 +7,6 @@ import { guardarPreferenciasAviso, leerPreferenciasAviso } from "../utils/avisos
 import { gestorTema } from "../utils/temaApp.js";
 import { avisarCambioAudio, desbloquearAudio, notificacionesDisponibles, sonar } from "../hooks/useAvisos.js";
 
-// Cambiar la propia contraseña (todos los roles). El servidor cierra las demás sesiones y abre una nueva para esta.
 // Avisos de alarmas nuevas: preferencias del operador en este navegador (el sonido debe activarlo él con un clic).
 function PreferenciasAviso() {
   const [p, setP] = useState(() => leerPreferenciasAviso());
@@ -20,9 +19,10 @@ function PreferenciasAviso() {
     if (cambio.sonido === true) desbloquearAudio();
     else avisarCambioAudio(); // el aviso «Sonido bloqueado» se vuelve a calcular
   };
-  const probar = () => {
-    desbloquearAudio();
-    sonar();
+  // El gesto del clic crea o reanuda el audio; se espera a que quede listo antes de sonar.
+  const probar = async () => {
+    await desbloquearAudio();
+    await sonar();
   };
   return (
     <section className="mt-6 max-w-md">
@@ -86,6 +86,7 @@ function PreferenciaTema() {
   );
 }
 
+// Cambiar la propia contraseña (todos los roles). El servidor cierra las demás sesiones y abre una nueva para esta.
 export default function Cuenta() {
   const { usuario, nombre } = useSesion();
   const [v, setV] = useState({ actual: "", nueva: "", confirmar: "" });

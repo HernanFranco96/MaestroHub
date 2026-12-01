@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef } from "react";
-import { avisoSonido, contadorPestana, decidirAvisos, leerPreferenciasAviso, textoAviso, tituloPestana } from "../utils/avisos.js";
+import { avisoSonido, contadorPestana, deberiaSonar, decidirAvisos, leerPreferenciasAviso, textoAviso, tituloPestana } from "../utils/avisos.js";
 
 // Audio. El navegador solo deja arrancar un AudioContext dentro de un gesto del operador (clic, tecla): por eso se crea o se
 // reanuda al activar el sonido, en «Probar sonido» y en el primer clic en la página (useAvisos). Los oyentes se enteran de
@@ -24,11 +24,15 @@ export function estadoAudio() {
   return contexto?.state ?? null;
 }
 
-// Llamar dentro de un gesto del operador: crea o reanuda el contexto.
-export function desbloquearAudio() {
+// Llamar dentro de un gesto del operador: crea o reanuda el contexto. Devuelve una promesa que se cumple cuando el contexto
+// ya quedó reanudado (o falló): quien quiera sonar enseguida (Probar sonido) la espera.
+export async function desbloquearAudio() {
   try {
     const ctx = obtenerContexto();
-    if (ctx?.state === "suspended") ctx.resume?.().then(avisarCambioAudio, () => {});
+    if (ctx?.state === "suspended") {
+      avisarCambioAudio();
+      await ctx.resume?.();
+    }
   } catch {
     // sin audio disponible: el aviso visual basta
   }
@@ -157,5 +161,6 @@ export function useAvisos(alarmasActivas, listo = true, { error = false } = {}) 
   }, [n]);
   useEffect(() => () => { document.title = "Vigía"; ponerPunto(false); }, []);
 
-  return { avisoSonido: avisoSonido({ sonido: leerPreferenciasAviso().sonido, estadoAudio: estadoAudio() }) };
+  const { sonido, minimo } = leerPreferenciasAviso();
+  return { avisoSonido: avisoSonido({ sonido, estadoAudio: estadoAudio(), hayAlarma: !error && deberiaSonar(alarmasActivas, minimo) }) };
 }

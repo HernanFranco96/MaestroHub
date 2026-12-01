@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  avisoSonido, contadorPestana, decidirAvisos, tituloPestana, leerPreferenciasAviso, guardarPreferenciasAviso, textoAviso, sinReconocer,
+  avisoSonido, contadorPestana, decidirAvisos, deberiaSonar, TOPE_AVISADAS, tituloPestana, leerPreferenciasAviso, guardarPreferenciasAviso, textoAviso, sinReconocer,
 } from "./avisos.js";
 
 const v = (id, gravedad, eventoIds, extra = {}) => ({ id, gravedad, eventoIds, estado: "abierto", nombre: "AP-1", ...extra });
@@ -109,4 +109,45 @@ test("preferencias: ida y vuelta y valores inválidos", () => {
   assert.deepEqual(leerPreferenciasAviso(alm), { sonido: false, minimo: "alta" });
   m.set("vigia-avisos", "{roto");
   assert.deepEqual(leerPreferenciasAviso(alm), { sonido: false, minimo: "alta" });
+});
+
+test("poda: maximas solo guarda las alarmas activas de ahora", () => {
+  const a = decidirAvisos({ previas: [], actuales: [v("a", "critica", ["e1"]), v("b", "alta", ["e2"])], avisadas: new Set(), minimo: "alta" });
+  assert.deepEqual([...a.maximas.keys()].sort(), ["a", "b"]);
+  const b = decidirAvisos({ previas: [v("a", "critica", ["e1"])], actuales: [v("b", "alta", ["e2"])], avisadas: a.avisadas, maximas: a.maximas, minimo: "alta" });
+  assert.deepEqual([...b.maximas.keys()], ["b"]);
+  // una cerrada tampoco cuenta
+  const c = decidirAvisos({ previas: [], actuales: [v("z", "critica", ["e9"], { estado: "cerrado" })], avisadas: new Set(), minimo: "alta" });
+  assert.equal(c.maximas.size, 0);
+});
+
+test("poda: avisadas tiene tope y descarta las más viejas", () => {
+  let avisadas = new Set();
+  for (let i = 0; i < TOPE_AVISADAS + 50; i++) {
+    avisadas = decidirAvisos({ previas: null, actuales: [v(`a${i}`, "alta", [`e${i}`])], avisadas, minimo: "alta" }).avisadas;
+  }
+  assert.equal(avisadas.size, TOPE_AVISADAS);
+  assert.ok(!avisadas.has("e0"));
+  assert.ok(avisadas.has(`e${TOPE_AVISADAS + 49}`));
+});
+
+test("poda: una alarma que sigue activa no vuelve a avisar", () => {
+  const act = [v("a", "critica", ["e1"])];
+  const r1 = decidirAvisos({ previas: null, actuales: act, avisadas: new Set(), minimo: "alta" });
+  const r2 = decidirAvisos({ previas: act, actuales: act, avisadas: r1.avisadas, maximas: r1.maximas, minimo: "alta" });
+  assert.deepEqual(r2.avisar, []);
+});
+
+test("deberiaSonar: hay una abierta que alcanza el mínimo (no info, no reconocida, no cerrada)", () => {
+  assert.equal(deberiaSonar([v("a", "critica", [])], "alta"), true);
+  assert.equal(deberiaSonar([v("a", "media", [])], "alta"), false);
+  assert.equal(deberiaSonar([v("a", "info", [])], "media"), false);
+  assert.equal(deberiaSonar([v("a", "critica", [], { estado: "reconocido" })], "alta"), false);
+  assert.equal(deberiaSonar([], "alta"), false);
+  assert.equal(deberiaSonar(null, "alta"), false);
+});
+
+test("avisoSonido: sin una alarma que deba sonar no avisa del bloqueo", () => {
+  assert.equal(avisoSonido({ sonido: true, estadoAudio: "suspended", hayAlarma: false }), null);
+  assert.match(avisoSonido({ sonido: true, estadoAudio: "suspended", hayAlarma: true }), /Sonido bloqueado/);
 });

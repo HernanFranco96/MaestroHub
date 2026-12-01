@@ -6,21 +6,28 @@ const POR_DEFECTO = { sonido: false, minimo: "alta" };
 const MINIMOS = ["critica", "alta", "media"];
 
 const rango = (g) => RANGO[g] ?? 0;
+// Cuántos eventos ya avisados se recuerdan: sin tope la memoria crecería con las semanas de la pestaña abierta.
+export const TOPE_AVISADAS = 1000;
 
 // Decide qué vistas avisar. `avisadas` recuerda los eventos ya avisados: así un evento suelto que pasa a un incidente
 // no vuelve a sonar. `maximas` (id de vista -> rango) recuerda la gravedad más alta ya vista de cada una: una que oscila
 // en un umbral (alta, crítica, alta, crítica) avisa una sola vez por la subida. Con previas === null (primera carga) solo
-// se marca todo como avisado. No muta lo que recibe.
+// se marca todo como avisado. `maximas` solo conserva las alarmas activas de ahora y `avisadas` tiene tope (se descartan las
+// más viejas). No muta lo que recibe.
 export function decidirAvisos({ previas, actuales, avisadas, maximas: maximasPrevias, minimo }) {
   const nuevas = new Set(avisadas);
-  const maximas = new Map(maximasPrevias ?? []);
   const activas = (actuales ?? []).filter((a) => a.estado !== "cerrado");
+  // Las que ya no están activas se olvidan: una que vuelve a aparecer parte de cero (para subir hace falta una `previa`).
+  const idsActivos = new Set(activas.map((a) => a.id));
+  const maximas = new Map([...(maximasPrevias ?? [])].filter(([id]) => idsActivos.has(id)));
   const recordar = (a) => maximas.set(a.id, Math.max(maximas.get(a.id) ?? -1, rango(a.gravedad)));
+  const recortar = () => { for (const e of nuevas) { if (nuevas.size <= TOPE_AVISADAS) break; nuevas.delete(e); } };
   if (previas === null) {
     for (const a of activas) {
       for (const e of a.eventoIds ?? []) nuevas.add(e);
       recordar(a);
     }
+    recortar();
     return { avisar: [], avisadas: nuevas, maximas };
   }
   const umbral = rango(minimo);
@@ -35,16 +42,22 @@ export function decidirAvisos({ previas, actuales, avisadas, maximas: maximasPre
     for (const e of a.eventoIds ?? []) nuevas.add(e);
     recordar(a);
   }
+  recortar();
   return { avisar, avisadas: nuevas, maximas };
 }
 
 // Número para el título de la pestaña; null si no se pudieron leer las activas (se conserva el último).
 export const contadorPestana = (activas, error = false) => (error ? null : sinReconocer(activas));
 
-// Aviso cuando el operador pidió sonido y el navegador todavía no deja reproducirlo (hace falta un clic en la página).
+// Aviso cuando el operador pidió sonido y el navegador todavía no deja reproducirlo (hace falta un clic en la página), pero
+// solo si hay una alarma que debería estar sonando (hayAlarma): sin alarmas el bloqueo no hace falta mostrarlo.
 // estadoAudio: el `state` del AudioContext, null si aún no se creó, "sin_audio" si el navegador no tiene audio.
-export const avisoSonido = ({ sonido, estadoAudio }) =>
-  (sonido && estadoAudio !== "running" && estadoAudio !== "sin_audio" ? "Sonido bloqueado: hacé clic en la página" : null);
+export const avisoSonido = ({ sonido, estadoAudio, hayAlarma = true }) =>
+  (sonido && hayAlarma && estadoAudio !== "running" && estadoAudio !== "sin_audio" ? "Sonido bloqueado: hacé clic en la página" : null);
+
+// Hay una alarma abierta (sin reconocer) que alcanza la gravedad mínima elegida: de las que suenan.
+export const deberiaSonar = (activas, minimo) =>
+  (activas ?? []).some((a) => a.estado === "abierto" && a.gravedad !== "info" && rango(a.gravedad) >= rango(minimo));
 
 // Activas sin reconocer (las Info no cuentan: no son una alarma a atender).
 export function sinReconocer(activas) {

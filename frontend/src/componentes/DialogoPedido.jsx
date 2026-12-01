@@ -17,11 +17,11 @@ export default function DialogoPedido({ texto, alCerrar }) {
   const [estado, setEstado] = useState(SELECCIONADO);
   const copiado = estado === COPIADO;
   const cerrar = useRef(alCerrar);
-  cerrar.current = alCerrar;
+  useEffect(() => { cerrar.current = alCerrar; });
 
   useEffect(() => {
     const opener = document.activeElement;
-    const limpiar = abrirModal(ref.current, () => cerrar.current());
+    const limpiar = abrirModal(ref.current, () => cerrar.current(), () => cerrar.current());
     area.current?.focus();
     area.current?.select();
     return () => {

@@ -25,12 +25,12 @@ export default function DialogoReconocer({ base, alarmaId = null, incidenteId = 
   const vivo = useRef(true);
   // El cierre nativo (Esc, form method=dialog) llama al alCerrar vigente, salvo mientras se envía.
   const cerrar = useRef(null);
-  cerrar.current = () => { if (!enviando) alCerrar(); };
+  useEffect(() => { cerrar.current = () => { if (!enviando) alCerrar(); }; });
 
   useEffect(() => {
     vivo.current = true; // StrictMode monta, desmonta y vuelve a montar
     const opener = document.activeElement;
-    const limpiar = abrirModal(ref.current, () => cerrar.current());
+    const limpiar = abrirModal(ref.current, () => cerrar.current(), () => cerrar.current());
     return () => {
       vivo.current = false;
       limpiar();

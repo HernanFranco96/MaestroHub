@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { abrirModal } from "./dialogo.js";
+import { abrirModal, clicFuera } from "./dialogo.js";
 
 // <dialog> simulado: el evento "close" se despacha en una microtarea posterior, como en el navegador.
 function falso() {
@@ -40,4 +40,51 @@ test("StrictMode: monta, limpia y vuelve a montar sin que el cierre de la limpie
 
 test("sin elemento no falla", () => {
   assert.doesNotThrow(() => abrirModal(null, () => {})());
+});
+
+// Clic simulado sobre el <dialog>: coordenadas respecto de un cuadro de (100,100) a (300,200).
+const conRect = (d) => { d.getBoundingClientRect = () => ({ left: 100, right: 300, top: 100, bottom: 200 }); return d; };
+const clic = (d, x, y, hijo = null) => {
+  const ev = Object.assign(new Event("click"), { clientX: x, clientY: y });
+  if (hijo) Object.defineProperty(ev, "target", { value: hijo }); // clic sobre un elemento interno
+  d.dispatchEvent(ev);
+};
+
+test("clicFuera distingue el fondo del interior del cuadro", () => {
+  const r = { left: 100, right: 300, top: 100, bottom: 200 };
+  assert.equal(clicFuera({ clientX: 50, clientY: 150 }, r), true);
+  assert.equal(clicFuera({ clientX: 150, clientY: 250 }, r), true);
+  assert.equal(clicFuera({ clientX: 150, clientY: 150 }, r), false);
+});
+
+test("un clic en el fondo cierra el cuadro; uno en el relleno interno no", async () => {
+  const d = conRect(falso());
+  let n = 0;
+  abrirModal(d, () => { n += 1; });
+  clic(d, 150, 150); // dentro (relleno del propio <dialog>)
+  await esperar();
+  assert.equal(d.open, true);
+  clic(d, 20, 20); // fondo
+  await esperar();
+  assert.equal(d.open, false);
+  assert.equal(n, 1);
+});
+
+test("un clic en un hijo, o sin coordenadas (teclado), no cierra", async () => {
+  const d = conRect(falso());
+  abrirModal(d, () => {});
+  clic(d, 20, 20, {}); // target distinto del cuadro
+  clic(d, 0, 0); // Enter sobre un botón
+  await esperar();
+  assert.equal(d.open, true);
+});
+
+test("con alFondo, el clic en el fondo lo delega y no cierra por su cuenta", async () => {
+  const d = conRect(falso());
+  let n = 0;
+  abrirModal(d, () => {}, () => { n += 1; });
+  clic(d, 20, 20);
+  await esperar();
+  assert.equal(n, 1);
+  assert.equal(d.open, true);
 });

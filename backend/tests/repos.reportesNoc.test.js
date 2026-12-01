@@ -113,6 +113,37 @@ describe("repos/reportesNoc resumenPeriodo", { skip: motivoSalto }, () => {
     assert.deepEqual(r.torres.map((t) => t.torre), ["T2"]);
   });
 
+  it("desempate estable en los rankings: alarmas, clientes y después nombre/torre asc", async () => {
+    // Misma cantidad y mismos clientes; se insertan en orden inverso al alfabético.
+    const nombres = ["TZ", "TM", "TB"];
+    await col().insertMany(nombres.map((t, i) => vista(`e${i}`, { torre: t, red: "RE", inicioTs: BASE + (i + 1) * H, clientesPerdidos: 5,
+      macs: [mac(40 + i)], aps: [{ ...ap(40 + i, 9, 4, null), nombre: `N-${t}` }] })));
+    const r = await pedir({ red: "RE" });
+    assert.deepEqual(r.torres.map((t) => t.torre), ["TB", "TM", "TZ"]);
+    assert.deepEqual(r.aps.map((a) => a.nombre), ["N-TB", "N-TM", "N-TZ"]);
+  });
+
+  it("los rankings se cortan en 100", async () => {
+    const docs = Array.from({ length: 120 }, (_, i) => vista(`r${i}`, { torre: `TR${String(i).padStart(3, "0")}`, red: "RT", inicioTs: BASE + H + i * 1000,
+      clientesPerdidos: 1, macs: [`BB:00:00:00:01:${String(i).padStart(2, "0")}`], aps: [{ ...ap(0, 5, 4, null), mac: `BB:00:00:00:01:${String(i).padStart(2, "0")}`, nombre: `RA${i}` }] }));
+    await col().insertMany(docs);
+    const r = await pedir({ red: "RT" });
+    assert.equal(r.totales.torres, 120, "el total cuenta todas");
+    assert.equal(r.torres.length, 100);
+    assert.equal(r.aps.length, 100);
+    assert.equal(r.totales.aps, 120);
+  });
+
+  it("truncado: false si la lectura entra en el tope, true si lo supera", async () => {
+    assert.equal((await pedir()).truncado, false);
+    const justo = await pedir({ red: "RE", maxAlarmas: 3 });
+    assert.equal(justo.truncado, false, "exactamente el tope no es truncado");
+    assert.equal(justo.totales.alarmas, 3);
+    const recortado = await pedir({ red: "RE", maxAlarmas: 2 });
+    assert.equal(recortado.truncado, true);
+    assert.equal(recortado.totales.alarmas, 2);
+  });
+
   it("período vacío: ceros y arrays vacíos (RF 5)", async () => {
     const r = await R.resumenPeriodo({ desde: HASTA + 30 * DIA, hasta: HASTA + 31 * DIA, excluidos: new Set() });
     assert.deepEqual(r.totales, { alarmas: 0, clientesAfectados: 0, torres: 0, aps: 0, sinClasificar: 0 });

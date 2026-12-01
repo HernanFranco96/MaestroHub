@@ -29,12 +29,17 @@ function sumarMotivo(cuenta, motivo) {
   cuenta.set(clave, { texto: previo?.texto ?? motivo?.texto ?? null, n: (previo?.n ?? 0) + 1 });
 }
 
-const porAlarmasYClientes = (a, b) => b.alarmas - a.alarmas || b.clientesAfectados - a.clientesAfectados;
+const porNombre = (a, b) => String(a ?? "").localeCompare(String(b ?? ""));
+// Alarmas desc, clientes desc y, para que el orden no dependa del de lectura, nombre/torre asc.
+const porAlarmasYClientes = (campo) => (a, b) => b.alarmas - a.alarmas || b.clientesAfectados - a.clientesAfectados || porNombre(a[campo], b[campo]) || porNombre(a.mac, b.mac);
 const conteos = (mapa, campo) => [...mapa].map(([k, n]) => ({ [campo]: k, n })).sort((a, b) => b.n - a.n || String(a[campo]).localeCompare(String(b[campo])));
 
-export async function resumenPeriodo({ desde, hasta, red = null, excluidos = new Set() }) {
+export async function resumenPeriodo({ desde, hasta, red = null, excluidos = new Set(), maxAlarmas = MAX_ALARMAS }) {
   const filtro = { inicioTs: { $gte: desde, $lte: hasta }, prolongado: { $ne: true }, ...(red !== null ? { red } : {}) };
-  const filas = await col().find(filtro, { projection: PROYECCION, sort: { inicioTs: -1 }, limit: MAX_ALARMAS, maxTimeMS: MAX_TIME_MS }).toArray();
+  // Se pide una de más para saber si el período superó el tope sin contarlo aparte.
+  const leidas = await col().find(filtro, { projection: PROYECCION, sort: { inicioTs: -1 }, limit: maxAlarmas + 1, maxTimeMS: MAX_TIME_MS }).toArray();
+  const truncado = leidas.length > maxAlarmas;
+  const filas = truncado ? leidas.slice(0, maxAlarmas) : leidas;
   const fuera = new Set([...excluidos].map((m) => String(m).toUpperCase()));
   const excluido = (mac) => fuera.has(String(mac).toUpperCase());
 
@@ -87,13 +92,13 @@ export async function resumenPeriodo({ desde, hasta, red = null, excluidos = new
   totales.torres = torres.size;
   totales.aps = aps.size;
   return {
-    desde, hasta, totales,
+    desde, hasta, truncado, totales,
     torres: [...torres.values()]
       .map(({ macs, motivos, ...t }) => ({ ...t, aps: macs.size, motivo: motivoFrecuente(motivos) }))
-      .sort(porAlarmasYClientes).slice(0, TOPE_RANKING),
+      .sort(porAlarmasYClientes("torre")).slice(0, TOPE_RANKING),
     aps: [...aps.values()]
       .map(({ motivos, ...x }) => ({ ...x, motivo: motivoFrecuente(motivos) }))
-      .sort(porAlarmasYClientes).slice(0, TOPE_RANKING),
+      .sort(porAlarmasYClientes("nombre")).slice(0, TOPE_RANKING),
     causas: conteos(causas, "causa"),
     tipos: conteos(tipos, "tipo"),
     horas,

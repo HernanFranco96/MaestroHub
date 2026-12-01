@@ -4,7 +4,7 @@ import { AlertTriangle, Check, Loader2, X } from "lucide-react";
 import ChipGravedad from "./ChipGravedad.jsx";
 import DialogoReconocer from "./DialogoReconocer.jsx";
 import { pedirJson } from "../hooks/useApi.js";
-import { accionSobreVista, baseVista, confirmarMotivo, enlaceDetalleVista, esIncidenteVista, valoresCorreccion } from "../utils/alarma.js";
+import { accionSobreVista, baseVista, confirmarMotivo, enlaceDetalleVista, esIncidenteVista, mismaRuta, valoresCorreccion } from "../utils/alarma.js";
 import { ETIQUETA_TIPO, textoClientes, textoDonde, textoEstado } from "../utils/alarmasNoc.js";
 
 const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-fondo disabled:opacity-60 sm:min-h-9";
@@ -23,7 +23,7 @@ export default function ResumenAlarma({ vista, alCambiar }) {
   const eventoId = vista.eventoIds?.[0] ?? vista.id;
   // Desde la pantalla de ese mismo detalle el enlace no se ofrece (llevaría a la misma página).
   const detalle = enlaceDetalleVista(vista);
-  const esMismaPagina = pathname === detalle;
+  const esMismaPagina = mismaRuta(pathname, detalle);
 
   async function confirmar() {
     setEnviando(true);

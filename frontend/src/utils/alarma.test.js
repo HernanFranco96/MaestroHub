@@ -330,3 +330,11 @@ test("primerApDeVista: nombre, MAC y evento salen del mismo AP", () => {
   assert.equal(primerApDeVista({ aps: [], macs: [], eventoIds: [] }), null);
   assert.equal(primerApDeVista(null), null);
 });
+
+test("mismaRuta compara decodificado y tolera codificaciones rotas", async () => {
+  const { mismaRuta } = await import("./alarma.js");
+  assert.equal(mismaRuta("/alarmas/AA%3ABB%7C1", "/alarmas/AA:BB|1"), true);
+  assert.equal(mismaRuta("/alarmas/a", "/alarmas/b"), false);
+  assert.equal(mismaRuta("/alarmas/%E0%A4%A", "/alarmas/%E0%A4%A"), true);
+  assert.equal(mismaRuta("/alarmas/%E0%A4%A", "/alarmas/x"), false);
+});

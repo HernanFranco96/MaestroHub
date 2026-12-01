@@ -357,3 +357,8 @@ export function textoSinAlarma(inicioTs, ahora) {
   if (Number.isFinite(inicioTs) && ahora - inicioTs > GRACIA_ARMADO_MS) return "Sin línea de tiempo guardada para este evento";
   return "La línea de tiempo se está armando. Se completa sola en unos minutos.";
 }
+
+// ¿Dos rutas son la misma? El pathname del navegador llega codificado o no según el origen del enlace: se compara decodificado
+// (una codificación rota se deja como está en vez de lanzar).
+const decodificar = (r) => { try { return decodeURIComponent(r ?? ""); } catch { return String(r ?? ""); } };
+export const mismaRuta = (a, b) => decodificar(a) === decodificar(b);

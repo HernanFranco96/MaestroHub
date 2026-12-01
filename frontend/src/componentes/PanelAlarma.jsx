@@ -5,7 +5,7 @@ import ChipGravedad from "./ChipGravedad.jsx";
 import GraficoArea from "./GraficoArea.jsx";
 import ResumenAlarma from "./ResumenAlarma.jsx";
 import { useApi } from "../hooks/useApi.js";
-import { marcasDeAlarma, rangoAlarma, seriesAlarma, textoCompactada } from "../utils/alarma.js";
+import { marcasDeAlarma, primerApDeVista, rangoAlarma, seriesAlarma, textoCompactada } from "../utils/alarma.js";
 import { PERIODO_CLIENTES_MS, eventosAMarcas, periodoEfectivo, puntosSerie, queryRango } from "../utils/ap.js";
 import { textoClientes, textoDonde } from "../utils/alarmasNoc.js";
 import { fechaLocal } from "../utils/evento.js";
@@ -70,7 +70,9 @@ export default function PanelAlarma({ id, vistaLista, alCambiar, alResolver }) {
     return <Cargando />;
   }
   const cambiar = () => { detalle.reintentar(); alCambiar?.(); };
-  const titulo = vista.alcance === "ap" ? "Clientes del AP" : `Clientes de ${vista.aps?.[0]?.nombre ?? "el primer AP"} (primer AP de la alarma)`;
+  // Título y curva salen del mismo AP (el primero de la alarma), no de listas distintas.
+  const ap = primerApDeVista(vista);
+  const titulo = vista.alcance === "ap" ? "Clientes del AP" : `Clientes de ${ap?.nombre ?? ap?.mac ?? "el primer AP"} (primer AP de la alarma)`;
 
   return (
     <div className="space-y-3">
@@ -79,7 +81,7 @@ export default function PanelAlarma({ id, vistaLista, alCambiar, alResolver }) {
         <h3 className="mb-2 text-sm font-semibold text-secundario">
           {titulo}{typeof vista.inicioTs === "number" ? ` · desde ${fechaLocal(vista.inicioTs)}` : ""}
         </h3>
-        <CurvaClientes key={vista.id} eventoId={vista.eventoIds?.[0] ?? null} mac={vista.macs?.[0] ?? null} />
+        <CurvaClientes key={vista.id} eventoId={ap?.eventoId ?? null} mac={ap?.mac ?? null} />
       </section>
     </div>
   );

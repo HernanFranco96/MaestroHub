@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  CAUSAS, MOTIVOS, clienteSeries, cuerpoReconocer, etiquetasCambio, filasClientes, guardarClasificacion, reconocerConClasificacion, clasificarIncidente, confirmarMotivo, accionSobreVista, pasosConfirmar, valoresCorreccion,
+  CAUSAS, MOTIVOS, clienteSeries, cuerpoReconocer, etiquetasCambio, filasClientes, guardarClasificacion, reconocerConClasificacion, clasificarIncidente, confirmarMotivo, accionSobreVista, pasosConfirmar, valoresCorreccion, enlaceDetalleVista, primerApDeVista,
   seriesAlarma, textoCompactada, textoMotivo, textoParcial, textoSinAlarma,
 } from "./alarma.js";
 import { METRICAS_AP } from "./metricas.js";
@@ -301,4 +301,32 @@ test("valoresCorreccion: preselección y nota vigente", () => {
   assert.match(valoresCorreccion(ev("reconocido"), null).avisoNota, /nota anterior/);
   // incidente: nunca lee la alarma, sin aviso
   assert.equal(valoresCorreccion({ id: "i1", alcance: "torre", estado: "reconocido", causaSugerida: "enlace" }, null).avisoNota, null);
+});
+
+test("valoresCorreccion: el aviso de la nota depende del fallo de lectura", () => {
+  const rec = { id: "e1", alcance: "ap", estado: "reconocido", eventoIds: ["e1"] };
+  assert.match(valoresCorreccion(rec, null, { tipo: "red" }).avisoNota, /conectar con el servidor/);
+  assert.match(valoresCorreccion(rec, null, { tipo: "sin_sesion" }).avisoNota, /sesión venció/);
+  assert.match(valoresCorreccion(rec, null, { tipo: "servidor" }).avisoNota, /servidor no pudo/);
+  assert.match(valoresCorreccion(rec, null).avisoNota, /No se pudo cargar la nota anterior/);
+  // 404: la alarma todavía no se armó, no hay nota que perder
+  assert.equal(valoresCorreccion(rec, null, { tipo: "no_encontrado" }).avisoNota, null);
+});
+
+test("enlaceDetalleVista: incidente a su pantalla, evento a la de su alarma", () => {
+  assert.equal(enlaceDetalleVista({ id: "torre|T 1|5", alcance: "torre", eventoIds: ["e1"] }), "/incidentes/torre%7CT%201%7C5");
+  assert.equal(enlaceDetalleVista({ id: "e|1", alcance: "ap", eventoIds: ["e|1"] }), "/alarmas/e%7C1");
+  assert.equal(enlaceDetalleVista({ id: "e2", alcance: "ap" }), "/alarmas/e2");
+});
+
+test("primerApDeVista: nombre, MAC y evento salen del mismo AP", () => {
+  const vista = {
+    aps: [{ eventoId: "e7", mac: "BB", nombre: "AP-B" }, { eventoId: "e1", mac: "AA", nombre: "AP-A" }],
+    macs: ["AA", "BB"], eventoIds: ["e1", "e7"], // listas en otro orden: no se mezclan con aps
+  };
+  assert.deepEqual(primerApDeVista(vista), { nombre: "AP-B", mac: "BB", eventoId: "e7" });
+  assert.deepEqual(primerApDeVista({ macs: ["AA"], eventoIds: ["e1"] }), { nombre: null, mac: "AA", eventoId: "e1" });
+  assert.deepEqual(primerApDeVista({ aps: [{ mac: "AA" }] }), { nombre: null, mac: "AA", eventoId: null });
+  assert.equal(primerApDeVista({ aps: [], macs: [], eventoIds: [] }), null);
+  assert.equal(primerApDeVista(null), null);
 });

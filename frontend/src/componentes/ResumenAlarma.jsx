@@ -1,10 +1,10 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { AlertTriangle, Check, Loader2, X } from "lucide-react";
 import ChipGravedad from "./ChipGravedad.jsx";
 import DialogoReconocer from "./DialogoReconocer.jsx";
 import { pedirJson } from "../hooks/useApi.js";
-import { accionSobreVista, baseVista, confirmarMotivo, esIncidenteVista, valoresCorreccion } from "../utils/alarma.js";
+import { accionSobreVista, baseVista, confirmarMotivo, enlaceDetalleVista, esIncidenteVista, valoresCorreccion } from "../utils/alarma.js";
 import { ETIQUETA_TIPO, textoClientes, textoDonde, textoEstado } from "../utils/alarmasNoc.js";
 
 const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-fondo disabled:opacity-60 sm:min-h-9";
@@ -15,10 +15,15 @@ export default function ResumenAlarma({ vista, alCambiar }) {
   const [corrigiendo, setCorrigiendo] = useState(null); // valores con que abre el diálogo, o null
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState(null);
+  const montado = useRef(true);
+  useEffect(() => { montado.current = true; return () => { montado.current = false; }; }, []);
+  const { pathname } = useLocation();
   const incidente = esIncidenteVista(vista);
   const reconocida = accionSobreVista(vista) === "clasificar"; // reconocida o cerrada: Corregir solo clasifica
   const eventoId = vista.eventoIds?.[0] ?? vista.id;
-  const detalle = incidente ? `/incidentes/${encodeURIComponent(vista.id)}` : `/alarmas/${encodeURIComponent(eventoId)}`;
+  // Desde la pantalla de ese mismo detalle el enlace no se ofrece (llevaría a la misma página).
+  const detalle = enlaceDetalleVista(vista);
+  const esMismaPagina = pathname === detalle;
 
   async function confirmar() {
     setEnviando(true);
@@ -32,12 +37,14 @@ export default function ResumenAlarma({ vista, alCambiar }) {
   // En Guardar causa de un evento se lee primero la clasificación vigente: guardar sin su nota la borraría.
   async function corregir() {
     let alarma = null;
+    let fallo = null;
     if (reconocida && !incidente) {
       setEnviando(true);
-      try { alarma = await pedirJson(`/api/alarmas/${encodeURIComponent(eventoId)}`); } catch { /* se avisa en el diálogo */ }
+      try { alarma = await pedirJson(`/api/alarmas/${encodeURIComponent(eventoId)}`); } catch (err) { fallo = err; /* se avisa en el diálogo, según el fallo */ }
+      if (!montado.current) return; // se fue de la pantalla durante la lectura: no hay a quién avisar
       setEnviando(false);
     }
-    setCorrigiendo(valoresCorreccion(vista, alarma));
+    setCorrigiendo(valoresCorreccion(vista, alarma, fallo));
   }
 
   return (
@@ -78,7 +85,7 @@ export default function ResumenAlarma({ vista, alCambiar }) {
           </button>
         )}
         <button type="button" className={BOTON} disabled={enviando} onClick={corregir}>Corregir</button>
-        <Link to={detalle} className={BOTON}>Abrir detalle</Link>
+        {!esMismaPagina && <Link to={detalle} className={BOTON}>Abrir detalle</Link>}
       </div>
       {corrigiendo && (
         <DialogoReconocer

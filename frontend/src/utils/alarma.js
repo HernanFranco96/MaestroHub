@@ -266,6 +266,21 @@ export const clasificarIncidente = (id, { causa, nota }, pedir = pedirEscritura)
 export const esIncidenteVista = (vista) => vista?.alcance === "torre" || vista?.alcance === "red";
 export const baseVista = (vista) => (esIncidenteVista(vista) ? `/api/incidentes/${encodeURIComponent(vista.id)}` : `/api/eventos/${encodeURIComponent(vista.eventoIds?.[0] ?? vista.id)}`);
 
+// Pantalla de detalle de una vista: la del incidente o la de la alarma de su evento.
+export const enlaceDetalleVista = (vista) => (esIncidenteVista(vista)
+  ? `/incidentes/${encodeURIComponent(vista.id)}`
+  : `/alarmas/${encodeURIComponent(vista.eventoIds?.[0] ?? vista.id)}`);
+
+// El primer AP de la vista, con su nombre, su MAC y el id de SU evento (los tres del mismo AP: no se mezclan campos de
+// listas distintas). Sin `aps` (vista vieja) cae a las listas paralelas. null si no hay ninguno.
+export function primerApDeVista(vista) {
+  const ap = vista?.aps?.[0];
+  if (ap) return { nombre: ap.nombre ?? null, mac: ap.mac ?? null, eventoId: ap.eventoId ?? null };
+  const mac = vista?.macs?.[0] ?? null;
+  const eventoId = vista?.eventoIds?.[0] ?? null;
+  return mac || eventoId ? { nombre: null, mac, eventoId } : null;
+}
+
 // Qué escritura corresponde sobre una vista: "reconocer" (abierta) o "clasificar" (ya reconocida o cerrada: nunca se reconoce
 // de nuevo; una cerrada solo se clasifica). Lo usan Confirmar motivo y Corregir.
 export const accionSobreVista = (vista) => (vista?.estado === "abierto" ? "reconocer" : "clasificar");
@@ -299,15 +314,29 @@ export async function confirmarMotivo(vista, pedir = pedirEscritura) {
 // Valores con que abre "Corregir". `alarma` es la alarma guardada del evento (GET /api/alarmas/<id>) o null si no se pudo
 // leer. causaInicial: la clasificación vigente si la hay, si no la causa de la vista, si no la sugerida. `actual` conserva la
 // nota vigente (guardar sin leerla la borraría); `avisoNota` avisa cuando un evento ya clasificado no pudo leerse.
-export function valoresCorreccion(vista, alarma) {
+// `fallo`: el error de esa lectura (tipo "red" | "sin_sesion" | "servidor" | "no_encontrado"). Un 404 no es un fallo: la
+// alarma todavía no se armó, así que no hay nota que perder.
+export function valoresCorreccion(vista, alarma, fallo = null) {
   const vigente = alarma?.clasificacion ?? null;
   const causaInicial = vigente?.causa ?? vista?.causa ?? vista?.causaSugerida ?? "";
   const leer = accionSobreVista(vista) === "clasificar" && !esIncidenteVista(vista);
   return {
     causaInicial,
     actual: { causa: causaInicial, nota: vigente?.nota ?? "" },
-    avisoNota: leer && !alarma ? "No se pudo cargar la nota anterior; si guardas, la nota queda vacía." : null,
+    avisoNota: leer && !alarma ? avisoNotaPerdida(fallo) : null,
   };
+}
+
+const PERDERIA_NOTA = "si guardas, la nota queda vacía.";
+// Por qué no se pudo leer la nota anterior, según el tipo de fallo.
+export function avisoNotaPerdida(fallo) {
+  switch (fallo?.tipo) {
+    case "no_encontrado": return null;
+    case "red": return `No se pudo conectar con el servidor para cargar la nota anterior; ${PERDERIA_NOTA}`;
+    case "sin_sesion": return `La sesión venció y no se pudo cargar la nota anterior; ${PERDERIA_NOTA}`;
+    case "servidor": return `El servidor no pudo darnos la nota anterior; ${PERDERIA_NOTA}`;
+    default: return `No se pudo cargar la nota anterior; ${PERDERIA_NOTA}`;
+  }
 }
 
 // Historial de clasificación, del más nuevo al más viejo.

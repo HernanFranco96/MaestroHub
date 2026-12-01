@@ -54,9 +54,9 @@ function Seccion({ seccion, form, errores, onCambio }) {
   }
   return (
     <details className="group mt-6" open={abierta} onToggle={(e) => setAbierta(e.currentTarget.open)}>
-      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 text-lg font-semibold sm:min-h-9">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 sm:min-h-9">
         <ChevronRight aria-hidden="true" size={18} className="transition-transform group-open:rotate-90" />
-        {seccion.titulo}
+        <h2 className="text-lg font-semibold">{seccion.titulo}</h2>
       </summary>
       {seccion.nota && <p className="mb-2 text-sm text-secundario">{seccion.nota}</p>}
       {lista}

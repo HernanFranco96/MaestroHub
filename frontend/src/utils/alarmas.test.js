@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ATAJOS, MAX_COMPARAR, POR_PAGINA, alternarId, atajosDeUrl, filtrosActivos, filtrosDeUrl, motivoComparar, paginasDe, paramsDeAtajos, queryAlarmas, queryApi, queryPagina,
-  textoTotal, urlComparar,
+  msHastaMedianoche, textoTotal, urlComparar,
 } from "./alarmas.js";
 
 test("queryAlarmas: solo claves con valor, en el orden de la API", () => {
@@ -133,4 +133,18 @@ test("queryPagina y filtrosDeUrl: ida y vuelta con la URL de la página", () => 
   assert.equal(leidos.pagina, "2");
   assert.equal(leidos.mac, "");
   assert.equal(queryPagina(new Set(), { pagina: 1, clase: "gradual" }), "");
+});
+
+test("msHastaMedianoche: lo que falta para las 00:00 locales, siempre positivo", () => {
+  assert.equal(msHastaMedianoche(new Date(2026, 10, 30, 23, 59, 0).getTime()), 60000);
+  assert.equal(msHastaMedianoche(new Date(2026, 11, 1, 0, 0, 0).getTime()), 24 * 3600 * 1000);
+  assert.equal(msHastaMedianoche(new Date(2026, 11, 31, 12, 0, 0).getTime()), 12 * 3600 * 1000); // pasa de año
+});
+
+test("«Hoy» se renueva con el reloj: tras la medianoche el desde es el del día nuevo", () => {
+  const antes = new Date(2026, 10, 30, 23, 59, 30).getTime();
+  const despues = antes + msHastaMedianoche(antes) + 1000;
+  const desde = (t) => Number(paramsDeAtajos(new Set(["hoy"]), {}, t).get("desde"));
+  assert.equal(desde(antes), new Date(2026, 10, 30).getTime());
+  assert.equal(desde(despues), new Date(2026, 11, 1).getTime());
 });

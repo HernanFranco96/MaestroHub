@@ -1,14 +1,15 @@
-import { useEffect, useId, useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useOutletContext, useSearchParams } from "react-router-dom";
 import { AlertOctagon, CheckCircle2, ChevronDown, ChevronRight, GitCompare, Loader2, OctagonAlert, Search, TriangleAlert, X } from "lucide-react";
 import ChipGravedad from "../componentes/ChipGravedad.jsx";
 import Etiqueta from "../componentes/Etiqueta.jsx";
 import { pedirJson, useApi } from "../hooks/useApi.js";
 import { CAUSAS, esIncidenteVista, etiquetaCausa } from "../utils/alarma.js";
 import {
-  ATAJOS, POR_PAGINA, alternarId, atajosDeUrl, filtrosDeUrl, motivoComparar, paginasDe, paramsDeAtajos, queryPagina, textoTotal, urlComparar,
+  ATAJOS, POR_PAGINA, alternarId, atajosDeUrl, filtrosDeUrl, motivoComparar, msHastaMedianoche, paginasDe, paramsDeAtajos, queryPagina, textoTotal, urlComparar,
 } from "../utils/alarmas.js";
 import { ETIQUETA_TIPO, textoClientes, textoClientesAp, textoEstado } from "../utils/alarmasNoc.js";
+import { opcionesFiltro } from "../utils/ahora.js";
 import { duracion, fechaLocal } from "../utils/evento.js";
 
 const ESTADOS = {
@@ -78,6 +79,41 @@ function Filtros({ id, filtros, aplicar, limpiar }) {
   );
 }
 
+// «Red: todas»: lista de las redes que conoce la grilla de Ahora para elegir una; sin redes conocidas abre «Más filtros».
+function SelectorRed({ redes, elegir, abrirMasFiltros }) {
+  const [abierto, setAbierto] = useState(false);
+  const id = useId();
+  const caja = useRef(null);
+  useEffect(() => {
+    if (!abierto) return undefined;
+    const fuera = (e) => { if (!caja.current?.contains(e.target)) setAbierto(false); };
+    const tecla = (e) => { if (e.key === "Escape") setAbierto(false); };
+    document.addEventListener("pointerdown", fuera);
+    document.addEventListener("keydown", tecla);
+    return () => { document.removeEventListener("pointerdown", fuera); document.removeEventListener("keydown", tecla); };
+  }, [abierto]);
+  const alClic = () => (redes.length ? setAbierto((a) => !a) : abrirMasFiltros());
+  return (
+    <div ref={caja} className="relative">
+      <button type="button" onClick={alClic} aria-expanded={redes.length ? abierto : undefined} aria-controls={abierto ? id : undefined} className={CHIP_APAGADO}>
+        Red: todas<ChevronDown aria-hidden="true" size={14} />
+      </button>
+      {abierto && (
+        <ul id={id} aria-label="Redes" className="absolute left-0 z-20 mt-1 max-h-64 min-w-40 overflow-y-auto rounded border border-borde bg-tarjeta py-1 shadow-lg">
+          {redes.map((r) => (
+            <li key={r}>
+              <button type="button" onClick={() => { setAbierto(false); elegir(r); }} className="block min-h-11 w-full px-3 text-left text-sm hover:bg-fondo sm:min-h-9">{r}</button>
+            </li>
+          ))}
+          <li className="border-t border-borde">
+            <button type="button" onClick={() => { setAbierto(false); abrirMasFiltros(); }} className="block min-h-11 w-full px-3 text-left text-sm text-secundario hover:bg-fondo sm:min-h-9">Otra red…</button>
+          </li>
+        </ul>
+      )}
+    </div>
+  );
+}
+
 // Buscador único (AP, torre o MAC): se aplica con Enter o el botón; vaciarlo y aplicar quita la búsqueda.
 function Buscador({ inicial, buscar }) {
   const id = useId();
@@ -137,7 +173,7 @@ function Grupo({ v, idsElegidos, alternar, abierta, alternarAbierta }) {
           </span>
           {incidente && aps.length > 0 && (
             <button
-              type="button" onClick={alternarAbierta} aria-expanded={abierta} aria-controls={idsHijos.join(" ")}
+              type="button" onClick={alternarAbierta} aria-expanded={abierta} aria-controls={abierta ? idsHijos.join(" ") : undefined}
               className="mt-1 inline-flex min-h-11 items-center gap-1 text-xs text-secundario underline underline-offset-2 sm:min-h-6"
             >
               {abierta ? <ChevronDown aria-hidden="true" size={14} /> : <ChevronRight aria-hidden="true" size={14} />}
@@ -176,21 +212,21 @@ function Grupo({ v, idsElegidos, alternar, abierta, alternarAbierta }) {
 
 // Cantidad de cada atajo que no está prendido: la lista con ese atajo sumado, página 1 (solo `total`). Como mucho 4 pedidos
 // por cambio de filtros; los prendidos usan el total de la lista que ya se muestra.
-function useCantidades(clave) {
+function useCantidades(clave, ahora) {
   const [estado, setEstado] = useState({ clave: null, cantidades: {} });
   useEffect(() => {
-    const atajos = atajosDeUrl(clave);
+    const atajos = atajosDeUrl(clave, ahora);
     const filtros = { ...filtrosDeUrl(clave), pagina: 1 };
     const pedir = ATAJOS.filter((a) => !a.sinCantidad && !atajos.has(a.clave));
     const control = new AbortController();
-    Promise.allSettled(pedir.map((a) => pedirJson(`/api/alarmas?${paramsDeAtajos(new Set([...atajos, a.clave]), filtros)}`, control.signal))).then((r) => {
+    Promise.allSettled(pedir.map((a) => pedirJson(`/api/alarmas?${paramsDeAtajos(new Set([...atajos, a.clave]), filtros, ahora)}`, control.signal))).then((r) => {
       if (control.signal.aborted) return;
       const cantidades = {};
       r.forEach((x, i) => { if (x.status === "fulfilled" && Number.isFinite(x.value?.total)) cantidades[pedir[i].clave] = x.value.total; });
       setEstado({ clave, cantidades });
     });
     return () => control.abort();
-  }, [clave]);
+  }, [clave, ahora]);
   return estado.clave === clave ? estado.cantidades : {};
 }
 
@@ -199,13 +235,21 @@ export default function Alarmas() {
   const navegar = useNavigate();
   const idMotivo = useId();
   const idMas = useId();
+  const { ronda } = useOutletContext() ?? {};
+  const redes = useMemo(() => opcionesFiltro(ronda?.grilla?.filas).redes, [ronda?.grilla?.filas]);
   const busqueda = params.toString();
-  const atajos = useMemo(() => atajosDeUrl(busqueda), [busqueda]);
+  // «Hoy» cuenta desde la medianoche: pasada la medianoche se renueva solo, sin recargar la página.
+  const [ahora, setAhora] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setTimeout(() => setAhora(Date.now()), msHastaMedianoche(ahora) + 1000);
+    return () => clearTimeout(t);
+  }, [ahora]);
+  const atajos = useMemo(() => atajosDeUrl(busqueda, ahora), [busqueda, ahora]);
   const filtros = useMemo(() => filtrosDeUrl(busqueda), [busqueda]);
   const pagina = Math.max(1, Number.parseInt(filtros.pagina, 10) || 1);
   const claveFiltros = queryPagina(atajos, { ...filtros, pagina: 1 });
-  const { datos, error, cargando, reintentar } = useApi(`/api/alarmas?${paramsDeAtajos(atajos, filtros)}`);
-  const cantidades = useCantidades(claveFiltros);
+  const { datos, error, cargando, reintentar } = useApi(`/api/alarmas?${paramsDeAtajos(atajos, filtros, ahora)}`);
+  const cantidades = useCantidades(claveFiltros, ahora);
 
   // Se muestran las últimas filas buenas mientras llega la página nueva.
   const [previas, setPrevias] = useState(null);
@@ -254,10 +298,10 @@ export default function Alarmas() {
             Red: {filtros.red}<X aria-hidden="true" size={14} />
           </button>
         ) : (
-          <button type="button" onClick={() => setMasFiltros(true)} className={CHIP_APAGADO}>Red: todas<ChevronDown aria-hidden="true" size={14} /></button>
+          <SelectorRed redes={redes} elegir={(r) => irA(atajos, { ...filtros, red: r, pagina: 1 })} abrirMasFiltros={() => setMasFiltros(true)} />
         )}
         <button
-          type="button" aria-expanded={masFiltros} aria-controls={idMas} onClick={() => setMasFiltros((m) => !m)}
+          type="button" aria-expanded={masFiltros} aria-controls={masFiltros ? idMas : undefined} onClick={() => setMasFiltros((m) => !m)}
           className="ml-auto inline-flex min-h-11 items-center gap-1 text-sm text-acento underline-offset-2 hover:underline sm:min-h-8"
         >
           Más filtros{enForm > 0 && ` (${enForm})`}

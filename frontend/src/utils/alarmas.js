@@ -89,6 +89,12 @@ const medianoche = (ahora) => {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 };
 
+// Milisegundos hasta la próxima medianoche local (siempre > 0): cuándo el atajo «Hoy» tiene que renovarse.
+export const msHastaMedianoche = (ahora) => {
+  const d = new Date(ahora);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() - ahora;
+};
+
 // Atajos que la API recibe tal cual (todos menos hoy).
 function ponerAtajos(q, atajos) {
   if (atajos.has("activas")) q.set("activas", "1");

@@ -41,6 +41,15 @@ test("textoDonde: incidente de red sin «de M» aunque traiga un total viejo", (
   assert.equal(textoDonde({ ...red, apTorre: 9, nombre: "Posible falla de cnMaestro o de su enlace" }), "Toda la red · 40 AP");
 });
 
+test("textoDonde: sin apAfectados no muestra «undefined AP»", () => {
+  const red = { alcance: "red", nombre: "Toda la red", torre: null };
+  assert.equal(textoDonde(red), "Toda la red");
+  assert.equal(textoDonde({ ...red, apAfectados: null }), "Toda la red");
+  assert.equal(textoDonde({ alcance: "torre", nombre: "Iglesia Adoración" }), "Iglesia Adoración");
+  assert.equal(textoDonde({ alcance: "torre", nombre: "Iglesia Adoración", apTorre: 9 }), "Iglesia Adoración");
+  assert.equal(textoDonde({ alcance: "torre", nombre: "Iglesia Adoración", apAfectados: 0, apTorre: 9 }), "Iglesia Adoración · 0 de 9 AP");
+});
+
 test("textoClientes: antes y ahora, con ? si falta la referencia", () => {
   assert.equal(textoClientes(incidente), "270 → 8");
   assert.equal(textoClientes(sinReferencia), "? → 3");

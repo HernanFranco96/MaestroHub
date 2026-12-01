@@ -34,8 +34,11 @@ export const textoClientesAp = (vista, ap) => (vista?.estado === "cerrado" && ap
 
 export function textoDonde(vista) {
   // Un incidente de red abarca varias torres: no hay un «de M AP».
-  if (vista?.alcance === "red") return `Toda la red · ${vista.apAfectados} AP`;
+  // Sin la cantidad de AP (dato que falta) se omite esa parte en vez de escribir «undefined AP».
+  const tiene = vista?.apAfectados != null;
+  if (vista?.alcance === "red") return tiene ? `Toda la red · ${vista.apAfectados} AP` : "Toda la red";
   if (vista?.alcance === "torre") {
+    if (!tiene) return `${vista.nombre}`;
     return vista.apTorre != null ? `${vista.nombre} · ${vista.apAfectados} de ${vista.apTorre} AP` : `${vista.nombre} · ${vista.apAfectados} AP`;
   }
   return vista?.torre ? `${vista.nombre} · ${vista.torre}` : `${vista?.nombre}`;

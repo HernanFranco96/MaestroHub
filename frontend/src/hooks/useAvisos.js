@@ -31,7 +31,8 @@ export async function desbloquearAudio() {
     const ctx = obtenerContexto();
     if (ctx?.state === "suspended") {
       avisarCambioAudio();
-      await ctx.resume?.();
+      // Sin espera acotada, un resume() que nunca se resuelve dejaría colgada la activación del sonido.
+      await Promise.race([ctx.resume?.().catch(() => {}), new Promise((r) => { setTimeout(r, ESPERA_RESUME_MS); })]);
     }
   } catch {
     // sin audio disponible: el aviso visual basta

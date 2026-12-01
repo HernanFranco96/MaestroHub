@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  cargarAlarmasPedido, enlaceAlarmas, entradaPedidoAp, entradaPedidoTorre, estadoDeUrl, filasHoras, filasReparto, filasVisibles,
+  cargarAlarmasPedido, cargarAlarmasPedidoConTope, fechaConAnio, enlaceAlarmas, entradaPedidoAp, entradaPedidoTorre, estadoDeUrl, filasHoras, filasReparto, filasVisibles,
   fechaCorta, MAX_PAGINAS_PEDIDO, miles, porcentaje, textoMotivo, rangoDeEstado, redesDeAps, urlAlarmasPedido, urlDeEstado, urlResumen,
 } from "./resumenReportes.js";
 import { textoPedidoAp, textoPedidoTorre } from "./pedido.js";
@@ -149,4 +149,22 @@ test("miles, fechaCorta y textoMotivo", () => {
   assert.equal(textoMotivo({ clave: "canal", texto: null }), "canal");
   assert.equal(textoMotivo({ clave: "sin_motivo", texto: null }), "sin motivo probable");
   assert.equal(textoMotivo(null), "sin motivo probable");
+});
+
+test("cargarAlarmasPedidoConTope avisa del tope solo si quedaban alarmas", async () => {
+  const llena = (n) => Array.from({ length: 50 }, (_, i) => ({ id: `${n}-${i}` }));
+  // 600 alarmas: se corta en 500
+  let r = await cargarAlarmasPedidoConTope({ torre: "T", desde: 1, hasta: 2 }, async (url) => ({ total: 600, filas: llena(url) }));
+  assert.equal(r.tope, true);
+  assert.equal(r.alarmas.length, 500);
+  // justo 500: no hay más, no hay aviso
+  r = await cargarAlarmasPedidoConTope({ torre: "T", desde: 1, hasta: 2 }, async (url) => ({ total: 500, filas: llena(url) }));
+  assert.equal(r.tope, false);
+  // pocas: sin aviso
+  r = await cargarAlarmasPedidoConTope({ torre: "T", desde: 1, hasta: 2 }, async () => ({ total: 3, filas: [{ id: 1 }, { id: 2 }, { id: 3 }] }));
+  assert.equal(r.tope, false);
+});
+
+test("fechaConAnio muestra día, mes y año", () => {
+  assert.equal(fechaConAnio(new Date(2026, 10, 3, 9).getTime()), "03/11/2026");
 });

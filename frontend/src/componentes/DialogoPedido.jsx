@@ -10,7 +10,7 @@ const SELECCIONADO = "Seleccionado: copialo con Ctrl+C";
 // navigator.clipboard no existe: ahí se copia con execCommand sobre el texto seleccionado, y si tampoco anda queda
 // seleccionado a la vista para Ctrl+C. Nunca falla en silencio: siempre hay una línea de estado.
 // <dialog> nativo modal: atrapa el foco, Esc lo cierra y el foco vuelve al botón que lo abrió.
-export default function DialogoPedido({ texto, alCerrar }) {
+export default function DialogoPedido({ texto, aviso = null, alCerrar }) {
   const ref = useRef(null);
   const area = useRef(null);
   const idT = useId();
@@ -65,6 +65,7 @@ export default function DialogoPedido({ texto, alCerrar }) {
     >
       <h2 id={idT} className="text-lg font-semibold">Pedido a campo</h2>
       <p className="mt-1 text-sm text-secundario">Texto listo para pegar en el pedido.</p>
+      {aviso && <p role="status" className="mt-2 rounded border border-borde bg-fondo p-2 text-sm">{aviso}</p>}
       <textarea
         ref={area} readOnly value={texto} rows={12} aria-label="Texto del pedido" onFocus={(e) => e.target.select()}
         className="mt-3 w-full rounded border border-borde bg-fondo p-2 font-mono text-sm"

@@ -11,7 +11,7 @@ import { ETIQUETA_TIPO } from "../utils/alarmasNoc.js";
 import { fechaInput } from "../utils/reportes.js";
 import {
   PERIODOS, enlaceAlarmas, fechaCorta, filasHoras, filasReparto,
-  filasVisibles, miles, porcentaje, rangoDeEstado, redesDeAps, textoMotivo, TOPE_VISIBLE, urlResumen,
+  AVISO_TRUNCADO, NOTA_PROLONGADAS, fechaConAnio, filasVisibles, miles, porcentaje, rangoDeEstado, redesDeAps, textoMotivo, TOPE_VISIBLE, urlResumen,
 } from "../utils/resumenReportes.js";
 
 const CAMPO = "min-h-11 rounded border border-borde bg-fondo px-2 text-texto sm:min-h-9";
@@ -149,7 +149,7 @@ function Contenido({ d, rango, red, aps }) {
   const { pedido, ocupado, cerrar, deAp, deTorre } = usePedido({ rango, red, aps });
   const t = d.totales;
   const enlace = (filtro) => enlaceAlarmas({ ...filtro, desde: rango.desde, hasta: rango.hasta, red });
-  const vacio = t.alarmas === 0 ? "Sin alarmas en este período." : null;
+  const vacio = t.alarmas === 0;
 
   const causas = filasReparto(d.causas, "causa", etiquetaCausa, t.alarmas);
   const tipos = filasReparto(d.tipos, "tipo", (k) => ETIQUETA_TIPO[k], t.alarmas);
@@ -162,13 +162,16 @@ function Contenido({ d, rango, red, aps }) {
         <Cifra titulo="Torres">{miles(t.torres)}</Cifra>
         <Cifra titulo="Sin clasificar" ayuda="Alarmas a las que el NOC todavía no les puso causa.">{miles(t.sinClasificar)}</Cifra>
       </dl>
-      {vacio && <p role="status" className="mt-3 rounded-xl border border-borde bg-tarjeta p-3 text-sm">{vacio}</p>}
+      {d.truncado === true && <p role="status" className="mt-3 rounded-xl border border-borde bg-tarjeta p-3 text-sm">{AVISO_TRUNCADO}</p>}
+      {vacio && <p role="status" className="mt-3 rounded-xl border border-borde bg-tarjeta p-3 text-sm">Sin alarmas en este período.</p>}
 
       <ErrorArmarPedido pedido={pedido} cerrar={cerrar} className="mt-4" />
 
+      {!vacio && (
+      <>
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <Ranking titulo="Torres que más se caen" lista={d.torres.map((x) => ({ clave: x.torre, item: x }))} totalDistintos={t.torres}
-          vacio={vacio ?? "Ninguna alarma de torre en este período."}
+          vacio="Ninguna alarma de torre en este período."
           fila={(x, n) => (
             <>
               <div className="min-w-0 flex-1">
@@ -180,7 +183,7 @@ function Contenido({ d, rango, red, aps }) {
             </>
           )} />
         <Ranking titulo="AP que más se caen" lista={d.aps.map((x) => ({ clave: x.mac, item: x }))} totalDistintos={t.aps}
-          vacio={vacio ?? "Ningún AP con alarmas en este período."}
+          vacio="Ningún AP con alarmas en este período."
           fila={(x, n) => (
             <>
               <div className="min-w-0 flex-1">
@@ -202,8 +205,10 @@ function Contenido({ d, rango, red, aps }) {
         <Reparto titulo="Tipo de alarma" filas={tipos} vacio="Sin alarmas en este período." />
         <Horas horas={d.horas} />
       </div>
+      </>
+      )}
 
-      {pedido?.texto && <DialogoPedido texto={pedido.texto} alCerrar={cerrar} />}
+      {pedido?.texto && <DialogoPedido texto={pedido.texto} aviso={pedido.aviso} alCerrar={cerrar} />}
     </>
   );
 }
@@ -221,8 +226,9 @@ export default function ResumenReportes({ estado, irA }) {
   return (
     <div aria-busy={api.cargando}>
       <p className="mt-2 text-sm text-secundario">Qué torres y AP se caen más, cuántos clientes afecta y por qué. Desde cada fila se arma el pedido a campo.</p>
+      <p className="mt-1 text-sm text-secundario">{NOTA_PROLONGADAS}</p>
       <Filtros estado={estado} rango={rango} ahora={ahora} redes={redes} irA={irA} />
-      {!rango.error && <p className="mt-2 text-sm text-secundario">Del <span className="numero">{fechaCorta(rango.desde).slice(0, 5)}</span> al <span className="numero">{fechaCorta(rango.hasta).slice(0, 5)}</span>{estado.red && <> · red {estado.red}</>}</p>}
+      {!rango.error && <p className="mt-2 text-sm text-secundario">Del <span className="numero">{fechaConAnio(rango.desde)}</span> al <span className="numero">{fechaConAnio(rango.hasta)}</span>{estado.red && <> · red {estado.red}</>}</p>}
       {rango.error && <p role="alert" className="mt-3 rounded border border-critico bg-tarjeta p-3 text-critico-texto">{rango.error}</p>}
       {url && !api.datos && <div className="mt-4"><CargaApi {...api} queEs="Reporte" /></div>}
       {api.datos && <Contenido key={url} d={api.datos} rango={rango} red={estado.red} aps={apsApi.datos} />}

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { pedirJson } from "./useApi.js";
 import { textoPedidoAp, textoPedidoTorre } from "../utils/pedido.js";
-import { cargarAlarmasPedido, entradaPedidoAp, entradaPedidoTorre } from "../utils/resumenReportes.js";
+import { AVISO_TOPE_PEDIDO, cargarAlarmasPedidoConTope, entradaPedidoAp, entradaPedidoTorre } from "../utils/resumenReportes.js";
 
 // Pedido a campo (Reportes, APs, ficha de AP): pide las alarmas del período (todas las páginas) y la identidad de
-// /api/aps (o la que se le pasa en `aps`), y arma el texto. `pedido`: { clave, texto?, error?, reintentar }; sin texto ni
+// /api/aps (o la que se le pasa en `aps`), y arma el texto. `pedido`: { clave, texto?, aviso?, error?, reintentar }; sin texto ni
 // error, se está armando.
 export function usePedido({ rango, red, aps }) {
   const [pedido, setPedido] = useState(null);
@@ -18,12 +18,12 @@ export function usePedido({ rango, red, aps }) {
     const reintentar = () => armar(clave, filtro, construir);
     setPedido({ clave, reintentar });
     try {
-      const [alarmas, identidad] = await Promise.all([
-        cargarAlarmasPedido({ ...filtro, desde: rango.desde, hasta: rango.hasta, red }, pedirJson, c.signal),
+      const [{ alarmas, tope }, identidad] = await Promise.all([
+        cargarAlarmasPedidoConTope({ ...filtro, desde: rango.desde, hasta: rango.hasta, red }, pedirJson, c.signal),
         aps ?? pedirJson("/api/aps", c.signal),
       ]);
       const periodo = { desde: rango.desde, hasta: rango.hasta };
-      setPedido({ clave, texto: construir({ alarmas, aps: identidad, periodo, origen: window.location.origin }), reintentar });
+      setPedido({ clave, texto: construir({ alarmas, aps: identidad, periodo, origen: window.location.origin }), aviso: tope ? AVISO_TOPE_PEDIDO : null, reintentar });
     } catch (err) {
       if (err?.name === "AbortError") return;
       setPedido({ clave, error: err?.message || "error desconocido", reintentar });

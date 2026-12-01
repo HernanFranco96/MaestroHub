@@ -107,17 +107,28 @@ const POR_PAGINA_API = 50;
 
 // Todas las alarmas del filtro (la API pagina de a 50), hasta MAX_PAGINAS_PEDIDO. Las prolongadas no cuentan en los
 // reportes, así que tampoco en el pedido.
-export async function cargarAlarmasPedido(filtro, pedir, signal) {
+// `tope`: true si se cortó en MAX_PAGINAS_PEDIDO páginas y quedaban más alarmas (el pedido está incompleto).
+export async function cargarAlarmasPedidoConTope(filtro, pedir, signal) {
   const filas = [];
+  let tope = true;
   for (let pagina = 1; pagina <= MAX_PAGINAS_PEDIDO; pagina++) {
     const r = await pedir(urlAlarmasPedido(filtro, pagina), signal);
     const lote = Array.isArray(r?.filas) ? r.filas : [];
     filas.push(...lote);
     const total = Number.isFinite(r?.total) ? r.total : null;
-    if (lote.length < POR_PAGINA_API || (total !== null && filas.length >= total)) break;
+    if (lote.length < POR_PAGINA_API || (total !== null && filas.length >= total)) { tope = false; break; }
   }
-  return filas.filter((a) => a.prolongado !== true);
+  return { alarmas: filas.filter((a) => a.prolongado !== true), tope };
 }
+
+export const cargarAlarmasPedido = async (filtro, pedir, signal) => (await cargarAlarmasPedidoConTope(filtro, pedir, signal)).alarmas;
+
+export const AVISO_TOPE_PEDIDO = `El período tiene más de ${MAX_PAGINAS_PEDIDO * POR_PAGINA_API} alarmas: el pedido incluye solo las ${MAX_PAGINAS_PEDIDO * POR_PAGINA_API} más recientes. Acotá el período para verlas todas.`;
+export const AVISO_TRUNCADO = "El período tiene más de 5.000 alarmas: el resumen cuenta solo una parte. Acotá el período para ver todo.";
+export const NOTA_PROLONGADAS = "Los reportes no cuentan las alarmas prolongadas, por eso pueden diferir de la pantalla Alarmas.";
+
+// «dd/mm/aaaa» en hora local (los períodos son días completos locales).
+export const fechaConAnio = (ts) => { const d = new Date(ts); return `${dos(d.getDate())}/${dos(d.getMonth() + 1)}/${d.getFullYear()}`; };
 
 const clave = (mac) => String(mac ?? "").toUpperCase();
 const lista = (v) => (Array.isArray(v) ? v : []);

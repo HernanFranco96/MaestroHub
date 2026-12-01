@@ -273,7 +273,7 @@ export default function APs() {
               <Paginas p={p} irA={irAPagina} />
             </>
           )}
-          {pedido?.texto && <DialogoPedido texto={pedido.texto} alCerrar={cerrar} />}
+          {pedido?.texto && <DialogoPedido texto={pedido.texto} aviso={pedido.aviso} alCerrar={cerrar} />}
         </>
       )}
     </section>

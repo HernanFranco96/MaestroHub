@@ -42,6 +42,15 @@ describe("motivoDeGrupo", () => {
     const s = { clave: "sin_motivo", texto: "Sin motivo visible" };
     assert.deepEqual(motivoDeGrupo([...Array(7).fill(r), s, s]), { clave: "reinicio", texto: "7 de 9 AP: El AP se reinició" });
   });
+  it("empate: gana el de mayor precedencia, sin importar el orden de llegada", () => {
+    const canal = { clave: "canal", texto: "Cambio de canal" };
+    const reinicio = { clave: "reinicio", texto: "El AP se reinició" };
+    const sin = { clave: "sin_motivo", texto: "Sin motivo visible" };
+    // reinicio precede a canal y canal a sin_motivo.
+    assert.equal(motivoDeGrupo([canal, canal, reinicio, reinicio]).clave, "reinicio");
+    assert.equal(motivoDeGrupo([reinicio, reinicio, canal, canal]).clave, "reinicio");
+    assert.equal(motivoDeGrupo([sin, sin, canal, canal]).texto, "2 de 4 AP: Cambio de canal");
+  });
   it("uno solo: sin prefijo", () => {
     assert.deepEqual(motivoDeGrupo([{ clave: "canal", texto: "Cambio de canal" }]), { clave: "canal", texto: "Cambio de canal" });
   });
@@ -100,6 +109,34 @@ describe("armarVista", () => {
     _id: `m${i}|${i}`, mac: `m${i}`, torre: "Torre A", nombreAp: `AP ${i}`, clase: "caida_clientes", estado: "abierto",
     inicioTs: i, finTs: null, referencia: ref, clientesAlCierre: null, episodios: [], ...extra,
   });
+  it("causa del grupo: la más repetida entre las clasificadas; en empate, la del primer evento", () => {
+    const es = [evento(1, 10), evento(2, 10), evento(3, 10), evento(4, 10)];
+    const unidad = { _id: "inc", alcance: "torre", clave: "Torre A", estado: "abierto", inicioTs: 1, eventoIds: es.map((e) => e._id), rotulo: null };
+    const vista = (clasif) => armarVista({ unidad, eventos: es, clientesPorMac: new Map(), apsDeTorre: 9, clasificaciones: new Map(clasif), ahora: AHORA });
+    const c = (causa) => ({ causa, usuario: "ana", clasificadoPor: "ana" });
+    assert.equal(vista([[es[0]._id, c("radio_ap")], [es[1]._id, c("corte_luz")], [es[2]._id, c("corte_luz")]]).causa, "corte_luz", "gana la más repetida aunque no sea la primera");
+    assert.equal(vista([[es[0]._id, c("radio_ap")], [es[1]._id, c("corte_luz")]]).causa, "radio_ap", "empate: la del primer evento");
+    assert.equal(vista([[es[1]._id, c("corte_luz")], [es[0]._id, c("radio_ap")]]).causa, "radio_ap", "no depende del orden del mapa");
+    assert.equal(vista([[es[0]._id, { causa: null, usuario: "ana" }]]).causa, null);
+  });
+
+  it("AP sin contacto sin dato en el mapa: sus clientes ahora son 0; otro AP sin dato sigue null", () => {
+    const sc = evento(1, 20, { clase: "ap_sin_contacto" });
+    const normal = evento(2, 20);
+    const v = armarVista({ unidad: sc, eventos: [sc], clientesPorMac: new Map(), apsDeTorre: 5, clasificaciones: new Map(), ahora: AHORA });
+    assert.equal(v.aps[0].ahora, 0);
+    assert.equal(v.clientesAhora, 0);
+    assert.equal(v.gravedad, "critica", "20 clientes antes y 0 ahora");
+    const sinMapa = armarVista({ unidad: sc, eventos: [sc], clientesPorMac: null, apsDeTorre: 5, clasificaciones: new Map(), ahora: AHORA });
+    assert.equal(sinMapa.aps[0].ahora, 0);
+    const n = armarVista({ unidad: normal, eventos: [normal], clientesPorMac: new Map(), apsDeTorre: 5, clasificaciones: new Map(), ahora: AHORA });
+    assert.equal(n.aps[0].ahora, null);
+    assert.equal(n.gravedad, "media");
+    // Un dato real del mapa gana (el AP volvió y el evento sigue abierto).
+    const vuelve = armarVista({ unidad: sc, eventos: [sc], clientesPorMac: new Map([["m1", 7]]), apsDeTorre: 5, clasificaciones: new Map(), ahora: AHORA });
+    assert.equal(vuelve.aps[0].ahora, 7);
+  });
+
   it("incidente de torre completa", () => {
     const eventos = [evento(1, 20), evento(2, 30), evento(3, 40)];
     const unidad = { _id: "inc1", alcance: "torre", clave: "Torre A", rotulo: null, estado: "abierto", inicioTs: 1, finTs: null, eventoIds: eventos.map((e) => e._id) };

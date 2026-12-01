@@ -140,10 +140,11 @@ export function armarVista({ unidad, eventos, clientesPorMac, apsDeTorre, clasif
   const cerrada = unidad.estado === "cerrado";
   const macs = [...new Set(eventos.map((e) => e.mac))];
 
-  // Cerradas: lo guardado al cierre; activas: lo que dice el mapa (null = desconocido).
+  // Cerradas: lo guardado al cierre; activas: lo que dice el mapa. Ausente del mapa = sin dato (null), salvo un AP sin contacto:
+  // sin respuesta no tiene clientes en línea, así que cuenta 0 (el mapa trae 0 solo si el AP figura en la ronda).
   const ahoraDe = (e) => {
     if (cerrada || e.estado === "cerrado") return e.clientesAlCierre ?? null;
-    return clientesPorMac ? (clientesPorMac.get(e.mac) ?? null) : null;
+    return clientesPorMac?.get(e.mac) ?? (e.clase === "ap_sin_contacto" ? 0 : null);
   };
   const aps = eventos.map((e) => ({
     eventoId: e._id, mac: e.mac, nombre: e.nombreAp ?? null, antes: entero(e.referencia), ahora: entero(ahoraDe(e)),

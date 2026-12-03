@@ -10,9 +10,9 @@ services:
     image: mongo:4.4
     container_name: maestrohub-mongodb
     restart: unless-stopped
-    command: ["--wiredTigerCacheSizeGB", "0.25"]
-    # La VM comparte memoria con ngn-app (3,8 GB sin swap).
-    mem_limit: 700m
+    command: ["--wiredTigerCacheSizeGB", "1"]
+    # La VM comparte memoria con ngn-app (11 GB sin swap desde 2026-12-03; antes 3,8 GB y caché 0,25).
+    mem_limit: 2g
     cpus: 1.0
     # El entrypoint de la imagen arranca como root, ajusta dueños en /data/db y baja a mongodb con gosu: por eso esas capacidades y no más.
     security_opt:
@@ -53,7 +53,7 @@ services:
       dockerfile: Dockerfile
     container_name: maestrohub-backend
     restart: unless-stopped
-    mem_limit: 400m
+    mem_limit: 800m
     cpus: 0.5
     # Sin privilegios ni capacidades, y sistema de archivos de solo lectura. Lo único escribible es /tmp (memoria)
     # y /rondas (volumen) para GRABAR_RONDAS.
@@ -66,8 +66,8 @@ services:
       - /tmp
     environment:
       NODE_ENV: production
-      # Heap por debajo de mem_limit (400m): ante una fuga, Node falla con un error claro en vez de que lo mate el OOM.
-      NODE_OPTIONS: "--max-old-space-size=280"
+      # Heap por debajo de mem_limit (800m): ante una fuga, Node falla con un error claro en vez de que lo mate el OOM.
+      NODE_OPTIONS: "--max-old-space-size=560"
       PORT: 3000
       # Dentro del contenedor tiene que escuchar en todas las interfaces; el puerto del host queda en 127.0.0.1 (ver ports).
       HOST: 0.0.0.0

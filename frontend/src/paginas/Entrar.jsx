@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { AlertTriangle, Clock, Loader2, LogIn } from "lucide-react";
+import CampoTexto from "../componentes/CampoTexto.jsx";
 import { useSesion } from "../hooks/useSesion.js";
+import { nombreRuta } from "../utils/rutas.js";
 import { volverSeguro } from "../utils/sesion.js";
 
 const MENSAJES = {
@@ -9,6 +11,23 @@ const MENSAJES = {
   red: "No se pudo conectar con el servidor. Revisa la conexión e intenta de nuevo.",
   servidor: "El servidor no pudo atender el ingreso. Intenta de nuevo en un momento.",
 };
+
+// Panel de marca, solo en pantallas anchas: el ojo de Vigía con ondas de radio.
+function Marca() {
+  return (
+    <div aria-hidden="true" className="relative hidden overflow-hidden bg-lateral lg:flex lg:items-center lg:justify-center">
+      <svg viewBox="0 0 600 600" className="absolute size-[56rem] max-w-none text-[#60A5FA]" fill="none" stroke="currentColor">
+        {[115, 170, 225, 280].map((r, i) => <circle key={r} cx="300" cy="300" r={r} strokeOpacity={0.32 - i * 0.07} />)}
+      </svg>
+      <div className="relative flex flex-col items-center gap-4 text-center">
+        <img src="/vigia.svg" alt="" width="88" height="88" />
+        <p className="text-lg text-lateral-texto">Monitoreo de los AP ePMP</p>
+      </div>
+    </div>
+  );
+}
+
+const CAMPO = "min-h-11! border-sin-datos bg-tarjeta text-base";
 
 // Pantalla de ingreso (/entrar?volver=<ruta>). Tras entrar vuelve a la ruta pedida si es interna.
 export default function Entrar() {
@@ -21,6 +40,9 @@ export default function Entrar() {
   const [error, setError] = useState(null);
   const [enviando, setEnviando] = useState(false);
   const [espera, setEspera] = useState(0);
+  const formulario = useRef(null);
+  // Con la contraseña rechazada, el foco vuelve al campo para escribirla de nuevo.
+  useEffect(() => { if (error) formulario.current?.elements.clave?.focus(); }, [error]);
 
   // Cuenta regresiva de la espera por intentos fallidos (429).
   useEffect(() => {
@@ -48,50 +70,25 @@ export default function Entrar() {
     }
   };
 
+  const pagina = destino === "/" ? null : nombreRuta(destino.split(/[?#]/)[0]);
   const hayAviso = Boolean(error) || espera > 0;
   return (
-    <main className="flex min-h-screen items-center justify-center bg-fondo px-4 py-8">
-      <div className="w-full max-w-sm rounded-[10px] border border-borde bg-tarjeta p-6 shadow-sm">
+    <main className="grid min-h-screen bg-fondo lg:grid-cols-2">
+      <Marca />
+      <div className="flex items-center justify-center px-4 py-8">
+      <div className="w-full max-w-sm tarjeta p-6">
         <div className="flex flex-col items-center gap-2 text-center">
-          <img src="/vigia.svg" alt="" width="48" height="48" />
+          <img src="/vigia.svg" alt="" width="48" height="48" className="lg:hidden" />
           <h1 className="text-2xl font-semibold tracking-tight text-texto">Vigía ePMP</h1>
-          <p className="text-sm text-secundario">Entra con tu usuario</p>
+          <p className="text-sm text-secundario">{pagina ? `Entra con tu usuario para ir a ${pagina}` : "Entra con tu usuario"}</p>
         </div>
-        <form onSubmit={enviar} className="mt-6 flex flex-col gap-4" noValidate>
-          <div className="flex flex-col gap-1">
-            <label htmlFor="usuario" className="text-sm font-medium text-texto">Usuario</label>
-            <input
-              id="usuario"
-              name="usuario"
-              type="text"
-              autoComplete="username"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              required
-              autoFocus
-              value={nombre}
-              onChange={(e) => setNombre(e.target.value)}
-              aria-invalid={error ? "true" : undefined}
-              aria-describedby={hayAviso ? "entrar-aviso" : undefined}
-              className="min-h-11 rounded-lg border border-sin-datos bg-tarjeta px-3 text-base text-texto"
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <label htmlFor="clave" className="text-sm font-medium text-texto">Contraseña</label>
-            <input
-              id="clave"
-              name="clave"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={clave}
-              onChange={(e) => setClave(e.target.value)}
-              aria-invalid={error ? "true" : undefined}
-              aria-describedby={hayAviso ? "entrar-aviso" : undefined}
-              className="min-h-11 rounded-lg border border-sin-datos bg-tarjeta px-3 text-base text-texto"
-            />
-          </div>
+        <form ref={formulario} onSubmit={enviar} className="mt-6 flex flex-col gap-4" noValidate>
+          <CampoTexto etiqueta="Usuario" id="usuario" name="usuario" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required autoFocus
+            value={nombre} onChange={(e) => setNombre(e.target.value)} disabled={enviando} claseCampo={CAMPO}
+            aria-invalid={error ? "true" : undefined} aria-describedby={hayAviso ? "entrar-aviso" : undefined} />
+          <CampoTexto etiqueta="Contraseña" type="password" id="clave" name="clave" autoComplete="current-password" required
+            value={clave} onChange={(e) => setClave(e.target.value)} disabled={enviando} claseCampo={CAMPO}
+            aria-invalid={error ? "true" : undefined} aria-describedby={hayAviso ? "entrar-aviso" : undefined} />
           <div id="entrar-aviso">
             {error && (
               <p role="alert" className="flex items-start gap-2 text-sm font-medium text-critico-texto">
@@ -109,12 +106,13 @@ export default function Entrar() {
           <button
             type="submit"
             disabled={enviando || espera > 0 || !nombre.trim() || !clave}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-acento px-4 text-base font-semibold text-sobre-acento disabled:cursor-not-allowed disabled:opacity-60"
+            className="boton-principal min-h-11! justify-center text-base"
           >
             {enviando ? <Loader2 aria-hidden="true" size={18} className="animate-spin" /> : <LogIn aria-hidden="true" size={18} />}
             {enviando ? "Entrando" : "Entrar"}
           </button>
         </form>
+      </div>
       </div>
     </main>
   );

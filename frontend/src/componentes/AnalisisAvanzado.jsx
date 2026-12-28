@@ -5,8 +5,9 @@ import { Bar, BarChart, CartesianGrid, LabelList, ResponsiveContainer, Tooltip, 
 import Ayuda from "./Ayuda.jsx";
 import CargaApi from "./CargaApi.jsx";
 import Cifra from "./Cifra.jsx";
+import Etiqueta from "./Etiqueta.jsx";
 import { useApi } from "../hooks/useApi.js";
-import { fechasARango, filasGrafico, filasHora, fraseCondicion, lecturaCondicion, nombreCondicion, pctTexto, rangoPorDefecto, urlReporte } from "../utils/reportes.js";
+import { fechasARango, filasGrafico, filasHora, lecturaCondicion, nombreCondicion, ordenarCondiciones, pctTexto, rangoPorDefecto, urlReporte } from "../utils/reportes.js";
 
 const TEXTO = "var(--color-secundario)";
 
@@ -37,6 +38,27 @@ function Tabla({ titulo, columnas, filas, nota }) {
   );
 }
 
+// Una condición: dos barras a la misma escala (0 a 100 %) para comparar de un vistazo, con los números al lado.
+function Condicion({ c }) {
+  const barras = [["En eventos", c.enEventos, "bg-acento"], ["En períodos normales", c.enNormal, "bg-sin-datos"]];
+  const [tono, texto] = c.pocosCasos ? ["neutro", "Pocos casos"] : c.distingue ? ["atencion", "Distingue"] : ["neutro", "No distingue"];
+  return (
+    <li className="tarjeta p-4 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{nombreCondicion(c.condicion)}</h3><Etiqueta tono={tono}>{texto}</Etiqueta></div>
+      <dl className="mt-2 space-y-2">
+        {barras.map(([nombre, v, color]) => (
+          <div key={nombre}>
+            <div className="flex justify-between gap-2"><dt>{nombre}</dt><dd className="numero shrink-0">{pctTexto(v.pct)} <span className="text-secundario">({v.n} de {v.total})</span></dd></div>
+            <div aria-hidden="true" className="mt-0.5 h-2 rounded bg-fondo"><div className={`h-2 rounded ${color}`} style={{ width: `${Math.min(100, Math.max(0, v.pct || 0))}%` }} /></div>
+          </div>
+        ))}
+      </dl>
+      {!c.pocosCasos && c.distingue && <p className="mt-2 text-secundario">{lecturaCondicion(c)}</p>}
+    </li>
+  );
+}
+
+const PLEGADO = "inline-flex min-h-11 items-center text-sm underline underline-offset-2 sm:min-h-9";
 const conteo = (items) => (items.length ? items.map((i) => [i.clave, i.eventos]) : []);
 
 function Grafico({ datos, vista, setVista }) {
@@ -47,10 +69,9 @@ function Grafico({ datos, vista, setVista }) {
     <section aria-labelledby="titulo-grafico" className="mt-6">
       <div className="flex flex-wrap items-center gap-3">
         <h2 id="titulo-grafico" className="text-lg font-semibold">{titulo}</h2>
-        <div role="group" aria-label="Ver gráfico por" className="inline-flex overflow-hidden rounded-lg border border-borde bg-tarjeta">
+        <div role="group" aria-label="Ver gráfico por" className="segmentos">
           {[["torre", "Por torre"], ["hora", "Por hora"]].map(([v, t]) => (
-            <button key={v} type="button" aria-pressed={vista === v} onClick={() => setVista(v)}
-              className={`min-h-11 border-l border-borde px-3 text-sm first:border-l-0 sm:min-h-9 ${vista === v ? "bg-acento font-semibold text-sobre-acento" : "hover:bg-tarjeta"}`}>{t}</button>
+            <button key={v} type="button" aria-pressed={vista === v} onClick={() => setVista(v)}>{t}</button>
           ))}
         </div>
       </div>
@@ -62,7 +83,7 @@ function Grafico({ datos, vista, setVista }) {
               <XAxis type="number" allowDecimals={false} stroke={TEXTO} tick={{ fill: TEXTO, fontSize: 12 }} />
               <YAxis type="category" dataKey="nombre" width={110} interval={0} stroke={TEXTO} tick={{ fill: TEXTO, fontSize: 12 }} />
               <Tooltip formatter={(v) => [v, "Eventos"]} contentStyle={{ background: "var(--color-fondo)", border: "1px solid var(--color-borde)" }} />
-              <Bar dataKey="eventos" name="Eventos" fill="var(--color-secundario)" isAnimationActive={false}>
+              <Bar dataKey="eventos" name="Eventos" fill="var(--color-acento)" radius={[0, 4, 4, 0]} isAnimationActive={false}>
                 <LabelList dataKey="eventos" position="right" fill="var(--color-texto)" fontSize={12} />
               </Bar>
             </BarChart>
@@ -107,6 +128,9 @@ function Informe({ d, vista, setVista }) {
         </h2>
         {d.condiciones.length === 0 ? <p className="mt-2 text-sm">Ningún evento de este rango guardó evidencia para comparar.</p> : (
           <>
+            <ul className="mt-2 grid gap-3 lg:grid-cols-2">{ordenarCondiciones(d.condiciones).map((c) => <Condicion key={c.condicion} c={c} />)}</ul>
+            <details className="mt-2">
+            <summary className={PLEGADO}>Ver la tabla, con p (Fisher)</summary>
             <div className="mt-2 overflow-auto tarjeta">
               <table className="w-full border-collapse text-sm">
                 <caption className="solo-lector">Condiciones en eventos y en períodos normales</caption>
@@ -132,21 +156,12 @@ function Informe({ d, vista, setVista }) {
                 </tbody>
               </table>
             </div>
-            <ul className="mt-3 space-y-2 text-sm">
-              {d.condiciones.map((c) => (
-                <li key={c.condicion}><b>{nombreCondicion(c.condicion)}.</b> {fraseCondicion(c)}</li>
-              ))}
-            </ul>
+            </details>
           </>
         )}
       </section>
 
       <Grafico datos={d} vista={vista} setVista={setVista} />
-      <Tabla titulo="Eventos por torre" columnas={["Torre", "Eventos"]} filas={conteo(d.porTorre)} />
-      <Tabla titulo="Eventos por modelo" columnas={["Modelo", "Eventos"]} filas={conteo(d.porModelo)} nota={d.notas.conteos} />
-      <Tabla titulo="Eventos por firmware" columnas={["Firmware", "Eventos"]} filas={conteo(d.porFirmware)} nota={d.notas.conteos} />
-      <Tabla titulo="Eventos por frecuencia" columnas={["Frecuencia", "Eventos"]} filas={conteo(d.porFrecuencia)} nota={d.notas.conteos} />
-      <Tabla titulo="Eventos por hora del día (hora de Buenos Aires)" columnas={["Hora", "Eventos"]} filas={d.porHora.map((h) => [`${String(h.hora).padStart(2, "0")} h`, h.eventos])} nota="No cuenta los eventos con inicio incierto: AP que ya estaban caídos al primer contacto o tras un hueco largo." />
       <section className="mt-6" aria-labelledby="titulo-aps">
         <h2 id="titulo-aps" className="text-lg font-semibold">AP más afectados</h2>
         <ol className="mt-2 divide-y divide-borde tarjeta text-sm">
@@ -158,6 +173,16 @@ function Informe({ d, vista, setVista }) {
           ))}
         </ol>
       </section>
+      <details className="mt-6 tarjeta px-4 py-2">
+        <summary className={PLEGADO}>Ver los conteos en tablas</summary>
+        <div className="grid gap-x-4 pb-3 lg:grid-cols-2">
+          <Tabla titulo="Eventos por torre" columnas={["Torre", "Eventos"]} filas={conteo(d.porTorre)} />
+          <Tabla titulo="Eventos por modelo" columnas={["Modelo", "Eventos"]} filas={conteo(d.porModelo)} nota={d.notas.conteos} />
+          <Tabla titulo="Eventos por firmware" columnas={["Firmware", "Eventos"]} filas={conteo(d.porFirmware)} nota={d.notas.conteos} />
+          <Tabla titulo="Eventos por frecuencia" columnas={["Frecuencia", "Eventos"]} filas={conteo(d.porFrecuencia)} nota={d.notas.conteos} />
+          <Tabla titulo="Eventos por hora del día (hora de Buenos Aires)" columnas={["Hora", "Eventos"]} filas={d.porHora.map((h) => [`${String(h.hora).padStart(2, "0")} h`, h.eventos])} nota="No cuenta los eventos con inicio incierto: AP que ya estaban caídos al primer contacto o tras un hueco largo." />
+        </div>
+      </details>
     </>
   );
 }

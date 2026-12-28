@@ -22,13 +22,8 @@ export default function Reportes() {
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">Reportes</h1>
-        <nav aria-label="Vistas de Reportes" className="inline-flex overflow-hidden rounded-lg border border-borde bg-tarjeta">
-          {pestanas.map(([v, texto, a]) => (
-            <Link key={v} to={a} aria-current={estado.vista === v ? "page" : undefined}
-              className={`inline-flex min-h-11 items-center border-l border-borde px-3 text-sm first:border-l-0 sm:min-h-9 ${estado.vista === v ? "bg-acento font-semibold text-sobre-acento" : "hover:bg-tarjeta"}`}>
-              {texto}
-            </Link>
-          ))}
+        <nav aria-label="Vistas de Reportes" className="segmentos">
+          {pestanas.map(([v, texto, a]) => <Link key={v} to={a} aria-current={estado.vista === v ? "page" : undefined}>{texto}</Link>)}
         </nav>
       </div>
       {estado.vista === "avanzado" ? <AnalisisAvanzado /> : <ResumenReportes estado={estado} irA={irA} />}

@@ -71,3 +71,8 @@ test("enviarUsuarios devuelve el código del servidor para que la pantalla ramif
   const b = await enviarUsuarios("/api/sesion/clave", "PUT", {}, async () => resp(204, null));
   assert.equal(b.codigo, null);
 });
+
+test("iniciales: primera y última palabra, y nunca vacío", async () => {
+  const { iniciales } = await import("./usuarios.js");
+  assert.deepEqual(["Ana María Paz", "turno.noche", " élida ", "", null].map(iniciales), ["AP", "T", "É", "?", "?"]);
+});

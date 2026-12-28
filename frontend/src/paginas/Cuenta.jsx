@@ -1,8 +1,10 @@
 import { useState, useSyncExternalStore } from "react";
 import { CheckCircle2, Loader2, Monitor, Moon, Sun } from "lucide-react";
+import Avatar from "../componentes/Avatar.jsx";
 import CampoTexto from "../componentes/CampoTexto.jsx";
+import RequisitosClave from "../componentes/RequisitosClave.jsx";
 import { useSesion } from "../hooks/useSesion.js";
-import { enviarUsuarios, validarClaveNueva } from "../utils/usuarios.js";
+import { enviarUsuarios, etiquetaRol, validarClaveNueva } from "../utils/usuarios.js";
 import { guardarPreferenciasAviso, leerPreferenciasAviso } from "../utils/avisos.js";
 import { gestorTema } from "../utils/temaApp.js";
 import { avisarCambioAudio, desbloquearAudio, notificacionesDisponibles, sonar } from "../hooks/useAvisos.js";
@@ -25,9 +27,10 @@ function PreferenciasAviso() {
     await sonar();
   };
   return (
-    <section className="mt-6 max-w-md">
+    <section className="tarjeta p-4">
       <h2 className="text-lg font-semibold">Avisos de alarmas</h2>
-      <div className="mt-3 space-y-3 tarjeta p-4 text-sm">
+      <p className="text-sm text-secundario">Valen solo en este navegador.</p>
+      <div className="mt-3 space-y-3 text-sm">
         <label className="flex min-h-11 items-center gap-2 sm:min-h-9">
           <input type="checkbox" checked={p.sonido} onChange={(e) => cambiar({ sonido: e.target.checked })} />
           Sonido al aparecer una alarma nueva
@@ -40,7 +43,7 @@ function PreferenciasAviso() {
             <option value="media">Media</option>
           </select>
         </label>
-        <button type="button" onClick={probar} className="boton">
+        <button type="button" onClick={probar} className="boton mr-2">
           Probar sonido
         </button>
         {permiso === null && <p className="text-secundario">Las notificaciones del navegador necesitan HTTPS; con esta conexión no están disponibles.</p>}
@@ -68,19 +71,13 @@ function PreferenciaTema() {
   const eleccion = useSyncExternalStore(gestorTema.suscribir, gestorTema.eleccion);
   const elegir = (valor) => gestorTema.elegir(valor);
   return (
-    <section className="mt-6 max-w-md" aria-labelledby="cuenta-tema">
+    <section className="tarjeta p-4" aria-labelledby="cuenta-tema">
       <h2 id="cuenta-tema" className="text-lg font-semibold">Tema</h2>
-      <div role="radiogroup" aria-labelledby="cuenta-tema" className="mt-3 inline-flex overflow-hidden rounded-lg border border-borde bg-tarjeta">
-        {OPCIONES_TEMA.map(({ valor, texto, Icono }) => {
-          const activo = eleccion === valor;
-          return (
-            <button key={valor} type="button" role="radio" aria-checked={activo} onClick={() => elegir(valor)}
-              className={`inline-flex min-h-11 items-center gap-1.5 px-3 text-sm sm:min-h-9 ${activo ? "bg-acento font-semibold text-sobre-acento" : "bg-tarjeta hover:bg-fondo"}`}>
-              <Icono aria-hidden="true" size={16} />
-              {texto}
-            </button>
-          );
-        })}
+      <p className="text-sm text-secundario">Vale solo en este navegador.</p>
+      <div role="group" aria-labelledby="cuenta-tema" className="segmentos mt-3">
+        {OPCIONES_TEMA.map(({ valor, texto, Icono }) => (
+          <button key={valor} type="button" aria-pressed={eleccion === valor} onClick={() => elegir(valor)}><Icono aria-hidden="true" size={16} />{texto}</button>
+        ))}
       </div>
     </section>
   );
@@ -88,7 +85,7 @@ function PreferenciaTema() {
 
 // Cambiar la propia contraseña (todos los roles). El servidor cierra las demás sesiones y abre una nueva para esta.
 export default function Cuenta() {
-  const { usuario, nombre } = useSesion();
+  const { usuario, nombre, rol } = useSesion();
   const [v, setV] = useState({ actual: "", nueva: "", confirmar: "" });
   const [errores, setErrores] = useState({});
   const [estado, setEstado] = useState({ fase: "quieto" }); // quieto | enviando | ok | error
@@ -116,14 +113,25 @@ export default function Cuenta() {
   const enviando = estado.fase === "enviando";
   return (
     <>
-    <section className="max-w-md">
-      <h1 className="text-2xl font-semibold tracking-tight">Mi cuenta</h1>
-      <p className="mt-1 text-sm text-secundario">{nombre ?? usuario}</p>
-      <h2 className="mt-6 text-lg font-semibold">Contraseña</h2>
-      <form onSubmit={enviar} noValidate aria-busy={enviando} className="mt-3 space-y-3 tarjeta p-4">
+    <h1 className="text-2xl font-semibold tracking-tight">Mi cuenta</h1>
+    <div className="mt-3 flex max-w-5xl items-center gap-4 tarjeta p-4">
+      <Avatar nombre={nombre ?? usuario} className="size-14 text-xl" />
+      <div className="min-w-0">
+        <p className="break-words text-lg font-semibold">{nombre ?? usuario}</p>
+        <p className="text-sm text-secundario"><span className="numero">{usuario}</span> · {etiquetaRol(rol)}</p>
+      </div>
+    </div>
+    <div className="mt-4 grid max-w-5xl items-start gap-4 lg:grid-cols-2">
+    <section className="tarjeta p-4">
+      <h2 className="text-lg font-semibold">Contraseña</h2>
+      <p className="text-sm text-secundario">Al cambiarla se cierran tus otras sesiones.</p>
+      <form onSubmit={enviar} noValidate aria-busy={enviando} className="mt-3 space-y-3">
+        {/* Para que el gestor de contraseñas sepa de qué usuario es. */}
+        <input type="text" autoComplete="username" value={usuario ?? ""} readOnly hidden />
         <CampoTexto etiqueta="Contraseña actual" type="password" autoComplete="current-password" value={v.actual} onChange={poner("actual")} error={errores.actual} disabled={enviando} />
-        <CampoTexto etiqueta="Contraseña nueva (10 caracteres o más)" type="password" autoComplete="new-password" value={v.nueva} onChange={poner("nueva")} error={errores.nueva} disabled={enviando} />
+        <CampoTexto etiqueta="Contraseña nueva" type="password" autoComplete="new-password" value={v.nueva} onChange={poner("nueva")} error={errores.nueva} disabled={enviando} />
         <CampoTexto etiqueta="Repetir la contraseña nueva" type="password" autoComplete="new-password" value={v.confirmar} onChange={poner("confirmar")} error={errores.confirmar} disabled={enviando} />
+        <RequisitosClave clave={v.nueva} repetir={v.confirmar} />
         {estado.fase === "error" && !errores.actual && <p role="alert" className="text-sm text-critico-texto">{estado.mensaje}</p>}
         <div className="flex flex-wrap items-center gap-3">
           <button type="submit" disabled={enviando} className="boton-principal">
@@ -136,8 +144,11 @@ export default function Cuenta() {
         </div>
       </form>
     </section>
-    <PreferenciasAviso />
-    <PreferenciaTema />
+    <div className="grid gap-4">
+      <PreferenciaTema />
+      <PreferenciasAviso />
+    </div>
+    </div>
     </>
   );
 }

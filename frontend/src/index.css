@@ -76,10 +76,19 @@ table, td, th, output, .numero {
   @apply inline-flex min-h-11 items-center gap-1 rounded-full border border-borde bg-tarjeta px-3 text-sm hover:bg-fondo sm:min-h-8;
   &[aria-pressed="true"] { @apply border-acento bg-acento text-sobre-acento; }
 }
+/* Botones o enlaces pegados para elegir uno (aria-pressed, o aria-current en los enlaces). */
+@utility segmentos {
+  @apply inline-flex overflow-hidden rounded-lg border border-borde bg-tarjeta;
+  & > * { @apply inline-flex min-h-11 items-center gap-1.5 border-l border-borde px-3 text-sm first:border-l-0 hover:bg-fondo focus-visible:-outline-offset-2 sm:min-h-9; }
+  & > :is([aria-pressed="true"], [aria-current="page"]) { @apply bg-acento font-semibold text-sobre-acento hover:bg-acento focus-visible:outline-sobre-acento; }
+}
 /* Fila que queda a la vista al bajar; desde 768 px, porque en el celular taparía media pantalla. */
 @utility barra-fija {
   @apply bg-fondo py-2 md:sticky md:top-0 md:z-20 md:-mx-4 md:px-4 lg:-mx-6 lg:px-6;
 }
+
+/* Edge trae su propio botón para ver la contraseña: queda solo el nuestro (CampoTexto). */
+input::-ms-reveal { display: none; }
 
 @layer base {
   button:not(:disabled), summary, select, label:has(input[type="checkbox"], input[type="radio"]) {

@@ -49,15 +49,10 @@ function Filtros({ estado, rango, ahora, redes, irA }) {
   };
   const listaRedes = estado.red && !redes.includes(estado.red) ? [estado.red, ...redes] : redes;
   return (
-    <div className="mt-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <div role="group" aria-label="Período" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-borde bg-tarjeta">
-          {PERIODOS.map((p) => (
-            <button key={p.clave} type="button" aria-pressed={estado.periodo === p.clave} onClick={() => elegir(p.clave)}
-              className={`min-h-11 border-l border-borde px-3 text-sm first:border-l-0 sm:min-h-9 ${estado.periodo === p.clave ? "bg-acento font-semibold text-sobre-acento" : "hover:bg-tarjeta"}`}>
-              {p.texto}
-            </button>
-          ))}
+    <>
+      <div className="barra-fija mt-2 flex flex-wrap items-center gap-3">
+        <div role="group" aria-label="Período" className="segmentos flex-wrap">
+          {PERIODOS.map((p) => <button key={p.clave} type="button" aria-pressed={estado.periodo === p.clave} onClick={() => elegir(p.clave)}>{p.texto}</button>)}
         </div>
         <div className="flex items-center gap-2">
           <label htmlFor={idRed} className="text-sm text-secundario">Red</label>
@@ -68,7 +63,25 @@ function Filtros({ estado, rango, ahora, redes, irA }) {
         </div>
       </div>
       {estado.periodo === "personalizado" && <Personalizado key={`${estado.desde}|${estado.hasta}`} estado={estado} ahora={ahora} irA={irA} />}
-    </div>
+    </>
+  );
+}
+
+// Una fila del ranking: nombre, cantidad y una barra relativa a la primera, para ver de un vistazo cuánto se despega.
+function Puesto({ n, x, max, a, nombre, extra, detalle, children }) {
+  return (
+    <>
+      <div className="min-w-0 flex-1 basis-56">
+        <p className="flex items-baseline justify-between gap-3">
+          <span className="min-w-0 break-words"><span className="numero text-secundario">{n}. </span><Link to={a} className="font-medium underline underline-offset-2">{nombre}</Link>{extra && <span className="text-secundario"> · {extra}</span>}</span>
+          <span className="shrink-0"><span className="numero text-base font-semibold">{miles(x.alarmas)}</span> <span className="text-secundario">{x.alarmas === 1 ? "alarma" : "alarmas"}</span></span>
+        </p>
+        <div aria-hidden="true" className="my-1.5 h-1.5 rounded bg-fondo"><div className="h-1.5 rounded bg-acento" style={{ width: `${porcentaje(x.alarmas, max)}%` }} /></div>
+        <p>{detalle}</p>
+        <p className="text-secundario">Motivo típico: {textoMotivo(x.motivo)} · Última: <span className="numero">{fechaCorta(x.ultimaTs)}</span></p>
+      </div>
+      {children}
+    </>
   );
 }
 
@@ -83,7 +96,7 @@ function Ranking({ titulo, lista, totalDistintos, vacio, fila }) {
       {lista.length === 0 ? <p className="mt-2 tarjeta p-3 text-sm text-secundario">{vacio}</p> : (
         <>
           <ol id={idLista} className="mt-2 divide-y divide-borde tarjeta text-sm">
-            {filas.map((f, i) => <li key={f.clave} className="flex flex-wrap items-start justify-between gap-2 px-3 py-2">{fila(f.item, i + 1)}</li>)}
+            {filas.map((f, i) => <li key={f.clave} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">{fila(f.item, i + 1)}</li>)}
           </ol>
           {lista.length > TOPE_VISIBLE && (
             <button type="button" aria-expanded={todas} aria-controls={idLista} onClick={() => setTodas((t) => !t)} className={`boton mt-2`}>
@@ -131,7 +144,7 @@ function Horas({ horas }) {
         {filas.map((f) => (
           <li key={f.hora} className="flex h-full flex-1 flex-col justify-end" title={`${f.hora} h: ${f.n}`}>
             <span className="solo-lector">{`${f.hora} h: ${plural(f.n, "alarma", "alarmas")}`}</span>
-            <div aria-hidden="true" className="rounded-t-sm bg-acento" style={{ height: f.n > 0 ? `max(2px, ${f.alto}%)` : 0 }} />
+            <div aria-hidden="true" className={`rounded-t-sm ${f.n === pico.n ? "bg-acento" : "bg-acento/45"}`} style={{ height: f.n > 0 ? `max(2px, ${f.alto}%)` : 0 }} />
           </li>
         ))}
       </ol>
@@ -148,6 +161,10 @@ function Contenido({ d, rango, red, aps }) {
   const enlace = (filtro) => enlaceAlarmas({ ...filtro, desde: rango.desde, hasta: rango.hasta, red });
   const vacio = t.alarmas === 0;
 
+  const maximo = (l) => Math.max(0, ...l.map((x) => x.alarmas));
+  const maxTorres = maximo(d.torres);
+  const maxAps = maximo(d.aps);
+
   const causas = filasReparto(d.causas, "causa", etiquetaCausa, t.alarmas);
   const tipos = filasReparto(d.tipos, "tipo", (k) => ETIQUETA_TIPO[k], t.alarmas);
 
@@ -157,7 +174,7 @@ function Contenido({ d, rango, red, aps }) {
         <Cifra titulo="Alarmas">{miles(t.alarmas)}</Cifra>
         <Cifra titulo="Clientes afectados" ayuda="Suma de los clientes perdidos conocidos de cada alarma; las que no tienen el dato no suman.">{miles(t.clientesAfectados)}</Cifra>
         <Cifra titulo="Torres">{miles(t.torres)}</Cifra>
-        <Cifra titulo="Sin clasificar" ayuda="Alarmas a las que el NOC todavía no les puso causa.">{miles(t.sinClasificar)}</Cifra>
+        <Cifra titulo="Sin clasificar" detalle={vacio ? null : `${porcentaje(t.sinClasificar, t.alarmas)} % de las alarmas`} ayuda="Alarmas a las que el NOC todavía no les puso causa.">{miles(t.sinClasificar)}</Cifra>
       </dl>
       {d.truncado === true && <p role="status" className="mt-3 tarjeta p-3 text-sm">{AVISO_TRUNCADO}</p>}
       {vacio && <p role="status" className="mt-3 tarjeta p-3 text-sm">Sin alarmas en este período.</p>}
@@ -170,29 +187,18 @@ function Contenido({ d, rango, red, aps }) {
         <Ranking titulo="Torres que más se caen" lista={d.torres.map((x) => ({ clave: x.torre, item: x }))} totalDistintos={t.torres}
           vacio="Ninguna alarma de torre en este período."
           fila={(x, n) => (
-            <>
-              <div className="min-w-0 flex-1">
-                <p><span className="numero text-secundario">{n}. </span><Link to={enlace({ torre: x.torre })} className="font-medium underline underline-offset-2">{x.torre}</Link></p>
-                <p className="numero">{plural(x.alarmas, "alarma", "alarmas")} · {plural(x.clientesAfectados, "cliente afectado", "clientes afectados")} · {plural(x.aps, "AP", "AP")}</p>
-                <p className="text-secundario">Motivo típico: {textoMotivo(x.motivo)} · Última: <span className="numero">{fechaCorta(x.ultimaTs)}</span></p>
-              </div>
+            <Puesto n={n} x={x} max={maxTorres} a={enlace({ torre: x.torre })} nombre={x.torre}
+              detalle={`${plural(x.clientesAfectados, "cliente afectado", "clientes afectados")} · ${plural(x.aps, "AP", "AP")}`}>
               <BotonPedido nombre={`la torre ${x.torre}`} ocupado={ocupado(`torre:${x.torre}`)} onClick={() => deTorre(x.torre)} />
-            </>
+            </Puesto>
           )} />
         <Ranking titulo="AP que más se caen" lista={d.aps.map((x) => ({ clave: x.mac, item: x }))} totalDistintos={t.aps}
           vacio="Ningún AP con alarmas en este período."
           fila={(x, n) => (
-            <>
-              <div className="min-w-0 flex-1">
-                <p>
-                  <span className="numero text-secundario">{n}. </span><Link to={enlace({ mac: x.mac })} className="font-medium underline underline-offset-2">{x.nombre}</Link>
-                  {x.torre && <span className="text-secundario"> · {x.torre}</span>}
-                </p>
-                <p className="numero">{plural(x.alarmas, "alarma", "alarmas")} · {plural(x.clientesAfectados, "cliente afectado", "clientes afectados")}</p>
-                <p className="text-secundario">Motivo típico: {textoMotivo(x.motivo)} · Última: <span className="numero">{fechaCorta(x.ultimaTs)}</span></p>
-              </div>
+            <Puesto n={n} x={x} max={maxAps} a={enlace({ mac: x.mac })} nombre={x.nombre} extra={x.torre}
+              detalle={plural(x.clientesAfectados, "cliente afectado", "clientes afectados")}>
               <BotonPedido nombre={x.nombre} ocupado={ocupado(`ap:${x.mac}`)} onClick={() => deAp(x)} />
-            </>
+            </Puesto>
           )} />
       </div>
 

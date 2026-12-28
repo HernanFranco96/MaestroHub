@@ -83,6 +83,10 @@ export function fraseCondicion(c) {
   return `Coincide en ${e.n} de ${e.total} eventos (${pctTexto(e.pct)}) y en ${n.n} de ${n.total} períodos normales (${pctTexto(n.pct)}). ${lecturaCondicion(c)}`;
 }
 
+// Primero lo que distingue a los eventos, después lo que no y al final lo que tiene pocos casos; dentro de cada grupo, el orden de la API.
+const grupo = (c) => (c.pocosCasos ? 2 : c.distingue ? 0 : 1);
+export const ordenarCondiciones = (condiciones) => [...(condiciones ?? [])].sort((a, b) => grupo(a) - grupo(b));
+
 // Filas del gráfico, de mayor a menor y con tope; "y N más" no se dibuja, la tabla trae todas.
 export function filasGrafico(items, tope = 15) {
   return (items ?? []).slice(0, tope).map((i) => ({ nombre: String(i.clave), eventos: i.eventos }));

@@ -72,3 +72,11 @@ test("fechasARango y fechaInput: los días son los de Buenos Aires (00:00 = 03:0
   assert.deepEqual(fechasARango("2026-11-01", "2026-11-02"), { desde: Date.UTC(2026, 10, 1, 3), hasta: Date.UTC(2026, 10, 3, 3) - 1 });
   assert.equal(fechaInput(Date.UTC(2026, 11, 1, 2, 30)), "2026-11-30");
 });
+
+test("ordenarCondiciones: distingue, no distingue y pocos casos, sin tocar la lista original", async () => {
+  const { ordenarCondiciones } = await import("./reportes.js");
+  const l = [{ condicion: "a", pocosCasos: true, distingue: true }, { condicion: "b", distingue: false }, { condicion: "c", distingue: true }, { condicion: "d", distingue: false }];
+  assert.deepEqual(ordenarCondiciones(l).map((c) => c.condicion), ["c", "b", "d", "a"]);
+  assert.equal(l[0].condicion, "a");
+  assert.deepEqual(ordenarCondiciones(null), []);
+});

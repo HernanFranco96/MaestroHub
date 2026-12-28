@@ -11,6 +11,13 @@ export const ROLES = [
 ];
 export const etiquetaRol = (rol) => ROLES.find((r) => r.clave === rol)?.etiqueta ?? "sin dato";
 
+// "Ana María Paz" → "AP"; "turno.noche" → "T"; sin nombre, "?".
+export function iniciales(nombre) {
+  const p = String(nombre ?? "").trim().split(/\s+/).filter(Boolean);
+  if (!p.length) return "?";
+  return [p[0], ...(p.length > 1 ? [p.at(-1)] : [])].map((x) => [...x][0].toLocaleUpperCase("es")).join("");
+}
+
 // eslint-disable-next-line no-control-regex
 const CONTROL_RE = /[\u0000-\u001f\u007f]/;
 

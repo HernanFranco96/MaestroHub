@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import { aplicarAlarma } from "../utils/grilla.js";
 import { aplicarRonda, fusionarFoto } from "../utils/fusion.js";
+import { vigilarConexion } from "../utils/reconexion.js";
 import { crearRecargaAgrupada } from "../utils/recargaAgrupada.js";
 import { rondaPideRecarga } from "../utils/ahoraNoc.js";
 import { edadSegundos, estadoFrescura } from "../utils/frescura.js";
@@ -80,23 +81,10 @@ export function useTiempoReal() {
       intentos = 0;
       cargar();
     });
-    socket.on("disconnect", () => {
-      setConectado(false);
-      clearTimeout(temporizador);
+    const dejarDeVigilar = vigilarConexion(socket, {
+      alCaer: () => { setConectado(false); clearTimeout(temporizador); },
+      alSinSesion: avisarSinSesion,
     });
-    // Sin sesión el servidor rechaza el apretón ("sin_sesion") o corta el socket ("sesion_vencida"): no se reconecta
-    // en bucle; se avisa y la interfaz lleva a /entrar.
-    const sinSesion = () => {
-      setConectado(false);
-      clearTimeout(temporizador);
-      socket.disconnect();
-      avisarSinSesion();
-    };
-    socket.on("connect_error", (err) => {
-      if (err?.message === "sin_sesion") sinSesion();
-      else setConectado(false);
-    });
-    socket.on("sesion_vencida", sinSesion);
     socket.on("ronda", (r) => {
       if (!r || typeof r !== "object") return;
       if (cargando) bufer.push({ tipo: "ronda", datos: r });
@@ -118,6 +106,7 @@ export function useTiempoReal() {
       vivo = false;
       clearTimeout(temporizador);
       recargaPorAlarma.cancelar();
+      dejarDeVigilar();
       control?.abort();
       recargaRef.current = null;
       socket.removeAllListeners();

@@ -9,8 +9,9 @@ import { ETIQUETA_TIPO, textoClientes, textoDonde, textoEstado } from "../utils/
 
 
 // Resumen de una alarma (VistaAlarma): qué pasa, motivo probable con sus señales y las acciones para confirmarlo o corregirlo.
-// props: vista, alCambiar (se llama tras una escritura, o tras un 409, para recargar).
-export default function ResumenAlarma({ vista, alCambiar }) {
+// props: vista, alCambiar (se llama tras una escritura, o tras un 409, para recargar). soloMotivo: la página ya dice dónde,
+// estado y clientes; aquí va solo el motivo. historial: clasificaciones anteriores, para el diálogo.
+export default function ResumenAlarma({ vista, alCambiar, soloMotivo = false, historial = [] }) {
   const [corrigiendo, setCorrigiendo] = useState(null); // valores con que abre el diálogo, o null
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState(null);
@@ -48,25 +49,27 @@ export default function ResumenAlarma({ vista, alCambiar }) {
 
   return (
     <section aria-label={`Alarma ${vista.nombre}`} className="tarjeta p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-base font-semibold">{textoDonde(vista)}</h2>
-        <ChipGravedad gravedad={vista.gravedad} />
-      </div>
+      {soloMotivo ? <h2 className="text-base font-semibold">Motivo probable: {vista.motivo?.texto ?? "sin dato"}</h2> : (
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-base font-semibold">{textoDonde(vista)}</h2>
+          <ChipGravedad gravedad={vista.gravedad} />
+        </div>
+      )}
       {vista.rotulo && (
         <p className="mt-1 flex items-center gap-1.5 text-sm font-medium text-atencion-texto">
           <AlertTriangle aria-hidden="true" size={16} className="shrink-0" />{vista.rotulo}
         </p>
       )}
-      <p className="mt-1 text-sm text-secundario">
+      {!soloMotivo && <p className="mt-1 text-sm text-secundario">
         {ETIQUETA_TIPO[vista.tipo] ?? vista.tipo} · {textoEstado(vista)} · Clientes <span className="numero">{textoClientes(vista)}</span>
-      </p>
-      <p className="mt-2 text-sm"><span className="font-medium">Motivo probable:</span> {vista.motivo?.texto ?? "sin dato"}</p>
+      </p>}
+      {!soloMotivo && <p className="mt-2 text-sm"><span className="font-medium">Motivo probable:</span> {vista.motivo?.texto ?? "sin dato"}</p>}
       {vista.senales?.length > 0 && (
         <ul className="mt-2 space-y-1 text-sm">
           {vista.senales.map((s) => (
             <li key={s.clave} className="flex items-start gap-2">
-              {s.ok ? <Check aria-hidden="true" size={16} className="mt-0.5 shrink-0" /> : <X aria-hidden="true" size={16} className="mt-0.5 shrink-0" />}
-              <span>
+              {s.ok ? <Check aria-hidden="true" size={16} className="mt-0.5 shrink-0 text-normal-texto" /> : <X aria-hidden="true" size={16} className="mt-0.5 shrink-0 text-critico-texto" />}
+              <span className={s.ok ? "text-secundario" : "font-medium"}>
                 <span className="sr-only">{s.ok ? "Sí: " : "No: "}</span>
                 {s.texto}{s.valor != null && s.valor !== "" && <span className="numero text-secundario"> · {String(s.valor)}</span>}
               </span>
@@ -89,7 +92,7 @@ export default function ResumenAlarma({ vista, alCambiar }) {
       {corrigiendo && (
         <DialogoReconocer
           base={baseVista(vista)} alarmaId={incidente ? null : eventoId} incidenteId={incidente ? vista.id : null} reconocida={reconocida}
-          actual={corrigiendo.actual} causaInicial={corrigiendo.causaInicial} aviso={corrigiendo.avisoNota}
+          actual={corrigiendo.actual} causaInicial={corrigiendo.causaInicial} aviso={corrigiendo.avisoNota} historial={historial}
           alCerrar={() => setCorrigiendo(null)} alHecho={() => alCambiar?.()}
         />
       )}

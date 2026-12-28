@@ -90,3 +90,22 @@ test("textoClientesAp: el despliegue de cada AP usa su mínimo en las cerradas",
   assert.equal(textoClientesAp({ estado: "abierto" }, ap), "40 → 40");
   assert.equal(textoClientesAp({ estado: "abierto" }, { antes: null, ahora: null }), "? → ?");
 });
+
+test("clientesDelAp: en un incidente usa el renglón del AP, nunca el total de la torre", async () => {
+  const { clientesDelAp, vistaEsDelAp } = await import("./alarmasNoc.js");
+  const torre = { alcance: "torre", estado: "abierto", clientesAntes: 262, clientesAhora: 0, aps: [{ eventoId: "a|1", antes: 33, ahora: 2 }] };
+  assert.equal(clientesDelAp(torre, "a|1"), "33 → 2");
+  assert.equal(clientesDelAp(torre, "b|1", { antes: 40, min: 5 }), "40 → 5");
+  assert.equal(clientesDelAp({ alcance: "ap", estado: "abierto", clientesAntes: 38, clientesAhora: 21 }, "x"), "38 → 21");
+  assert.equal(clientesDelAp(null, "x"), "sin dato → sin dato");
+  assert.equal(vistaEsDelAp(torre), false);
+  assert.equal(vistaEsDelAp(null), false);
+});
+test("diaDe: hoy, ayer (también al cambiar de mes) y la fecha", async () => {
+  const { diaDe } = await import("./alarmasNoc.js");
+  const ahora = new Date(2026, 2, 1, 0, 30).getTime();
+  assert.equal(diaDe(new Date(2026, 2, 1, 0, 1).getTime(), ahora), "Hoy");
+  assert.equal(diaDe(new Date(2026, 1, 28, 23, 59).getTime(), ahora), "Ayer");
+  assert.equal(diaDe(new Date(2026, 1, 27, 12, 0).getTime(), ahora), "27/02/2026");
+  assert.equal(diaDe(null, ahora), "Sin fecha");
+});

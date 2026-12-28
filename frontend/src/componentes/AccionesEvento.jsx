@@ -7,8 +7,10 @@ import { TEXTO_CONFIRMA_CIERRE, accionar, puedeActuar, puedeReconocer } from "..
 // Reconocer (abre el diálogo con causa y nota opcionales), Cerrar (con confirmación en la página), Descargar CSV y Actualizar.
 // base: "/api/eventos/<id>" o "/api/incidentes/<id>". Un incidente no se cierra a mano: puedeCerrar = false.
 // alarmaId (solo eventos): con el evento ya reconocido, el mismo botón pasa a "Causa" y guarda la clasificación de la alarma.
+// sinCausa: la causa ya se corrige desde el motivo probable de la misma página; no se repite el botón.
+// La fila queda a la vista al bajar (desde 768 px: en el celular taparía media pantalla).
 // clasificacion: { actual: { causa, nota }, historial }. children: más botones de la misma fila.
-export default function AccionesEvento({ base, estado, puedeCerrar, csv, alHecho, alarmaId = null, clasificacion = null, children }) {
+export default function AccionesEvento({ base, estado, puedeCerrar, csv, alHecho, alarmaId = null, clasificacion = null, sinCausa = false, children }) {
   const [dialogo, setDialogo] = useState(false);
   const [trabajando, setTrabajando] = useState(null);
   const [confirmando, setConfirmando] = useState(false);
@@ -32,14 +34,14 @@ export default function AccionesEvento({ base, estado, puedeCerrar, csv, alHecho
 
   const ocupado = trabajando !== null;
   return (
-    <div className="mt-3">
+    <div className="mt-3 bg-fondo py-2 md:sticky md:top-0 md:z-20 md:-mx-4 md:px-4 lg:-mx-6 lg:px-6">
       <div className="flex flex-wrap items-center gap-2">
         {puedeReconocer(estado) && (
           <button type="button" className="boton" disabled={ocupado} onClick={() => setDialogo(true)}>
             <CheckCheck aria-hidden="true" size={16} />Reconocer
           </button>
         )}
-        {alarmaId && !puedeReconocer(estado) && (
+        {alarmaId && !sinCausa && !puedeReconocer(estado) && (
           <button type="button" className="boton" disabled={ocupado} onClick={() => setDialogo(true)}>
             <Tag aria-hidden="true" size={16} />Causa
           </button>

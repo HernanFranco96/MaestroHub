@@ -4,7 +4,7 @@ import { Activity, Bell, FileText, GitCompare, LogOut, Menu, Moon, PanelLeftClos
 import BuscadorRapido from "./BuscadorRapido.jsx";
 import { useSesion } from "../hooks/useSesion.js";
 import { almacenLocal } from "../utils/almacen.js";
-import { paginasDe } from "../utils/rutas.js";
+import { paginasDe, seccionDe } from "../utils/rutas.js";
 import { gestorTema } from "../utils/temaApp.js";
 
 const ICONOS = { "/": Activity, "/aps": Radio, "/alarmas": Bell, "/comparar": GitCompare, "/reportes": FileText, "/ajustes": Settings, "/ajustes/usuarios": Users };
@@ -25,6 +25,7 @@ export default function MenuLateral({ activas = null }) {
   // El tema aplicado lo lleva el gestor: sigue lo que se elija en Mi cuenta, el sistema y otras pestañas.
   const oscuro = useSyncExternalStore(gestorTema.suscribir, gestorTema.temaActual) === "oscuro";
   const { pathname } = useLocation();
+  const seccion = seccionDe(pathname);
   const paginas = useMemo(() => paginasDe(rol), [rol]);
   const paraBuscar = useMemo(() => [...paginas, { a: "/cuenta", texto: "Mi cuenta" }], [paginas]);
   const cerrarBuscador = useCallback(() => setBuscando(false), []);
@@ -78,7 +79,7 @@ export default function MenuLateral({ activas = null }) {
             const Icono = ICONOS[a];
             const cuenta = a === "/alarmas" && activas > 0 ? activas : null;
             return (
-              <NavLink key={a} to={a} end={fin} title={pista(t)} className={(e) => `${claseEnlace(e)} ${sub ? "pl-8" : ""}`}>
+              <NavLink key={a} to={a} end={fin} title={pista(t)} className={(e) => `${claseEnlace({ isActive: e.isActive || a === seccion })} ${sub ? "pl-8" : ""}`}>
                 <Icono aria-hidden="true" size={18} className="shrink-0" />
                 <span className={texto}>{t}</span>
                 {cuenta && (

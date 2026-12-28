@@ -8,6 +8,12 @@ export const ETIQUETA_TIPO = {
   progresiva: "Pérdida progresiva",
 };
 
+export const ESTADOS_ALARMA = {
+  abierto: { tono: "critico", texto: "Abierta" },
+  reconocido: { tono: "atencion", texto: "Reconocida" },
+  cerrado: { tono: "normal", texto: "Cerrada" },
+};
+
 const CIERRES = {
   recuperado: "se recuperó", sin_recuperacion: "sin recuperación", excluido: "en lista negra", absorbido: "pasó a un incidente de red", unidad_borrada: "ya no existe en el sistema",
 };
@@ -31,6 +37,29 @@ export const textoClientes = (vista) => (vista?.estado === "cerrado" && vista.cl
 export const textoClientesAp = (vista, ap) => (vista?.estado === "cerrado" && ap?.min != null
   ? `${ap.antes ?? "?"} → ${ap.min} (mín.)`
   : `${ap?.antes ?? "?"} → ${ap?.ahora ?? "?"}`);
+
+// La vista de un evento que es parte de un incidente es la del incidente (toda la torre): sus cifras, estado y gravedad no
+// son los de este AP. true solo si la vista habla de este AP.
+export const vistaEsDelAp = (vista) => vista?.alcance === "ap";
+
+// «antes → ahora» de un solo AP en su detalle: de su vista, de su renglón dentro del incidente o, sin eso, de lo guardado.
+export function clientesDelAp(vista, eventoId, { antes = null, min = null } = {}) {
+  if (vistaEsDelAp(vista)) return textoClientes(vista);
+  const ap = vista?.aps?.find((a) => a.eventoId === eventoId);
+  if (ap) return textoClientesAp(vista, ap);
+  return `${antes ?? "sin dato"} → ${min ?? "sin dato"}`;
+}
+
+// Separador de día de la lista: "Hoy", "Ayer" o la fecha. Con la hora local del navegador, como el resto de la lista.
+const dosCifras = (n) => String(n).padStart(2, "0");
+const fechaDia = (d) => `${dosCifras(d.getDate())}/${dosCifras(d.getMonth() + 1)}/${d.getFullYear()}`;
+export function diaDe(ts, ahora) {
+  if (typeof ts !== "number" || !Number.isFinite(ts)) return "Sin fecha";
+  const hoy = new Date(ahora);
+  const fecha = fechaDia(new Date(ts));
+  if (fecha === fechaDia(hoy)) return "Hoy";
+  return fecha === fechaDia(new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - 1)) ? "Ayer" : fecha;
+}
 
 export function textoDonde(vista) {
   // Un incidente de red abarca varias torres: no hay un «de M AP».

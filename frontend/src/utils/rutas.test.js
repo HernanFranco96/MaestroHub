@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nombreRuta, paginasDe } from "./rutas.js";
+import { nombreRuta, paginasDe, seccionDe } from "./rutas.js";
 import { tituloPestana } from "./avisos.js";
 
 test("nombre de cada pantalla", () => {
@@ -16,4 +16,7 @@ test("título de la pestaña con pantalla y contador", () => {
   assert.equal(tituloPestana(3, "APs"), "(3) APs · Vigía");
   assert.equal(tituloPestana(3), "(3) Alarmas · Vigía");
   assert.equal(tituloPestana(0), "Vigía");
+});
+test("los detalles marcan su pantalla en el menú", () => {
+  assert.deepEqual(["/incidentes/x", "/ap/AA", "/aps", "/"].map(seccionDe), ["/alarmas", "/aps", null, null]);
 });

@@ -1,23 +1,18 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useOutletContext, useSearchParams } from "react-router-dom";
-import { AlertOctagon, CheckCircle2, ChevronDown, ChevronRight, GitCompare, Loader2, OctagonAlert, Search, TriangleAlert, X } from "lucide-react";
+import { AlertOctagon, ChevronDown, ChevronRight, GitCompare, Loader2, Search, TriangleAlert, X } from "lucide-react";
 import ChipGravedad from "../componentes/ChipGravedad.jsx";
-import Etiqueta from "../componentes/Etiqueta.jsx";
+import PildoraEstado from "../componentes/PildoraEstado.jsx";
 import Silueta from "../componentes/Silueta.jsx";
 import { pedirJson, useApi } from "../hooks/useApi.js";
 import { CAUSAS, esIncidenteVista, etiquetaCausa } from "../utils/alarma.js";
 import {
   ATAJOS, POR_PAGINA, alternarId, atajosDeUrl, filtrosDeUrl, motivoComparar, msHastaMedianoche, paginasDe, paramsDeAtajos, queryPagina, textoTotal, urlComparar,
 } from "../utils/alarmas.js";
-import { ETIQUETA_TIPO, textoClientes, textoClientesAp, textoEstado } from "../utils/alarmasNoc.js";
+import { ESTADOS_ALARMA, ETIQUETA_TIPO, diaDe, textoClientes, textoClientesAp, textoEstado } from "../utils/alarmasNoc.js";
 import { opcionesFiltro } from "../utils/ahora.js";
 import { duracion, fechaLocal } from "../utils/evento.js";
 
-const ESTADOS = {
-  abierto: { tono: "critico", Icono: OctagonAlert, texto: "Abierta" },
-  reconocido: { tono: "atencion", Icono: TriangleAlert, texto: "Reconocida" },
-  cerrado: { tono: "normal", Icono: CheckCircle2, texto: "Cerrada" },
-};
 // Borde izquierdo con el color de la gravedad (clases completas: Tailwind no ve nombres armados).
 const BORDE = { critica: "border-l-g-critica", alta: "border-l-g-alta", media: "border-l-g-media", info: "border-l-g-info" };
 const CHIP = "inline-flex min-h-11 items-center gap-1 rounded-full border px-3 text-sm sm:min-h-8";
@@ -69,7 +64,7 @@ function Filtros({ id, filtros, aplicar, limpiar }) {
       {texto("mac", "AP (MAC)", { placeholder: "AA:BB:CC:DD:EE:FF", maxLength: 17 })}
       {lista("tipo", "Tipo", Object.entries(ETIQUETA_TIPO))}
       {lista("causa", "Clasificación", CAUSAS.map((c) => [c.clave, c.etiqueta]))}
-      {lista("estado", "Estado", Object.entries(ESTADOS).map(([v, e]) => [v, e.texto]))}
+      {lista("estado", "Estado", Object.entries(ESTADOS_ALARMA).map(([v, e]) => [v, e.texto]))}
       <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-4">
         <button type="submit" className={`boton-principal`}>Filtrar</button>
         <button type="button" className="boton" onClick={limpiar}>Limpiar</button>
@@ -137,30 +132,32 @@ function Casilla({ id, nombre, marcada, alternar }) {
   );
 }
 
+// En el celular cada alarma es una tarjeta (la misma tabla, reacomodada con grid): nada de correr la tabla de costado.
+const CELDA = "px-2 py-2 max-md:py-0.5";
+
 // Una alarma (de torre, de red o de AP). La de torre se despliega con sus AP; las casillas llevan ids de EVENTO (Comparar).
 function Grupo({ v, idsElegidos, alternar, abierta, alternarAbierta }) {
   const base = useId();
   const incidente = esIncidenteVista(v);
   const eventoId = v.eventoIds?.[0] ?? null;
   const detalle = incidente ? `/incidentes/${encodeURIComponent(v.id)}` : eventoId ? `/alarmas/${encodeURIComponent(eventoId)}` : null;
-  const estado = ESTADOS[v.estado];
   const causa = etiquetaCausa(v.causa);
   const aps = v.aps ?? [];
   const idsHijos = aps.map((_, i) => `${base}-ap${i}`);
   const cuantos = `${v.apAfectados ?? aps.length}${v.apTorre != null ? ` de ${v.apTorre}` : ""} AP`;
 
   return (
-    <tbody>
-      <tr className="border-t border-borde align-top">
-        <td className={`w-11 border-l-4 p-0 ${BORDE[v.gravedad] ?? BORDE.info}`}>
+    <tbody className="max-md:block">
+      <tr className="border-t border-borde align-top hover:bg-fondo max-md:grid max-md:grid-cols-[2.75rem_1fr_auto] max-md:items-start max-md:py-2">
+        <td className={`w-11 border-l-4 p-0 max-md:row-span-4 max-md:h-full ${BORDE[v.gravedad] ?? BORDE.info}`}>
           {!incidente && eventoId && <Casilla id={eventoId} nombre={v.nombre} marcada={idsElegidos.includes(eventoId)} alternar={alternar} />}
         </td>
-        <td className="px-2 py-2"><ChipGravedad gravedad={v.gravedad} /></td>
-        <td className="whitespace-nowrap px-2 py-2">
-          <span className="numero">{fechaLocal(v.inicioTs).slice(0, 16)}</span>
+        <td className={`${CELDA} max-md:col-start-3 max-md:row-start-1`}><ChipGravedad gravedad={v.gravedad} /></td>
+        <td className={`${CELDA} whitespace-nowrap max-md:col-start-3 max-md:row-start-3 max-md:text-right`}>
+          <span className="numero" title={fechaLocal(v.inicioTs)}>{fechaLocal(v.inicioTs).slice(11, 16)}</span>
           <span className="numero block text-xs text-secundario">{duracion(v.inicioTs, v.finTs)}</span>
         </td>
-        <th scope="row" className="px-2 py-2 text-left font-normal">
+        <th scope="row" className={`${CELDA} text-left font-normal max-md:col-start-2 max-md:row-start-1`}>
           {detalle ? <Link to={detalle} className="font-medium underline underline-offset-2">{v.nombre}</Link> : <span className="font-medium">{v.nombre}</span>}
           {v.rotulo && (
             <span className="mt-0.5 flex items-center gap-1 text-xs font-medium text-atencion-texto">
@@ -181,18 +178,18 @@ function Grupo({ v, idsElegidos, alternar, abierta, alternarAbierta }) {
           )}
           {incidente && aps.length === 0 && <span className="block text-xs text-secundario">{cuantos}</span>}
         </th>
-        <td className="numero whitespace-nowrap px-2 py-2 font-semibold">{textoClientes(v)}</td>
-        <td className="px-2 py-2">
+        <td className={`${CELDA} numero whitespace-nowrap font-semibold max-md:col-start-2 max-md:row-start-3`}>{textoClientes(v)}</td>
+        <td className={`${CELDA} max-md:col-span-2 max-md:col-start-2 max-md:row-start-2`}>
           <span className="font-medium">{ETIQUETA_TIPO[v.tipo] ?? v.tipo ?? "sin dato"}</span>
           {v.motivo?.texto && <span className="block text-xs text-secundario">{v.motivo.texto}</span>}
           <span className="block text-xs text-secundario">{causa ? `Clasificada: ${causa}` : "Sin clasificar"}</span>
         </td>
-        <td className="px-2 py-2">
-          {estado ? <Etiqueta tono={estado.tono} icono={estado.Icono}>{textoEstado(v)}</Etiqueta> : <Etiqueta>sin dato</Etiqueta>}
+        <td className={`${CELDA} max-md:col-span-2 max-md:col-start-2 max-md:row-start-4`}>
+          <PildoraEstado estado={v.estado} texto={textoEstado(v)} />
         </td>
       </tr>
       {abierta && aps.map((a, i) => (
-        <tr key={a.eventoId ?? a.mac ?? i} id={idsHijos[i]} className="bg-fondo text-secundario">
+        <tr key={a.eventoId ?? a.mac ?? i} id={idsHijos[i]} className="bg-fondo text-secundario max-md:flex max-md:items-center">
           <td className={`w-11 border-l-4 p-0 ${BORDE[v.gravedad] ?? BORDE.info}`}>
             {a.eventoId && <Casilla id={a.eventoId} nombre={a.nombre ?? a.mac} marcada={idsElegidos.includes(a.eventoId)} alternar={alternar} />}
           </td>
@@ -334,21 +331,8 @@ export default function Alarmas() {
               {hayFiltros && " con estos filtros"}
               {cargando && <Loader2 aria-label="Actualizando" size={14} className="ml-2 inline animate-spin" />}
             </p>
-            <div className="flex items-center gap-2">
-              {ids.length > 0 && <span className="text-sm">{ids.length} elegidas</span>}
-              {ids.length > 0 && <button type="button" className="boton" onClick={() => setSeleccion({ clave: claveFiltros, ids: [] })}>Quitar</button>}
-              <button
-                type="button"
-                disabled={motivo !== null}
-                aria-describedby={idMotivo}
-                onClick={() => navegar(urlComparar(ids))}
-                className={`boton-principal inline-flex items-center gap-1 disabled:opacity-50`}
-              >
-                <GitCompare aria-hidden="true" size={16} />Comparar ({ids.length})
-              </button>
-            </div>
+            {ids.length === 0 && filas.length > 0 && <p className="text-xs text-secundario">Marcá entre 2 y 8 para compararlas.</p>}
           </div>
-          <p id={idMotivo} className="mt-1 text-right text-xs text-secundario">{motivo ?? ""}</p>
 
           {filas.length === 0 ? (
             <p className="mt-4 tarjeta p-4 text-secundario">
@@ -356,17 +340,29 @@ export default function Alarmas() {
             </p>
           ) : (
             <div className={`mt-2 overflow-x-auto tarjeta ${cargando ? "opacity-60" : ""}`} aria-busy={cargando}>
-              <table className="w-full min-w-[56rem] border-collapse text-sm">
-                <caption className="solo-lector">Alarmas por torre o por AP, la más reciente primero. Las de torre se despliegan con sus AP.</caption>
-                <thead>
+              <table className="w-full border-collapse text-sm max-md:block md:min-w-[56rem]">
+                <caption className="solo-lector max-md:block">Alarmas por torre o por AP, la más reciente primero. Las de torre se despliegan con sus AP.</caption>
+                <thead className="max-md:hidden">
                   <tr className="text-left text-xs uppercase tracking-wide text-secundario">
                     <th scope="col" className="px-0 py-1 font-normal"><span className="solo-lector">Elegir</span></th>
                     {["Gravedad", "Cuándo", "Dónde", "Clientes", "Tipo y motivo", "Estado"].map((c) => <th key={c} scope="col" className="px-2 py-1 font-normal">{c}</th>)}
                   </tr>
                 </thead>
-                {filas.map((v) => (
-                  <Grupo key={v.id} v={v} idsElegidos={ids} alternar={alternar} abierta={abiertas.has(v.id)} alternarAbierta={() => alternarAbierta(v.id)} />
-                ))}
+                {filas.map((v, i) => {
+                  const dia = diaDe(v.inicioTs, ahora);
+                  return (
+                    <Fragment key={v.id}>
+                      {(i === 0 || dia !== diaDe(filas[i - 1].inicioTs, ahora)) && (
+                        <tbody className="max-md:block">
+                          <tr className="border-t border-borde bg-fondo max-md:block">
+                            <th scope="rowgroup" colSpan={7} className="px-3 py-1.5 text-left text-xs font-semibold text-secundario max-md:block">{dia}</th>
+                          </tr>
+                        </tbody>
+                      )}
+                      <Grupo v={v} idsElegidos={ids} alternar={alternar} abierta={abiertas.has(v.id)} alternarAbierta={() => alternarAbierta(v.id)} />
+                    </Fragment>
+                  );
+                })}
               </table>
             </div>
           )}
@@ -377,6 +373,18 @@ export default function Alarmas() {
               <span className="numero text-sm text-secundario">Página {pagina}{paginas ? ` de ${paginas}` : ""}</span>
               <button type="button" disabled={!hayMas} onClick={() => irA(atajos, { ...filtros, pagina: pagina + 1 })} className={`boton disabled:opacity-50`}>Siguiente</button>
             </nav>
+          )}
+
+          {/* La selección acompaña al bajar y al cambiar de página; sin nada elegido no ocupa lugar. */}
+          {ids.length > 0 && (
+            <div role="group" aria-label="Alarmas elegidas" className="sticky! bottom-3 z-20 mt-3 flex flex-wrap items-center gap-2 tarjeta px-4 py-2 shadow-flotante">
+              <span role="status" className="text-sm font-medium">{ids.length} {ids.length === 1 ? "elegida" : "elegidas"}</span>
+              <span id={idMotivo} className="mr-auto text-xs text-secundario">{motivo ?? ""}</span>
+              <button type="button" className="boton" onClick={() => setSeleccion({ clave: claveFiltros, ids: [] })}>Quitar</button>
+              <button type="button" disabled={motivo !== null} aria-describedby={idMotivo} onClick={() => navegar(urlComparar(ids))} className="boton-principal">
+                <GitCompare aria-hidden="true" size={16} />Comparar
+              </button>
+            </div>
           )}
         </>
       )}

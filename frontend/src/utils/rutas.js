@@ -10,6 +10,10 @@ export const PAGINAS = [
 ];
 export const paginasDe = (rol) => PAGINAS.filter((p) => !p.soloAdmin || rol === "admin");
 
+// Los detalles no cuelgan de la ruta de su pantalla: a qué opción del menú pertenecen.
+const SECCION = [[/^\/incidentes\/./, "/alarmas"], [/^\/ap\/./, "/aps"]];
+export const seccionDe = (pathname) => SECCION.find(([re]) => re.test(pathname))?.[1] ?? null;
+
 const DETALLES = [[/^\/alarmas\/./, "Alarma"], [/^\/incidentes\/./, "Incidente"], [/^\/ap\/./, "AP"], [/^\/cuenta\/?$/, "Mi cuenta"]];
 export function nombreRuta(pathname) {
   const ruta = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;

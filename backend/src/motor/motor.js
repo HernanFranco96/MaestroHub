@@ -15,6 +15,7 @@ export const ROTULO_DUDA = "Posible falla de cnMaestro o de su enlace";
 // Un refresco de vistas más lento que esto se registra (para medirlo en producción).
 const REFRESCO_VISTAS_LENTO_MS = 2000;
 const ARRANQUE_INTENTOS = 5;
+const RONDA_MS = 30000;
 
 // aps = AP conocidos (como /api/ahora), no los que llegaron en esta ronda. Quien llama ya sacó a los de la lista negra
 // de las dos cosas: no cuentan en ningún total.
@@ -53,6 +54,7 @@ export function crearMotor({
   const ultimaGrilla = new Map(); // mac -> { valor, estado } publicado
   const prolongados = new Set(); // eventos ya marcados
   const alarmasApVivas = new Set(); // ids de eventos con alarma de AP publicada y sin retirar (solo en memoria)
+  const vistasPendientes = new Set(); // ids cuya vista falta rearmar: se vacía recién cuando el refresco anduvo
   const aOlvidar = new Map(); // mac -> id del evento que el operador cerró; se aplica al comienzo de la ronda siguiente
 
   async function cargarConfig() {
@@ -318,7 +320,8 @@ export function crearMotor({
   }
 
   // Clientes en línea de la ronda por MAC: sin conexión cuenta 0; un AP sin dato queda afuera (la vista conserva lo anterior).
-  async function refrescarVistasDeRonda(alarmas, evaluables) {
+  async function refrescarVistasDeRonda(evaluables) {
+    const ids = [...vistasPendientes];
     try {
       const clientesPorMac = new Map();
       for (const a of evaluables) {
@@ -326,9 +329,10 @@ export function crearMotor({
         else if (typeof a.clientesOnline === "number") clientesPorMac.set(a.mac, a.clientesOnline);
       }
       const t0 = medirMs();
-      const vistas = await refrescarVistas({ ids: alarmas.map((a) => a.id), clientesPorMac });
+      const vistas = await refrescarVistas({ ids, clientesPorMac });
+      for (const id of ids) vistasPendientes.delete(id);
       const ms = Math.round(medirMs() - t0);
-      if (ms > REFRESCO_VISTAS_LENTO_MS) logger.warn({ ms, ids: alarmas.length, vistas }, "Motor: el refresco de vistas tardó más de 2 s");
+      if (ms > REFRESCO_VISTAS_LENTO_MS) logger.warn({ ms, ids: ids.length, vistas }, "Motor: el refresco de vistas tardó más de 2 s");
     } catch (err) {
       logger.error({ err }, "Motor: no se pudieron refrescar las vistas de alarmas");
     }
@@ -349,10 +353,10 @@ export function crearMotor({
     }, umbrales);
     if (salud === "ceguera") return rondaCiega(ronda, aps, replay, medibles);
 
-    // Los eventos de contacto abren recién en la 2.ª muestra false, cuando ya no son "nuevos":
-    // la duda sigue vigente durante la ventana del incidente.
+    // Los eventos de contacto abren recién tras muestrasSinContacto muestras false, cuando ya no son "nuevos":
+    // la duda sigue vigente durante la ventana del incidente, o hasta que abran si tardan más.
     if (salud === "duda_cnmaestro") dudaTs = ts;
-    else if (dudaTs != null && ts - dudaTs > umbrales.incidenteVentanaMs) dudaTs = null;
+    else if (dudaTs != null && ts - dudaTs > Math.max(umbrales.incidenteVentanaMs, umbrales.muestrasSinContacto * RONDA_MS)) dudaTs = null;
 
     const olvidados = aplicarOlvidos(aps, ts);
     const cerrados = await cerrarExcluidos(aps, ts);
@@ -368,12 +372,14 @@ export function crearMotor({
     const alarmasIncidente = await incidentes.aplicar(cambios, ts, previo, nuevo);
     const alarmas = [...alarmasIncidente, ...(await alarmasDeEfectos(efectos, previo, nuevo, ts))];
 
-    const confirmo = await eventos.revisarConfirmaciones(evaluables, ts);
+    const { cambio: confirmo, conMotivo } = await eventos.revisarConfirmaciones(evaluables, ts);
     await guardarEstado(ts, paraAgrupar.length > 0 || cambios.length > 0 || confirmo);
 
     await retirarAlarmasDeAp(cambios);
     // Las vistas se rearman antes de emitir: cuando el frontend recarga por el aviso de la alarma ya ve las filas al día.
-    if (!replay) await refrescarVistasDeRonda(alarmas, evaluables);
+    // También lo que quedó pendiente: un refresco que falló o una ronda reproducida al arrancar.
+    for (const id of [...alarmas.map((a) => a.id), ...conMotivo]) vistasPendientes.add(id);
+    if (!replay) await refrescarVistasDeRonda(evaluables);
     for (const a of alarmas) await emitirAlarma(a);
     if (!replay) await emitir("ronda", { ts, hueco: false, ceguera: false, resumen: resumir(evaluables, medibles), deltaGrilla: deltaGrilla(aps) });
     return { salud };
@@ -456,11 +462,20 @@ export function crearMotor({
     }
   }
 
+  // El proceso pudo morir con el estado ya guardado y la vista sin armar: la primera ronda rearma las de todo lo abierto.
+  function pedirVistasAbiertas() {
+    const abiertos = [agrupador.red, ...Object.values(agrupador.torres)].filter((i) => i?.id);
+    const enIncidente = new Set(abiertos.flatMap((i) => i.eventoIds));
+    for (const i of abiertos) vistasPendientes.add(i.id);
+    for (const id of agrupador.abiertos) if (!enIncidente.has(id)) vistasPendientes.add(id);
+  }
+
   // Rechaza si no se puede leer: quien llama debe salir con error y dejar que el contenedor reinicie.
   async function reconstruir() {
     const lectura = await leerArranqueConReintentos();
     if (!lectura.guardado) {
       arrancarSinEstado(lectura);
+      pedirVistasAbiertas();
       return;
     }
     const { guardado } = lectura;
@@ -479,6 +494,7 @@ export function crearMotor({
         logger.error({ err, ts: r.ts }, "Motor: falló reproducir una ronda al arrancar; se sigue con la siguiente");
       }
     }
+    pedirVistasAbiertas();
   }
 
   // Lo llama la ruta de cierre del operador: el detector suelta el evento en la ronda siguiente. `id` evita soltar

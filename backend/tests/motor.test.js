@@ -1668,5 +1668,53 @@ describe("motor", { skip: motivoSalto }, () => {
       assert.equal(ctx.alarmas().length, 1);
       assert.ok(errores.some(([o, m]) => m === "Motor: no se pudieron refrescar las vistas de alarmas" && o.err.message === "vistas caídas"));
     });
+
+    it("si el refresco falla en la ronda de la alarma, la ronda siguiente lo reintenta, y una sola vez", async () => {
+      const llamadas = [];
+      let falla = false;
+      const ctx = nuevo({ refrescarVistas: async (a) => { if (falla) throw new Error("tiempo agotado"); llamadas.push(a.ids); } });
+      const ts = await estable(ctx, "A1", T0);
+      falla = true;
+      await ronda(ctx, ts, [apM("A1", 5)]);
+      falla = false;
+      const id = ctx.alarmas()[0].id;
+      await ronda(ctx, ts + S, [apM("A1", 5)]);
+      assert.deepEqual(llamadas.at(-1), [id]);
+      await ronda(ctx, ts + 2 * S, [apM("A1", 5)]);
+      assert.deepEqual(llamadas.at(-1), []);
+    });
+
+    it("tras un reinicio la primera ronda rearma las vistas de lo que sigue abierto", async () => {
+      const ts = await caer(nuevo(), "A1"); // el proceso muere con el estado guardado y sin haber refrescado
+      const llamadas = [];
+      const ctx = nuevo({ refrescarVistas: async (a) => { llamadas.push(a.ids); } });
+      await ctx.motor.reconstruir();
+      await ronda(ctx, ts + S, [apM("A1", 5)]);
+      assert.deepEqual(llamadas.at(-1), [`A1|${ts}`]);
+    });
+
+    // rebCnt 1 antes; `alCaer` en la primera métrica tras el inicio y `alVolver` en la primera tras el cierre.
+    async function conReinicio(alCaer, alVolver) {
+      const llamadas = [];
+      const ctx = nuevo({ refrescarVistas: async (a) => { llamadas.push(a.ids); } });
+      await R.guardarMetricasNuevas([metrica("A1", T0 - 5 * MIN)], new Map());
+      const ts = await caer(ctx, "A1");
+      await R.guardarMetricasNuevas([metrica("A1", ts + 20000, { rebCnt: alCaer })], new Map());
+      const fin = await recuperar(ctx, "A1", ts + S);
+      await R.guardarMetricasNuevas([metrica("A1", fin + 10000, { rebCnt: alVolver })], new Map());
+      await ronda(ctx, fin + S, [apM("A1", 20, { lstUpd: fin + 10000 })]);
+      return { ev: (await eventos())[0], ids: llamadas.at(-1) };
+    }
+    it("un reinicio visto apenas empezó la caída queda en el evento y rearma su vista", async () => {
+      const { ev, ids } = await conReinicio(2, 2);
+      assert.ok(ev.motivosConfirmacion.includes("reinicio"));
+      assert.deepEqual(ev.reinicioAlCaer, { antes: 1, despues: 2 });
+      assert.deepEqual(ids, [ev._id]);
+    });
+    it("un reinicio posterior al comienzo (pudo ser el arreglo) no se toma como motivo", async () => {
+      const { ev } = await conReinicio(1, 2);
+      assert.ok(ev.motivosConfirmacion.includes("reinicio"));
+      assert.equal(ev.reinicioAlCaer, undefined);
+    });
   });
 });

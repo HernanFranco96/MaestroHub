@@ -59,6 +59,32 @@ describe("repos/vistas", { skip: motivoSalto }, () => {
     assert.equal(v.rotulo, "Posible falla de cnMaestro o de su enlace");
   });
 
+  it("no trae de la base los clientes ni las series de la evidencia (un incidente grande frenaba la ronda)", async () => {
+    const mac = "EE:00:00:00:00:01";
+    const _id = `${mac}|1000`;
+    const evidencia = {
+      cambiosDiscretos: [{ campo: "rfFreq", antes: 5180, despues: 5200, ts: 900 }],
+      valores: [{ campo: "cpu", ultimo: 5, estado: "normal", serie: Array.from({ length: 2000 }, (_, i) => ({ ts: i, valor: i })) }],
+      clientes: Array.from({ length: 2000 }, (_, i) => ({ mac: `S${i}`, ultimas: [{ ts: i }] })),
+    };
+    await col("eventos").insertOne({ ...evento(mac), _id, incidenteId: null, episodios: [{ inicioTs: 1000, finTs: null, evidencia }] });
+    const db = mongoose.connection.db;
+    await db.command({ profile: 2 });
+    try {
+      await R.refrescarVistas({ ids: [_id], clientesPorMac: new Map(), ahora: AHORA });
+    } finally {
+      await db.command({ profile: 0 });
+    }
+    const lecturas = await col("system.profile").find({ ns: `${db.databaseName}.eventos`, op: "query" }).toArray();
+    assert.ok(lecturas.length > 0);
+    const mayor = Math.max(...lecturas.map((l) => l.responseLength));
+    assert.ok(mayor < 5000, `una lectura de eventos trajo ${mayor} bytes`);
+    const [v] = await R.leerVistas([_id]);
+    assert.equal(v.motivo.clave, "canal");
+    await col("eventos").deleteOne({ _id });
+    await col("alarmas_vista").deleteOne({ _id });
+  });
+
   it("lista negra sin distinguir mayúsculas: el AP excluido no cuenta en la torre ni en la vista", async () => {
     const n = await R.refrescarVistas({ ids: [INC], clientesPorMac: new Map(), excluidos: new Set([macX.toLowerCase(), macC.toLowerCase()]), ahora: AHORA });
     assert.equal(n, 1);

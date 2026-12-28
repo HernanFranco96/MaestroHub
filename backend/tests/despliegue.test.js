@@ -16,8 +16,8 @@ describe("docker-compose", () => {
   });
   it("el backend limita su heap por debajo de su mem_limit", () => {
     const b = bloque("backend");
-    assert.match(b, /NODE_OPTIONS: "?--max-old-space-size=280"?/);
-    assert.match(b, /mem_limit: 400m/);
+    assert.match(b, /NODE_OPTIONS: "?--max-old-space-size=560"?/);
+    assert.match(b, /mem_limit: 800m/);
   });
 });
 

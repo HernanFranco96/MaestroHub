@@ -4,6 +4,8 @@ import { banda as calcularBanda } from "./estadistica.js";
 const CAMPOS_NUMERICOS = ["cpu", "dlTPut", "ulTPut", "frameDl", "retransDl", "dropCount", "gpsSats"];
 const CAMPOS_SUPERIORES = ["nosta", "clientesOnline"];
 export const CAMPOS_DISCRETOS = ["rfFreq", "chWidth", "txPower", "dfsSts", "gpsSync", "rebCnt", "firmware"];
+// Un cambio discreto coincide con un evento si fue desde 30 min antes de su inicio (reportes y motivo de la vista).
+export const VENTANA_CAMBIOS_MS = 30 * 60000;
 const MUESTRAS_SERIE = 10;
 const MIN_REFERENCIA = 20;
 const FACTOR_IQR = 1.5;

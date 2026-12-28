@@ -37,15 +37,19 @@ export async function unidadDe(id) {
   return id;
 }
 
+// Lo que pesa de un evento y la vista no usa. Sin esto, un incidente de 292 eventos (76 MB) tardaba 12 s en cada ronda y
+// hacía saltear la siguiente.
+const SIN_PESO = { "episodios.evidencia.clientes": 0, "episodios.evidencia.valores.serie": 0, "episodios.evidencia.posterior": 0 };
+
 // La unidad y sus eventos, o null si no existe.
 async function leerUnidad(id) {
   const inc = await col("incidentes").findOne({ _id: id }, { maxTimeMS: MAX_TIME_MS });
   if (inc) {
     const eventos = await col("eventos")
-      .find({ _id: { $in: inc.eventoIds ?? [] } }, { limit: MAX_EVENTOS, maxTimeMS: MAX_TIME_MS }).toArray();
+      .find({ _id: { $in: inc.eventoIds ?? [] } }, { projection: SIN_PESO, limit: MAX_EVENTOS, maxTimeMS: MAX_TIME_MS }).toArray();
     return { unidad: inc, eventos };
   }
-  const ev = await col("eventos").findOne({ _id: id }, { maxTimeMS: MAX_TIME_MS });
+  const ev = await col("eventos").findOne({ _id: id }, { projection: SIN_PESO, maxTimeMS: MAX_TIME_MS });
   return ev ? { unidad: ev, eventos: [ev] } : null;
 }
 

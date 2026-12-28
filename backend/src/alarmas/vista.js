@@ -1,6 +1,8 @@
 // Reglas puras de la «vista» de una alarma (gravedad, tipo, motivo probable).
 // Sin reloj, base ni red: `ahora` entra por parámetro.
 
+import { VENTANA_CAMBIOS_MS } from "../comparador/evidencia.js";
+
 export const GRAVEDADES = ["critica", "alta", "media", "info"];
 
 const VENTANA_TORRE_SIN_CONTACTO_MS = 120000;
@@ -15,8 +17,8 @@ const REGLAS = [
   { clave: "sin_respuesta", texto: "AP sin respuesta", dado: (ev, clase) => (clase === "ap_sin_contacto" ? { valor: null } : null) },
   {
     clave: "reinicio", texto: "El AP se reinició",
-    dado: (ev) => {
-      const c = (ev?.cambiosDiscretos ?? []).find((x) => x.campo === "rebCnt" && Number(x.despues) > Number(x.antes));
+    dado: (ev, _clase, reinicioAlCaer) => {
+      const c = (ev?.cambiosDiscretos ?? []).find((x) => x.campo === "rebCnt" && Number(x.despues) > Number(x.antes)) ?? reinicioAlCaer;
       return c ? { valor: flecha(c) } : null;
     },
   },
@@ -63,9 +65,13 @@ const REGLAS = [
 const SIN_MOTIVO = { clave: "sin_motivo", texto: "Sin motivo visible" };
 export const PRECEDENCIA = [...REGLAS.map((r) => r.clave), SIN_MOTIVO.clave];
 
-export function motivoDe(evidencia, clase) {
+// `inicioTs`: solo cuentan los cambios desde 30 min antes (la evidencia guarda los de unas 3 h); sin él, o en un cambio sin
+// hora, cuentan todos. `reinicioAlCaer` { antes, despues }: reinicio que recién se vio en la primera métrica tras el inicio.
+export function motivoDe(evidencia, clase, { inicioTs = null, reinicioAlCaer = null } = {}) {
+  const reciente = (c) => inicioTs == null || c.ts == null || c.ts >= inicioTs - VENTANA_CAMBIOS_MS;
+  const ev = evidencia ? { ...evidencia, cambiosDiscretos: (evidencia.cambiosDiscretos ?? []).filter(reciente) } : evidencia;
   const senales = REGLAS.map((r) => {
-    const d = r.dado(evidencia, clase);
+    const d = r.dado(ev, clase, reinicioAlCaer);
     return { clave: r.clave, texto: r.texto, ok: d === null, valor: d?.valor ?? null };
   });
   const primera = senales.find((s) => !s.ok);
@@ -167,7 +173,9 @@ export function armarVista({ unidad, eventos, clientesPorMac, apsDeTorre, clasif
   const gravedad = gravedadDe({ clientesAntes, clientesAhora: clientesBase, todaLaTorre, causa, tipo });
 
   // Motivo de cada evento: evidencia del primer episodio (puede faltar).
-  const motivos = eventos.map((e) => motivoDe(e.episodios?.[0]?.evidencia ?? null, e.clase));
+  const motivos = eventos.map((e) => motivoDe(e.episodios?.[0]?.evidencia ?? null, e.clase, {
+    inicioTs: e.episodios?.[0]?.inicioTs ?? e.inicioTs, reinicioAlCaer: e.reinicioAlCaer,
+  }));
   const motivo = motivoDeGrupo(motivos.map((m) => ({ clave: m.clave, texto: m.texto })));
   const representante = motivos.find((m) => m.clave === motivo.clave) ?? motivos[0] ?? motivoDe(null, "caida_clientes");
 

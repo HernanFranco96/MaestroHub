@@ -98,7 +98,7 @@ export async function leerEventoParaConfirmar(id) {
     { _id: id },
     {
       projection: {
-        "episodios.finTs": 1, "episodios.evidencia.valores.campo": 1, "episodios.evidencia.valores.ultimo": 1, "episodios.evidencia.ultimosDiscretos": 1,
+        "episodios.inicioTs": 1, "episodios.finTs": 1, "episodios.evidencia.valores.campo": 1, "episodios.evidencia.valores.ultimo": 1, "episodios.evidencia.ultimosDiscretos": 1,
       },
       maxTimeMS: MAX_TIME_MS,
     },
@@ -232,10 +232,10 @@ export async function guardarBandas(id, inicioEpisodio, resultados) {
   await Evento.collection.updateOne({ _id: id }, { $set: set }, { arrayFilters: [{ "ep.inicioTs": inicioEpisodio, "ep.evidencia": { $exists: true } }] });
 }
 
-export async function guardarConfirmacion(id, finTs, { confirmada, motivos, posterior }) {
+export async function guardarConfirmacion(id, finTs, { confirmada, motivos, posterior, reinicioAlCaer = null }) {
   await Evento.collection.updateOne(
     { _id: id },
-    { $set: { confirmada, motivosConfirmacion: motivos, "episodios.$[ep].evidencia.posterior": posterior } },
+    { $set: { confirmada, motivosConfirmacion: motivos, "episodios.$[ep].evidencia.posterior": posterior, ...(reinicioAlCaer ? { reinicioAlCaer } : {}) } },
     { arrayFilters: [{ "ep.finTs": finTs, "ep.evidencia": { $exists: true } }] },
   );
 }

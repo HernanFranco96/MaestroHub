@@ -19,6 +19,7 @@ const esquema = new mongoose.Schema(
     clientesAlCierre: Number, // sin referencia el evento cierra con los clientes que haya: se guardan y se muestran
     confirmada: Boolean,
     motivosConfirmacion: [String],
+    reinicioAlCaer: mongoose.Schema.Types.Mixed, // { antes, despues } de rebCnt si el AP ya se había reiniciado en la primera métrica tras el inicio
     repeticiones: Number,
     ultimaRepeticionTs: Number, // inicio de la última repetición: "3 veces en 20 min"
     avisoReabre: Boolean, // ya se dio el único aviso de reapertura

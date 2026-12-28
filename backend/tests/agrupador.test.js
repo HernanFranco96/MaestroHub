@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { clasificarRonda } from "../src/comparador/salud.js";
 import { estadoInicialAgrupador, agrupar } from "../src/comparador/agrupador.js";
+import { evaluar, estadoInicial } from "../src/comparador/detector.js";
 import { umbrales as U } from "../src/config/umbrales.js";
 
 const T0 = 1_700_000_000_000;
@@ -370,4 +371,29 @@ describe("C3: eventos con inicio incierto", () => {
     assert.ok(!ap.eventoIds.includes("E9"), "Z no está en la ventana");
   });
 });
+});
+
+describe("incidente de torre con cualquier muestrasSinContacto permitido", () => {
+  for (const muestrasSinContacto of [1, 2, 3, 4, 6, 10]) {
+    it(`${muestrasSinContacto} muestras`, () => {
+      const u = { ...U, muestrasSinContacto };
+      const detectores = {};
+      let agrupador = estadoInicialAgrupador();
+      const abiertos = [];
+      for (let i = 0; i < 26; i++) {
+        const ts = T0 + i * 30000;
+        const cambios = [];
+        for (const mac of ["A", "B", "C"]) {
+          const r = evaluar(detectores[mac] ?? estadoInicial(), { ts, clientes: i < 12 ? 20 : null, enLinea: i < 12, dnTime: null }, u);
+          detectores[mac] = r.estado;
+          for (const cambio of r.cambios) cambios.push({ mac, torre: "T1", eventoId: `${mac}|${cambio.inicioTs}`, cambio });
+        }
+        const g = agrupar(agrupador, cambios, ts, 324, u);
+        agrupador = g.estado;
+        abiertos.push(...g.cambios.filter((c) => c.tipo === "abre"));
+      }
+      assert.equal(abiertos.length, 1);
+      assert.equal(abiertos[0].eventoIds.length, 3);
+    });
+  }
 });

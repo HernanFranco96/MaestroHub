@@ -1,6 +1,6 @@
 // Aplica a la base los cambios del detector para un AP: abre, reabre, reclasifica y cierra.
 // También calcula las bandas (fuera de la ronda) y la confirmación con la primera métrica posterior.
-import { armarEvidencia, calcularBandas, confirmarAlVolver, valoresConBandas } from "../comparador/evidencia.js";
+import { VENTANA_CAMBIOS_MS, armarEvidencia, calcularBandas, confirmarAlVolver, valoresConBandas } from "../comparador/evidencia.js";
 import { dnTimeMs } from "../comparador/detector.js";
 import { VENTANA_INICIO_MS, clientesAlCerrar } from "./clientesEvento.js";
 
@@ -126,9 +126,22 @@ export function crearCambiosEvento({ repos, anillo, logger }) {
     return { tipo: "reclasifica", id: idEvento(ap.mac, cambio.inicioTs), efectivo: true };
   }
 
-  // Solo se consulta la base si la ronda trae un lstUpd posterior a desdeTs. Devuelve si algo cambió.
+  // Un reinicio confirmado al volver pudo ser durante el evento (hasta ser el arreglo). Solo acompaña a la caída si ya estaba
+  // en la primera métrica tras el inicio. Solo el primer episodio: es el que da el motivo de la alarma.
+  async function reinicioAlCaer(mac, doc, episodio) {
+    if (episodio !== doc.episodios[0]) return null;
+    const antes = episodio.evidencia?.ultimosDiscretos?.rebCnt;
+    const m = await repos.leerPrimeraMetricaDesde(mac, episodio.inicioTs);
+    const despues = m?.metricas?.rebCnt;
+    if (!Number.isFinite(antes) || !(despues > antes) || m.lstUpd - episodio.inicioTs > VENTANA_CAMBIOS_MS) return null;
+    return { antes, despues };
+  }
+
+  // Solo se consulta la base si la ronda trae un lstUpd posterior a desdeTs. Devuelve si algo cambió y los eventos cuyo
+  // motivo cambió (su vista ya está cerrada: hay que rearmarla).
   async function revisarConfirmaciones(aps, ts) {
     let cambio = false;
+    const conMotivo = [];
     const porMac = new Map(aps.map((a) => [a.mac, a]));
     for (const p of [...pendientes.values()]) {
       if (ts - p.finTs > CONFIRMA_MS) {
@@ -145,17 +158,19 @@ export function crearCambiosEvento({ repos, anillo, logger }) {
         const doc = await repos.leerEventoParaConfirmar(p.id);
         const episodio = doc?.episodios.find((e) => e.finTs === p.finTs);
         const { confirmada, motivos } = confirmarAlVolver(episodio?.evidencia, metrica);
+        const reinicio = motivos.includes("reinicio") ? await reinicioAlCaer(p.mac, doc, episodio) : null;
         await repos.guardarConfirmacion(p.id, p.finTs, {
-          confirmada, motivos,
+          confirmada, motivos, reinicioAlCaer: reinicio,
           posterior: { lstUpd: metrica.lstUpd, nosta: metrica.nosta ?? null, clientesOnline: metrica.clientesOnline ?? null, metricas: metrica.metricas ?? {} },
         });
         pendientes.delete(p.id);
         cambio = true;
+        if (reinicio) conMotivo.push(p.id);
       } catch (err) {
         logger.error({ err, id: p.id }, "Motor: no se pudo confirmar el evento");
       }
     }
-    return cambio;
+    return { cambio, conMotivo };
   }
 
   return {

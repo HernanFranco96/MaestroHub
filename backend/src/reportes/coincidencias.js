@@ -1,6 +1,6 @@
 // Reporte de coincidencias: ¿el patrón se repite? Compara lo que había en los AP antes de los eventos con lo que
 // había en momentos normales. Una coincidencia no es una causa: nada aquí afirma causalidad.
-import { CAMPOS_DISCRETOS, armarEvidencia, banderas, calcularBandas } from "../comparador/evidencia.js";
+import { CAMPOS_DISCRETOS, VENTANA_CAMBIOS_MS, armarEvidencia, banderas, calcularBandas } from "../comparador/evidencia.js";
 
 export const ZONA = "America/Argentina/Buenos_Aires";
 export const MIN_CASOS = 10;
@@ -11,7 +11,6 @@ export const MAX_PARES = 200;
 export const PRESUPUESTO_CONTROL_MS = 20000;
 export const TOP_APS = 20;
 const HORA_MS = 3600000;
-const VENTANA_CAMBIOS_MS = 30 * 60000; // cambios discretos: desde 30 min antes del inicio, igual para casos y controles
 const MAX_ANTIGUEDAD_METRICA_MS = 30 * 60000;
 const METRICAS_PREVIAS = 40;
 const MAX_INTENTOS = MAX_PARES * 10;

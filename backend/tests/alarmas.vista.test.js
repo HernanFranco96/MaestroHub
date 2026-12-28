@@ -9,6 +9,19 @@ describe("motivoDe", () => {
     assert.equal(m.clave, "reinicio");
     assert.equal(m.senales.find((s) => s.clave === "reinicio").ok, false);
   });
+  it("un cambio de más de 30 min antes del inicio no es motivo", () => {
+    const inicioTs = 10 * 3600000;
+    const con = (min) => motivoDe({ cambiosDiscretos: [{ campo: "rebCnt", antes: 3, despues: 4, ts: inicioTs - min * 60000 }] }, "clientes_en_linea", { inicioTs });
+    assert.equal(con(31).clave, "sin_motivo");
+    assert.ok(con(31).senales.every((s) => s.ok));
+    assert.equal(con(30).clave, "reinicio");
+  });
+  it("reinicio visto al caer: es el motivo aunque la evidencia previa no lo tenga", () => {
+    const m = motivoDe(null, "clientes_en_linea", { reinicioAlCaer: { antes: 1, despues: 2 } });
+    assert.equal(m.clave, "reinicio");
+    assert.equal(m.senales.find((s) => s.clave === "reinicio").valor, "1 → 2");
+    assert.equal(motivoDe(null, "ap_sin_contacto", { reinicioAlCaer: { antes: 1, despues: 2 } }).clave, "sin_respuesta");
+  });
   it("sin_respuesta gana en ap_sin_contacto", () => {
     const m = motivoDe({ cambiosDiscretos: [{ campo: "rebCnt", antes: 3, despues: 4 }] }, "ap_sin_contacto");
     assert.equal(m.clave, "sin_respuesta");

@@ -4,7 +4,7 @@ import { umbrales as umbralesIniciales } from "../config/umbrales.js";
 
 export function estadoInicialAgrupador() {
   return {
-    pendientes: [], // inicios recientes, solo durante la ventana: [{ mac, torre, eventoId, ts }]
+    pendientes: [], // inicios recientes, solo durante la ventana: [{ mac, torre, eventoId, ts, vistoTs }]
     abiertos: [],   // eventoId de eventos de AP abiertos
     inciertos: [],  // eventos abiertos con inicio incierto: [{ eventoId, torre }]; no abren incidente pero se unen al de su torre
     prolongados: [], // eventoId abiertos con sin contacto prolongado: siguen abiertos pero no retienen su incidente
@@ -62,12 +62,13 @@ export function agrupar(estadoPrevio, cambiosConAp, ts, total, umbrales = umbral
       if (!e.inciertos.some((p) => p.eventoId === eventoId)) e.inciertos.push({ eventoId, torre: torre ?? null });
     } else if (cambio.clase !== CLASE_GRADUAL) {
       const tsEv = t === "abre" ? cambio.inicioTs : ts;
-      e.pendientes.push({ mac, torre: torre ?? null, eventoId, ts: tsEv });
+      e.pendientes.push({ mac, torre: torre ?? null, eventoId, ts: tsEv, vistoTs: ts });
     }
   }
 
-  // Los inicios solo se guardan durante el largo de la ventana.
-  e.pendientes = e.pendientes.filter((p) => p.ts >= ts - u.incidenteVentanaMs);
+  // Los inicios solo se guardan durante el largo de la ventana, desde que se vieron: con varias muestras para abrir, el
+  // inicio de un sin contacto ya puede ser más viejo que la ventana. Cuáles van juntos lo decide `ts` (buscarVentana).
+  e.pendientes = e.pendientes.filter((p) => (p.vistoTs ?? p.ts) >= ts - u.incidenteVentanaMs);
   const ordenados = [...e.pendientes].sort((a, b) => a.ts - b.ts);
 
   // Primera ventana (desde cada inicio) que cumple `acepta`; cuenta cada AP una sola vez.

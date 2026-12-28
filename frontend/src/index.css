@@ -71,6 +71,16 @@ table, td, th, output, .numero {
   @apply min-h-11 rounded-lg border border-borde bg-fondo px-2.5 text-sm text-texto hover:border-sin-datos sm:min-h-9;
 }
 
+/* Filtro redondeado que se prende y se apaga (aria-pressed). */
+@utility chip {
+  @apply inline-flex min-h-11 items-center gap-1 rounded-full border border-borde bg-tarjeta px-3 text-sm hover:bg-fondo sm:min-h-8;
+  &[aria-pressed="true"] { @apply border-acento bg-acento text-sobre-acento; }
+}
+/* Fila que queda a la vista al bajar; desde 768 px, porque en el celular taparía media pantalla. */
+@utility barra-fija {
+  @apply bg-fondo py-2 md:sticky md:top-0 md:z-20 md:-mx-4 md:px-4 lg:-mx-6 lg:px-6;
+}
+
 @layer base {
   button:not(:disabled), summary, select, label:has(input[type="checkbox"], input[type="radio"]) {
     cursor: pointer;
@@ -90,6 +100,12 @@ table, td, th, output, .numero {
 .calor-1 { background-color: color-mix(in srgb, var(--color-m-clientes) 14%, var(--color-tarjeta)); }
 .calor-2 { background-color: color-mix(in srgb, var(--color-m-clientes) 28%, var(--color-tarjeta)); }
 .calor-3 { background-color: color-mix(in srgb, var(--color-m-clientes) 46%, var(--color-tarjeta)); }
+
+/* Comparar: al señalar una alarma en la leyenda, las curvas de las demás se atenúan en todos los gráficos. */
+.curva { transition: opacity 150ms; }
+[data-foco] .curva { opacity: 0.15; }
+[data-foco="0"] .curva-0, [data-foco="1"] .curva-1, [data-foco="2"] .curva-2, [data-foco="3"] .curva-3,
+[data-foco="4"] .curva-4, [data-foco="5"] .curva-5, [data-foco="6"] .curva-6, [data-foco="7"] .curva-7 { opacity: 1; }
 
 /* Alarma nueva: tres pulsos lentos del borde. La etiqueta «Nueva» queda aunque se pida menos movimiento. */
 .pulso-nueva {

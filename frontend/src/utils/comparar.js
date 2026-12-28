@@ -208,3 +208,28 @@ export function idsDeUrl(texto) {
   const lista = String(texto ?? "").split(",").map((x) => x.trim()).filter(Boolean);
   return [...new Set(lista)].slice(0, MAX_ALARMAS);
 }
+
+// Lugar (color y trazo) de cada alarma: lo conserva mientras siga elegida, aunque se quiten otras; una nueva toma el primero
+// libre. Devuelve el mismo objeto si no cambió nada.
+export function asignarLugares(previos, ids) {
+  const lugares = Object.fromEntries((ids ?? []).filter((id) => Object.hasOwn(previos ?? {}, id)).map((id) => [id, previos[id]]));
+  const usados = new Set(Object.values(lugares));
+  for (const id of ids ?? []) {
+    if (Object.hasOwn(lugares, id)) continue;
+    let i = 0;
+    while (usados.has(i)) i++;
+    usados.add(i);
+    lugares[id] = i;
+  }
+  const claves = Object.keys(lugares);
+  return previos && claves.length === Object.keys(previos).length && claves.every((k) => previos[k] === lugares[k]) ? previos : lugares;
+}
+
+// De la lista agrupada de alarmas a lo que se puede comparar: eventos de un AP. Una de torre se abre en sus AP.
+export function candidatas(filas) {
+  return (filas ?? []).flatMap((v) => {
+    const comun = { inicioTs: v.inicioTs, causa: v.causa ?? null, estado: v.estado };
+    if (v.alcance === "ap") return v.eventoIds?.[0] ? [{ ...comun, id: v.eventoIds[0], nombre: v.nombre, torre: v.torre ?? null }] : [];
+    return (v.aps ?? []).filter((a) => a.eventoId).map((a) => ({ ...comun, id: a.eventoId, nombre: a.nombre ?? a.mac, torre: v.alcance === "torre" ? v.nombre : null }));
+  });
+}

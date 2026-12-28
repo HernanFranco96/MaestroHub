@@ -34,7 +34,7 @@ export default function AccionesEvento({ base, estado, puedeCerrar, csv, alHecho
 
   const ocupado = trabajando !== null;
   return (
-    <div className="mt-3 bg-fondo py-2 md:sticky md:top-0 md:z-20 md:-mx-4 md:px-4 lg:-mx-6 lg:px-6">
+    <div className="barra-fija mt-3">
       <div className="flex flex-wrap items-center gap-2">
         {puedeReconocer(estado) && (
           <button type="button" className="boton" disabled={ocupado} onClick={() => setDialogo(true)}>

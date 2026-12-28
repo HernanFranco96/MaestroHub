@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  ESTADOS_AP, estadoApsDeUrl, estadoCabeceraAp, filtrarAps, filtrarApsNoc, opcionesFiltro, ordenarApsNoc, ordenSiguiente, paginarAps, resumenCabeceraAp, sortAria,
+  ESTADOS_AP, contarPorEstado, estadoApsDeUrl, estadoCabeceraAp, filtrarAps, filtrarApsNoc, opcionesFiltro, ordenarApsNoc, ordenSiguiente, paginarAps, resumenCabeceraAp, sortAria,
   urlDeEstadoAps,
 } from "./aps.js";
 
@@ -186,4 +186,10 @@ test("estadoCabeceraAp sin el AP en /api/aps (cargando, error o lista negra) usa
   assert.deepEqual(estadoCabeceraAp({ aps: null, mac: "M1", local: LOCAL_EN_LINEA, clientesLocal: 4 }), { estado: "en_linea", clientes: 4, fuente: "local" });
   assert.deepEqual(estadoCabeceraAp({ aps: [], mac: "M1", local: { texto: "Sin contacto" }, clientesLocal: 4 }), { estado: "sin_contacto", clientes: null, fuente: "local" });
   assert.deepEqual(estadoCabeceraAp({ aps: [], mac: "M1", local: { texto: "sin datos" }, clientesLocal: 4 }), { estado: "sin_datos", clientes: null, fuente: "local" });
+});
+
+test("contarPorEstado: todos los estados, en 0 si no hay, y lo desconocido como sin datos", () => {
+  assert.deepEqual(contarPorEstado([{ estado: "alarma" }, { estado: "en_linea" }, { estado: "en_linea" }, { estado: "raro" }, {}]),
+    { alarma: 1, sin_contacto: 0, en_linea: 2, sin_datos: 2 });
+  assert.deepEqual(contarPorEstado(null), { alarma: 0, sin_contacto: 0, en_linea: 0, sin_datos: 0 });
 });

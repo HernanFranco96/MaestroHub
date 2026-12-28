@@ -15,9 +15,6 @@ import { duracion, fechaLocal } from "../utils/evento.js";
 
 // Borde izquierdo con el color de la gravedad (clases completas: Tailwind no ve nombres armados).
 const BORDE = { critica: "border-l-g-critica", alta: "border-l-g-alta", media: "border-l-g-media", info: "border-l-g-info" };
-const CHIP = "inline-flex min-h-11 items-center gap-1 rounded-full border px-3 text-sm sm:min-h-8";
-const CHIP_APAGADO = `${CHIP} border-borde bg-tarjeta hover:bg-fondo`;
-const CHIP_PRENDIDO = `${CHIP} border-acento bg-acento text-sobre-acento`;
 // Campos de «Más filtros» (el buscador `q` va aparte).
 const CLAVES_FORM = ["desde", "hasta", "red", "torre", "mac", "tipo", "causa", "estado"];
 
@@ -89,7 +86,7 @@ function SelectorRed({ redes, elegir, abrirMasFiltros }) {
   const alClic = () => (redes.length ? setAbierto((a) => !a) : abrirMasFiltros());
   return (
     <div ref={caja} className="relative">
-      <button type="button" onClick={alClic} aria-expanded={redes.length ? abierto : undefined} aria-controls={abierto ? id : undefined} className={CHIP_APAGADO}>
+      <button type="button" onClick={alClic} aria-expanded={redes.length ? abierto : undefined} aria-controls={abierto ? id : undefined} className="chip">
         Red: todas<ChevronDown aria-hidden="true" size={14} />
       </button>
       {abierto && (
@@ -283,14 +280,14 @@ export default function Alarmas() {
           const prendido = atajos.has(a.clave);
           const n = a.sinCantidad ? null : prendido ? vista?.total : cantidades[a.clave];
           return (
-            <button key={a.clave} type="button" aria-pressed={prendido} onClick={() => alternarAtajo(a.clave)} className={prendido ? CHIP_PRENDIDO : CHIP_APAGADO}>
+            <button key={a.clave} type="button" aria-pressed={prendido} onClick={() => alternarAtajo(a.clave)} className="chip">
               {a.etiqueta}
               {Number.isFinite(n) && <span className="numero opacity-75">{n}</span>}
             </button>
           );
         })}
         {filtros.red ? (
-          <button type="button" onClick={() => irA(atajos, { ...filtros, red: "", pagina: 1 })} className={CHIP_PRENDIDO} aria-label={`Quitar el filtro de red ${filtros.red}`}>
+          <button type="button" onClick={() => irA(atajos, { ...filtros, red: "", pagina: 1 })} className="chip border-acento! bg-acento! text-sobre-acento" aria-label={`Quitar el filtro de red ${filtros.red}`}>
             Red: {filtros.red}<X aria-hidden="true" size={14} />
           </button>
         ) : (

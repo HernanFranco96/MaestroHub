@@ -1,7 +1,8 @@
 /* Tema claro "Vigía ePMP" (estilo B). Los colores viven aquí y se usan por nombre (bg-fondo, text-secundario...).
    Las pruebas de src/utils/contraste.test.js leen este archivo y comprueban el contraste.
    Los colores base (critico, atencion, normal) son para relleno, borde e ícono; para texto usar los "-texto". */
-@theme {
+/* static: Tailwind descarta las variables que no ve escritas enteras, y las de Comparar se arman en código (alarma-${n}). */
+@theme static {
   --color-fondo: #F1F5F9;
   --color-tarjeta: #FFFFFF;
   --color-borde: #D8E0EA;

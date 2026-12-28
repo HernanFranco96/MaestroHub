@@ -1,15 +1,14 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { AlertOctagon, Loader2, Plus, X } from "lucide-react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import Ayuda from "../componentes/Ayuda.jsx";
-import Etiqueta from "../componentes/Etiqueta.jsx";
 import { useMovimientoReducido } from "../hooks/useMovimientoReducido.js";
 import { pedirJson, useApi } from "../hooks/useApi.js";
 import { CAUSAS, etiquetaCausa } from "../utils/alarma.js";
-import { MAX_COMPARAR, POR_PAGINA, queryApi, urlComparar } from "../utils/alarmas.js";
+import { MAX_COMPARAR, POR_PAGINA, filtrosDeUrl, paramsDeAtajos, urlComparar } from "../utils/alarmas.js";
 import {
-  DISCRETOS_COMPARAR, PARAMETROS_COMPARAR, colorAlarma, ejeComparar, idsDeUrl, idsPorPedir, marcasDiscretas, trazoAlarma, vistaParametro,
+  DISCRETOS_COMPARAR, PARAMETROS_COMPARAR, asignarLugares, candidatas, colorAlarma, ejeComparar, idsDeUrl, idsPorPedir, marcasDiscretas, trazoAlarma, vistaParametro,
 } from "../utils/comparar.js";
 import { fechaLocal } from "../utils/evento.js";
 import { formatoValor } from "../utils/metricas.js";
@@ -66,92 +65,99 @@ function ticksEje({ desde, hasta }) {
   return out;
 }
 
-// Quita/agrega alarmas. El borrador vive aquí; la lista sale de GET /api/alarmas con los mismos parámetros que la pantalla Alarmas.
-function Buscador({ elegidas, lleno, agregar }) {
+// Elegir alarmas sin salir de la pantalla: arranca con las más recientes y busca mientras se escribe (mismo buscador que Alarmas).
+const ESPERA_MS = 350;
+function Selector({ elegidas, lleno, agregar, quitar }) {
   const base = useId();
-  const [borrador, setBorrador] = useState({ mac: "", torre: "", desde: "", causa: "" });
-  const [filtros, setFiltros] = useState(null);
-  const { datos, error, cargando, reintentar } = useApi(filtros ? `/api/alarmas${queryApi(filtros)}` : null);
-  const poner = (k) => (e) => setBorrador((b) => ({ ...b, [k]: e.target.value }));
+  const [ahora] = useState(() => Date.now());
+  const [texto, setTexto] = useState("");
+  const [filtros, setFiltros] = useState(() => ({ ...filtrosDeUrl(""), pagina: 1 }));
+  useEffect(() => {
+    const t = setTimeout(() => setFiltros((f) => (f.q === texto.trim() ? f : { ...f, q: texto.trim() })), ESPERA_MS);
+    return () => clearTimeout(t);
+  }, [texto]);
+  const { datos: nuevos, error, cargando, reintentar } = useApi(`/api/alarmas?${paramsDeAtajos(new Set(), filtros, ahora)}`);
+  // Mientras llega la búsqueda nueva se ve la anterior: la lista no parpadea con cada letra.
+  const [previos, setPrevios] = useState(null);
+  if (nuevos && nuevos !== previos) setPrevios(nuevos);
+  const datos = nuevos ?? (error ? null : previos);
+  const lista = useMemo(() => candidatas(datos?.filas), [datos]);
+  const recorte = datos && (Number.isFinite(datos.total) ? datos.total > datos.filas.length : datos.filas.length >= POR_PAGINA);
   return (
-    <div className="mt-3 tarjeta p-3">
-      <form onSubmit={(e) => { e.preventDefault(); setFiltros({ ...borrador, hasta: borrador.desde }); }} aria-label="Buscar alarmas" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div>
-          <label htmlFor={`${base}-mac`} className="text-sm text-secundario">AP (MAC)</label>
-          <input id={`${base}-mac`} className="campo mt-1 block w-full" value={borrador.mac} onChange={poner("mac")} maxLength={17} placeholder="AA:BB:CC:DD:EE:FF" />
+    <section aria-label="Elegir alarmas" className="mt-3 tarjeta p-3">
+      <form role="search" onSubmit={(e) => { e.preventDefault(); setFiltros((f) => ({ ...f, q: texto.trim() })); }} className="flex flex-wrap items-end gap-3">
+        <div className="min-w-56 flex-1">
+          <label htmlFor={`${base}-q`} className="text-sm text-secundario">Buscar AP, torre o MAC</label>
+          <input id={`${base}-q`} type="search" maxLength={64} autoComplete="off" className="campo mt-1 block w-full" value={texto} onChange={(e) => setTexto(e.target.value)} />
         </div>
         <div>
-          <label htmlFor={`${base}-torre`} className="text-sm text-secundario">Torre</label>
-          <input id={`${base}-torre`} className="campo mt-1 block w-full" value={borrador.torre} onChange={poner("torre")} />
-        </div>
-        <div>
-          <label htmlFor={`${base}-desde`} className="text-sm text-secundario">Día</label>
-          <input id={`${base}-desde`} type="date" className="campo mt-1 block w-full" value={borrador.desde} onChange={poner("desde")} />
+          <label htmlFor={`${base}-dia`} className="text-sm text-secundario">Día</label>
+          <input id={`${base}-dia`} type="date" className="campo mt-1 block" value={filtros.desde} onChange={(e) => setFiltros((f) => ({ ...f, desde: e.target.value, hasta: e.target.value }))} />
         </div>
         <div>
           <label htmlFor={`${base}-causa`} className="text-sm text-secundario">Clasificación</label>
-          <select id={`${base}-causa`} className="campo mt-1 block w-full" value={borrador.causa} onChange={poner("causa")}>
+          <select id={`${base}-causa`} className="campo mt-1 block" value={filtros.causa} onChange={(e) => setFiltros((f) => ({ ...f, causa: e.target.value }))}>
             <option value="">Todas</option>
             {CAUSAS.map((c) => <option key={c.clave} value={c.clave}>{c.etiqueta}</option>)}
           </select>
         </div>
-        <div className="sm:col-span-2 lg:col-span-4">
-          <button type="submit" className={`boton-principal`}>Buscar</button>
-        </div>
       </form>
-      {filtros && error && (
+      {error && (
         <div role="alert" className="mt-3 text-sm">
           <p className="flex items-center gap-2 text-critico-texto"><AlertOctagon aria-hidden="true" size={16} />No se pudo buscar: {error.message}</p>
-          <button type="button" onClick={reintentar} className={`mt-2 boton`}>Reintentar</button>
+          <button type="button" onClick={reintentar} className="mt-2 boton">Reintentar</button>
         </div>
       )}
-      {filtros && cargando && <p role="status" className="mt-3 flex items-center gap-2 text-sm text-secundario"><Loader2 aria-hidden="true" size={14} className="animate-spin" />Buscando</p>}
-      {filtros && datos && datos.filas.length > 0 && (
-        <p role="status" className="mt-3 text-sm text-secundario">
-          {Number.isFinite(datos.total) ? `${datos.total} ${datos.total === 1 ? "alarma" : "alarmas"}` : `${datos.filas.length} alarmas`}
-          {(Number.isFinite(datos.total) ? datos.total > datos.filas.length : datos.filas.length >= POR_PAGINA) && `; se muestran las ${datos.filas.length} más recientes. Afina la búsqueda para ver el resto.`}
-        </p>
-      )}
-      {filtros && datos && (
-        <ul className="mt-3 divide-y divide-borde text-sm" aria-label="Resultados">
-          {datos.filas.length === 0 && <li className="py-2 text-secundario">Ninguna alarma coincide.</li>}
-          {datos.filas.map((f) => {
-            const ya = elegidas.includes(f.id);
+      <p role="status" className="mt-3 flex min-h-5 items-center gap-2 text-sm text-secundario">
+        {cargando ? <><Loader2 aria-hidden="true" size={14} className="animate-spin" />Buscando</>
+          : lleno ? `Ya hay ${MAX_COMPARAR}, el máximo: quita una para agregar otra.`
+            : datos && (lista.length === 0 ? "Ninguna alarma coincide." : `Las más recientes primero.${recorte ? " Hay más: afina la búsqueda para verlas." : ""}`)}
+      </p>
+      {lista.length > 0 && (
+        <ul className="mt-1 max-h-80 divide-y divide-borde overflow-y-auto rounded-lg border border-borde text-sm" aria-label="Resultados">
+          {lista.map((c) => {
+            const ya = elegidas.includes(c.id);
             return (
-              <li key={f.id} className="flex flex-wrap items-center justify-between gap-2 py-1">
-                <span className="min-w-0 break-words">
-                  <span className="font-medium">{f.nombre ?? f.mac}</span> <span className="numero text-secundario">{fechaLocal(f.inicioTs).slice(0, 16)}</span>
-                  <span className="text-secundario"> · {etiquetaCausa(f.causa) ?? "Sin clasificar"}</span>
-                </span>
-                <button type="button" disabled={ya || lleno} onClick={() => agregar(f.id)} className={`boton disabled:opacity-50`}>{ya ? "Ya está" : "Agregar"}</button>
+              <li key={c.id}>
+                <label className={`flex min-h-11 items-center gap-3 px-3 py-1 hover:bg-fondo ${!ya && lleno ? "opacity-50" : ""}`}>
+                  <input type="checkbox" className="size-5 shrink-0" checked={ya} disabled={!ya && lleno} onChange={() => (ya ? quitar(c.id) : agregar(c.id))} />
+                  <span className="min-w-0 flex-1 break-words"><span className="font-medium">{c.nombre}</span>{c.torre && <span className="text-secundario"> · {c.torre}</span>}</span>
+                  <span className="text-xs text-secundario max-sm:hidden">{etiquetaCausa(c.causa) ?? "Sin clasificar"}</span>
+                  <span className="numero shrink-0 text-xs text-secundario">{fechaLocal(c.inicioTs).slice(0, 16)}</span>
+                </label>
               </li>
             );
           })}
         </ul>
       )}
-    </div>
+    </section>
   );
 }
 
-// Una fila de la leyenda general: color (y trazo), AP y fecha, clasificación, quitar.
-function ItemLeyenda({ i, id, info, quitar, reintentar }) {
+const Trazo = ({ i, ancho = 18 }) => (
+  <svg aria-hidden="true" width={ancho} height="6" className="shrink-0"><line x1="0" y1="3" x2={ancho} y2="3" stroke={colorAlarma(i)} strokeWidth="3" strokeDasharray={trazoAlarma(i)} /></svg>
+);
+
+// Una alarma de la leyenda: color (y trazo), AP y fecha, clasificación, quitar. Señalarla la destaca en todos los gráficos.
+function ItemLeyenda({ i, id, info, quitar, reintentar, destacar }) {
   const a = info?.datos;
-  const color = colorAlarma(i);
   const nombre = a ? nombreAlarma(a) : id;
   const causa = a ? etiquetaCausa(a.clasificacion?.causa) : null;
+  const si = () => destacar(i);
+  const no = () => destacar(null);
   return (
-    <li className="flex min-w-0 items-center gap-2 rounded-lg border border-borde px-2 py-1 text-sm">
-      <svg aria-hidden="true" width="28" height="8" className="shrink-0"><line x1="0" y1="4" x2="28" y2="4" stroke={color} strokeWidth="3" strokeDasharray={trazoAlarma(i)} /></svg>
+    <li onPointerEnter={si} onPointerLeave={no} onFocus={si} onBlur={no}
+      className="flex min-w-0 items-center gap-2 rounded-lg border border-borde bg-tarjeta pl-2 text-sm hover:border-sin-datos">
+      <Trazo i={i} ancho={24} />
       <span className="min-w-0 break-words">
-        {a && <Link to={`/alarmas/${encodeURIComponent(id)}`} className="font-medium underline underline-offset-2">{nombre}</Link>}
-        {!a && <span className="font-medium">{nombre}</span>}
+        {a ? <Link to={`/alarmas/${encodeURIComponent(id)}`} className="font-medium underline underline-offset-2">{nombre}</Link> : <span className="break-all font-medium">{nombre}</span>}
+        {causa && <span className="text-xs text-secundario"> · {causa}</span>}
         {(info?.estado === "cargando" || !info) && <span className="text-secundario"> · cargando</span>}
         {info?.estado === "no_encontrada" && <span className="text-critico-texto"> · no encontrada</span>}
         {info?.estado === "error" && <span className="text-critico-texto"> · no se pudo cargar <button type="button" onClick={() => reintentar(id)} className="underline">Reintentar</button></span>}
       </span>
-      {a && <Etiqueta tono={causa ? "atencion" : "neutro"}>{causa ?? "Sin clasificar"}</Etiqueta>}
-      <button type="button" onClick={() => quitar(id)} aria-label={`Quitar ${nombre}`}
-        className="ml-auto inline-flex min-h-11 min-w-11 items-center justify-center rounded text-secundario hover:text-texto sm:min-h-8 sm:min-w-8"><X aria-hidden="true" size={16} /></button>
+      <button type="button" onClick={() => { no(); quitar(id); }} aria-label={`Quitar ${nombre}`}
+        className="ml-auto inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-secundario hover:text-texto sm:min-h-8 sm:min-w-8"><X aria-hidden="true" size={16} /></button>
     </li>
   );
 }
@@ -176,10 +182,10 @@ function TooltipComparar({ active, payload, label, nombres, formato }) {
 const AYUDA_REAL = "Valores tal como los guarda cada alarma. El minuto 0 es el inicio de la caída; las lecturas de 5 min se dibujan como escalones, sin inventar valores entre una y otra.";
 const AYUDA_RELATIVA = "Cada curva se mide contra lo habitual de su propia alarma: la mediana de las 6 h anteriores a la caída. Si esa mediana es 0 o no hay datos, la curva figura sin referencia y no se dibuja.";
 
-function GraficoParametro({ parametro, vista, modo, items, eje, reducido }) {
+const GraficoParametro = memo(function GraficoParametro({ parametro, vista, modo, items, eje, reducido }) {
   const relativo = modo === "relativo";
   const unidadCorta = vista.unidad === "% de lo habitual" ? "%" : vista.unidad;
-  const nombres = items.map(({ a, i }, j) => ({ clave: `s${j}`, nombre: nombreAlarma(a), color: colorAlarma(i), trazo: trazoAlarma(i) }));
+  const nombres = items.map(({ a, i }, j) => ({ clave: `s${j}`, nombre: nombreAlarma(a), color: colorAlarma(i), trazo: trazoAlarma(i), i }));
   const hayDatos = vista.series.some((s) => s.dibujada) && vista.filas.some((f) => nombres.some((n) => f[n.clave] !== null));
   const escalon = parametro.escalon !== undefined;
   const referencia = relativo ? (parametro.modoRelativo === "porcentaje" ? 100 : 0) : null;
@@ -197,10 +203,11 @@ function GraficoParametro({ parametro, vista, modo, items, eje, reducido }) {
           <Ayuda texto={`${relativo ? AYUDA_RELATIVA : AYUDA_REAL}${parametro.id === "snr" || parametro.id === "rssi" ? " Es la mediana de los clientes en línea." : ""}`} />
         </h2>
       </div>
+      {/* La leyenda queda fija arriba; en el celular no, así que ahí cada gráfico repite la suya. Siempre se dice cuál falta. */}
       <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
         {items.map(({ a, i }, j) => (
-          <li key={a.id} className="flex items-center gap-1">
-            <svg aria-hidden="true" width="18" height="6"><line x1="0" y1="3" x2="18" y2="3" stroke={colorAlarma(i)} strokeWidth="3" strokeDasharray={trazoAlarma(i)} /></svg>
+          <li key={a.id} className={`flex items-center gap-1 ${vista.series[j].dibujada ? "md:hidden" : ""}`}>
+            <Trazo i={i} />
             <span className={vista.series[j].dibujada ? "" : "text-secundario"}>{nombreAlarma(a)}{!vista.series[j].dibujada && <span className="text-critico-texto"> · sin referencia</span>}</span>
           </li>
         ))}
@@ -220,7 +227,7 @@ function GraficoParametro({ parametro, vista, modo, items, eje, reducido }) {
               <ReferenceLine x={0} stroke="var(--color-texto)" strokeDasharray="4 3" label={{ value: "caída", position: "top", fill: "var(--color-texto)", fontSize: 12 }} />
               {referencia !== null && <ReferenceLine y={referencia} stroke="var(--color-sin-datos)" strokeDasharray="2 4" />}
               {nombres.map((n, j) => vista.series[j].dibujada && (
-                <Line key={n.clave} dataKey={n.clave} name={n.nombre} type={escalon ? "stepAfter" : "linear"} stroke={n.color} strokeWidth={2} strokeDasharray={n.trazo}
+                <Line key={n.clave} className={`curva curva-${n.i}`} dataKey={n.clave} name={n.nombre} type={escalon ? "stepAfter" : "linear"} stroke={n.color} strokeWidth={2} strokeDasharray={n.trazo}
                   connectNulls={false} isAnimationActive={!reducido}
                   dot={(p) => (p.value !== null && p.value !== undefined && vista.filas[p.index - 1]?.[n.clave] == null && vista.filas[p.index + 1]?.[n.clave] == null
                     ? <circle key={p.index} cx={p.cx} cy={p.cy} r={3} fill={n.color} /> : <g key={p.index} />)}
@@ -232,7 +239,7 @@ function GraficoParametro({ parametro, vista, modo, items, eje, reducido }) {
       )}
     </section>
   );
-}
+});
 
 // Cambios de frecuencia, potencia, GPS y reinicios del AP sobre la línea de tiempo de cada alarma.
 function Discretos({ items, eje }) {
@@ -248,7 +255,7 @@ function Discretos({ items, eje }) {
       <ul className="mt-2 space-y-2">
         {filas.map(({ a, i, marcas }) => (
           <li key={a.id} className="text-xs">
-            <p className="flex items-center gap-1"><svg aria-hidden="true" width="18" height="6"><line x1="0" y1="3" x2="18" y2="3" stroke={colorAlarma(i)} strokeWidth="3" strokeDasharray={trazoAlarma(i)} /></svg>{nombreAlarma(a)}</p>
+            <p className="flex items-center gap-1"><Trazo i={i} />{nombreAlarma(a)}</p>
             <svg viewBox="0 0 1000 24" preserveAspectRatio="none" className="mt-1 h-6 w-full" role="img"
               aria-label={marcas.length ? `${marcas.length} cambios en la ventana` : "Sin cambios en la ventana"}>
               <line x1="0" x2="1000" y1="12" y2="12" stroke="var(--color-borde)" strokeWidth="2" />
@@ -275,10 +282,16 @@ export default function Comparar() {
   const [buscando, setBuscando] = useState(false);
   const irA = (lista) => navegar(urlComparar(lista), { replace: true });
 
-  // El color de cada alarma sale de su lugar en la URL, también en los gráficos (aunque otra no se haya encontrado).
+  // Color y trazo de cada alarma: fijos mientras siga elegida, aunque se quiten otras.
+  const [lugaresPrevios, setLugares] = useState(null);
+  const lugares = asignarLugares(lugaresPrevios, ids);
+  if (lugares !== lugaresPrevios) setLugares(lugares);
+  const [foco, setFoco] = useState(null);
+  const quitar = (q) => irA(ids.filter((x) => x !== q));
+  const eligiendo = buscando || ids.length === 0; // sin nada elegido no hay otra cosa para hacer acá
   const items = useMemo(
-    () => ids.flatMap((id, i) => (estado[id]?.estado === "lista" ? [{ a: estado[id].datos, i }] : [])),
-    [ids, estado],
+    () => ids.flatMap((id) => (estado[id]?.estado === "lista" ? [{ a: estado[id].datos, i: lugares[id] }] : [])),
+    [ids, estado, lugares],
   );
   const lista = useMemo(() => items.map((x) => x.a), [items]);
   const eje = useMemo(() => ejeComparar(lista), [lista]);
@@ -305,29 +318,29 @@ export default function Comparar() {
             })}
           </div>
           <Ayuda texto="Predeterminado: Clientes comparado con lo habitual (% de lo habitual) y el resto en valores reales. Los otros dos modos valen para todos los gráficos." />
-          <button type="button" aria-expanded={buscando} disabled={ids.length >= MAX_COMPARAR} onClick={() => setBuscando((b) => !b)} className={`boton disabled:opacity-50`}>
-            <Plus aria-hidden="true" size={16} />Agregar alarma
+          <button type="button" aria-expanded={eligiendo} onClick={() => setBuscando((b) => !b)} className={ids.length === 0 ? "hidden" : "boton"}>
+            {buscando ? <X aria-hidden="true" size={16} /> : <Plus aria-hidden="true" size={16} />}{buscando ? "Listo" : "Agregar o quitar"}
           </button>
         </div>
       </div>
       <p className="mt-1 text-sm text-secundario">Curvas alineadas en la caída (minuto 0), de −6 h a +1 h después de la recuperación más larga. Hasta {MAX_COMPARAR} alarmas.</p>
 
-      {buscando && <Buscador elegidas={ids} lleno={ids.length >= MAX_COMPARAR} agregar={(id) => irA([...ids, id])} />}
+      {eligiendo && <Selector elegidas={ids} lleno={ids.length >= MAX_COMPARAR} agregar={(id) => { setBuscando(true); irA([...ids, id]); }} quitar={quitar} />}
 
       {ids.length === 0 ? (
         <p className="mt-4 tarjeta p-4 text-secundario">
-          No hay alarmas elegidas. Usa Agregar alarma o elígelas desde <Link to="/alarmas" className="underline underline-offset-2">Alarmas</Link>.
+          Marca dos o más alarmas de la lista para ver sus curvas juntas. También puedes elegirlas desde <Link to="/alarmas" className="underline underline-offset-2">Alarmas</Link>.
         </p>
       ) : (
         <>
-          <ul aria-label="Alarmas comparadas" className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-2">
-            {ids.map((id, i) => <ItemLeyenda key={id} i={i} id={id} info={estado[id]} quitar={(q) => irA(ids.filter((x) => x !== q))} reintentar={reintentar} />)}
+          <ul aria-label="Alarmas comparadas" className="barra-fija mt-2 flex flex-col gap-2 md:flex-row md:flex-wrap">
+            {ids.map((id) => <ItemLeyenda key={id} i={lugares[id]} id={id} info={estado[id]} quitar={quitar} reintentar={reintentar} destacar={setFoco} />)}
           </ul>
           {lista.length === 0 && ids.some((id) => estado[id]?.estado !== "no_encontrada" && estado[id]?.estado !== "error") && (
             <p role="status" className="mt-4 flex items-center gap-2 text-secundario"><Loader2 aria-hidden="true" size={16} className="animate-spin" />Cargando</p>
           )}
           {lista.length > 0 && (
-            <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
+            <div data-foco={foco ?? undefined} className="mt-1 grid grid-cols-1 gap-3 lg:grid-cols-2">
               {vistas.map(({ p, modo, vista }) => <GraficoParametro key={p.id} parametro={p} vista={vista} modo={modo} items={items} eje={eje} reducido={reducido} />)}
               <div className="lg:col-span-2"><Discretos items={items} eje={eje} /></div>
             </div>

@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
-  ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, ClipboardList, ExternalLink, ListFilter, Loader2, MoreHorizontal, RefreshCw, Search,
+  ArrowDown, ArrowDownUp, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, ClipboardList, ExternalLink, ListFilter, Loader2, MoreHorizontal, RefreshCw, Search,
 } from "lucide-react";
 import Ayuda from "../componentes/Ayuda.jsx";
 import { ErrorArmarPedido } from "../componentes/BotonPedido.jsx";
@@ -12,7 +12,7 @@ import EstadoApNoc from "../componentes/EstadoApNoc.jsx";
 import { useApi } from "../hooks/useApi.js";
 import { usePedido } from "../hooks/usePedido.js";
 import {
-  COLUMNAS_APS, ESTADOS_AP, estadoApsDeUrl, filtrarApsNoc, opcionesFiltro, ordenarApsNoc, ordenSiguiente, paginarAps, sortAria, urlDeEstadoAps,
+  COLUMNAS_APS, ESTADOS_AP, contarPorEstado, estadoApsDeUrl, filtrarApsNoc, opcionesFiltro, ordenarApsNoc, ordenSiguiente, paginarAps, sortAria, urlDeEstadoAps,
 } from "../utils/aps.js";
 import { rangoPeriodo } from "../utils/periodo.js";
 import { miles } from "../utils/resumenReportes.js";
@@ -83,7 +83,7 @@ function MenuFila({ ap, ocupado, armar }) {
   return (
     <>
       <button ref={boton} type="button" popoverTarget={id} aria-label={`Acciones de ${nombre}`}
-        className="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-borde hover:bg-fondo sm:min-h-8 sm:min-w-8">
+        className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-borde hover:bg-fondo sm:min-h-8 sm:min-w-8">
         {ocupado ? <Loader2 aria-hidden="true" size={16} className="animate-spin" /> : <MoreHorizontal aria-hidden="true" size={16} />}
       </button>
       <div ref={menu} id={id} popover="auto" aria-label={`Acciones de ${nombre}`}
@@ -102,7 +102,6 @@ function Filtros({ estado, lista, cambiar }) {
   const idQ = useId();
   const idRed = useId();
   const idTorre = useId();
-  const idEstado = useId();
   // Un valor de la URL que ya no está en los datos se sigue mostrando, para que el filtro activo no quede oculto.
   const conActual = (opciones, actual) => (actual && !opciones.includes(actual) ? [actual, ...opciones] : opciones);
   const redes = conActual(opcionesFiltro(lista, "red"), estado.red);
@@ -133,14 +132,38 @@ function Filtros({ estado, lista, cambiar }) {
           {torres.map((t) => <option key={t} value={t}>{t}</option>)}
         </select>
       </div>
-      <div>
-        <label htmlFor={idEstado} className="block text-sm text-secundario">Estado</label>
-        <select id={idEstado} value={estado.estado} onChange={(e) => cambiar({ estado: e.target.value })} className={`campo mt-1`}>
-          <option value="">Todos</option>
-          {ESTADOS_AP.map((e) => <option key={e.clave} value={e.clave}>{e.texto}</option>)}
-        </select>
-      </div>
       {hayFiltro && <button type="button" className="boton" onClick={() => cambiar({ q: "", red: "", torre: "", estado: "" })}>Limpiar filtros</button>}
+    </div>
+  );
+}
+
+// Un contador por estado, que además filtra. Cuentan lo que dejan pasar los otros filtros; apretar el prendido lo quita.
+function Estados({ conteo, elegido, elegir }) {
+  const total = Object.values(conteo).reduce((s, n) => s + n, 0);
+  return (
+    <div role="group" aria-label="Filtrar por estado" className="mt-3 flex flex-wrap gap-2">
+      {[{ clave: "", texto: "Todos", n: total }, ...ESTADOS_AP.map((e) => ({ ...e, n: conteo[e.clave] }))].map((e) => (
+        <button key={e.clave} type="button" aria-pressed={elegido === e.clave} onClick={() => elegir(elegido === e.clave ? "" : e.clave)} className="chip">
+          {e.texto}<span className="numero opacity-75">{miles(e.n)}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// En el celular no hay encabezados que ordenen: una lista hace lo mismo.
+function OrdenCelular({ estado, cambiar }) {
+  const id = useId();
+  const valor = estado.columna ? `${estado.columna}|${estado.sentido}` : "";
+  return (
+    <div className="mt-2 flex items-center gap-2 text-sm md:hidden">
+      <ArrowDownUp aria-hidden="true" size={16} className="text-secundario" />
+      <label htmlFor={id} className="text-secundario">Ordenar</label>
+      <select id={id} value={valor} className="campo flex-1"
+        onChange={(e) => { const [columna, sentido] = e.target.value.split("|"); cambiar({ columna: columna || null, sentido: sentido ?? "asc" }); }}>
+        <option value="">Con alarma primero</option>
+        {["asc", "desc"].flatMap((s) => COLUMNAS_APS.map((c) => <option key={`${c.clave}|${s}`} value={`${c.clave}|${s}`}>{c.texto} {s === "asc" ? "↑" : "↓"}</option>))}
+      </select>
     </div>
   );
 }
@@ -180,9 +203,11 @@ export default function APs() {
   const { pedido, ocupado, cerrar, deAp } = usePedido({ rango, red: "", aps: api.datos ?? undefined });
 
   const { q, red, torre, estado: est, columna, sentido } = estado;
+  const sinEstado = useMemo(() => filtrarApsNoc(lista, { q, red, torre }), [lista, q, red, torre]);
+  const conteo = useMemo(() => contarPorEstado(sinEstado), [sinEstado]);
   const ordenadas = useMemo(
-    () => ordenarApsNoc(filtrarApsNoc(lista, { q, red, torre, estado: est }), { columna, sentido }),
-    [lista, q, red, torre, est, columna, sentido],
+    () => ordenarApsNoc(filtrarApsNoc(sinEstado, { estado: est }), { columna, sentido }),
+    [sinEstado, est, columna, sentido],
   );
   const p = paginarAps(ordenadas, estado.pagina);
 
@@ -202,8 +227,11 @@ export default function APs() {
         <div className="mt-3"><CargaApi {...api} queEs="La lista de AP" /></div>
       ) : (
         <>
+          <Estados conteo={conteo} elegido={est} elegir={(e) => cambiar({ estado: e })} />
           <Filtros estado={estado} lista={lista} cambiar={cambiar} />
-          <p role="status" className="mt-2 text-sm text-secundario">
+          <OrdenCelular estado={estado} cambiar={cambiar} />
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4">
+          <p role="status" className="text-sm text-secundario">
             <span className="numero">{miles(ordenadas.length)}</span> de <span className="numero">{miles(lista.length)}</span> AP
             {p.paginas > 1 && <> · se muestran del <span className="numero">{p.desde}</span> al <span className="numero">{p.hasta}</span></>}
             {armando && <> · armando el pedido de {armando.nombre || armando.mac}…</>}
@@ -216,6 +244,7 @@ export default function APs() {
               </button>
             </p>
           )}
+          </div>
           <AvisoActualizacion errorRecarga={api.errorRecarga} actualizadoTs={horaDatos} className="mt-1" />
           <ErrorArmarPedido pedido={pedido} cerrar={cerrar} className="mt-2" />
           {ordenadas.length === 0 ? (
@@ -223,32 +252,33 @@ export default function APs() {
           ) : (
             <>
               <div className="mt-2 overflow-x-auto tarjeta">
-                <table className="w-full min-w-[60rem] border-collapse text-sm">
+                <table className="w-full border-collapse text-sm max-md:block md:min-w-[60rem]">
                   <caption className="solo-lector">AP ePMP; los encabezados ordenan la tabla</caption>
-                  <thead>
+                  <thead className="max-md:hidden">
                     <tr className="text-left text-secundario">
                       {COLUMNAS_APS.map((c) => <Encabezado key={c.clave} col={c} orden={estado} ordenar={ordenar} />)}
                       <th scope="col" className="px-2 py-1 font-normal"><span className="solo-lector">Acciones</span></th>
                     </tr>
                   </thead>
-                  <tbody>
+                  {/* En el celular cada AP es una tarjeta: la misma tabla, reacomodada con grid. */}
+                  <tbody className="max-md:block">
                     {p.filas.map((a) => (
-                      <tr key={a.mac} className="border-t border-borde hover:bg-fondo">
+                      <tr key={a.mac} className="border-t border-borde hover:bg-fondo max-md:grid max-md:grid-cols-[1fr_auto_2.75rem] max-md:items-center max-md:gap-x-2 max-md:p-2">
                         <th scope="row" className="px-2 py-1 text-left font-normal">
                           <Link to={`/ap/${encodeURIComponent(a.mac)}`} className="inline-flex min-h-11 flex-col justify-center font-medium underline underline-offset-2 sm:min-h-0">
                             {a.nombre || a.mac}
                           </Link>
                           {a.nombre && <span className="numero block text-xs text-secundario">{a.mac}</span>}
                         </th>
-                        <td className="px-2 py-1"><EstadoApNoc estado={a.estado} /></td>
-                        <td className="numero px-2 py-1 text-right">{Number.isFinite(a.clientes) ? miles(a.clientes) : <span className="text-secundario">sin dato</span>}</td>
-                        <td className="numero px-2 py-1 text-right">{miles(a.alarmas7d)}</td>
-                        <td className="px-2 py-1">{sinDato(a.torre)}</td>
-                        <td className="px-2 py-1">{sinDato(a.red)}</td>
-                        <td className="whitespace-nowrap px-2 py-1">{sinDato(a.modelo)}</td>
-                        <td className="whitespace-nowrap px-2 py-1">{sinDato(a.firmware)}</td>
-                        <td className="numero whitespace-nowrap px-2 py-1">{sinDato(a.ip)}</td>
-                        <td className="px-2 py-1 text-right"><MenuFila ap={a} ocupado={ocupado(`ap:${a.mac}`)} armar={deAp} /></td>
+                        <td className="px-2 py-1 max-md:p-0"><EstadoApNoc estado={a.estado} /></td>
+                        <td className="numero px-2 py-1 text-right max-md:col-start-2 max-md:row-start-2 max-md:p-0">{Number.isFinite(a.clientes) ? miles(a.clientes) : <span className="text-secundario">sin dato</span>}<span className="text-xs text-secundario md:hidden"> clientes</span></td>
+                        <td className="numero px-2 py-1 text-right max-md:col-start-2 max-md:row-start-3 max-md:p-0">{miles(a.alarmas7d)}<span className="text-xs text-secundario md:hidden"> alarmas 7 d</span></td>
+                        <td className="px-2 py-1 max-md:col-start-1 max-md:row-start-2 max-md:py-0">{sinDato(a.torre)}</td>
+                        <td className="px-2 py-1 max-md:hidden">{sinDato(a.red)}</td>
+                        <td className="whitespace-nowrap px-2 py-1 max-md:hidden">{sinDato(a.modelo)}</td>
+                        <td className="whitespace-nowrap px-2 py-1 max-md:hidden">{sinDato(a.firmware)}</td>
+                        <td className="numero whitespace-nowrap px-2 py-1 max-md:col-start-1 max-md:row-start-3 max-md:py-0 max-md:text-xs max-md:text-secundario">{sinDato(a.ip)}</td>
+                        <td className="px-2 py-1 text-right max-md:col-start-3 max-md:row-span-3 max-md:row-start-1 max-md:p-0"><MenuFila ap={a} ocupado={ocupado(`ap:${a.mac}`)} armar={deAp} /></td>
                       </tr>
                     ))}
                   </tbody>

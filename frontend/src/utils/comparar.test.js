@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  PARAMETROS_COMPARAR, MAX_PUNTOS, alinear, colorAlarma, ejeComparar, habitual, marcasDiscretas, reducir, relativo, idsPorPedir, serieComparable, unirParaGrafico, vistaParametro,
+  PARAMETROS_COMPARAR, MAX_PUNTOS, alinear, asignarLugares, candidatas, colorAlarma, ejeComparar, habitual, marcasDiscretas, reducir, relativo, idsPorPedir, serieComparable, unirParaGrafico, vistaParametro,
 } from "./comparar.js";
 
 const T0 = 1_700_000_000_000;
@@ -207,4 +207,22 @@ test("idsPorPedir: pide lo que falta, no repite lo que está en vuelo y vuelve a
   // "cargando" sin pedido en vuelo (se cortó): se vuelve a pedir, no se queda colgado
   assert.deepEqual(idsPorPedir(["d"], estado, new Set()), ["d"]);
   assert.deepEqual(idsPorPedir([], {}, new Set()), []);
+});
+
+test("asignarLugares: quitar una no cambia el color de las demás y la nueva toma el lugar libre", () => {
+  const uno = asignarLugares(null, ["a", "b", "c"]);
+  assert.deepEqual(uno, { a: 0, b: 1, c: 2 });
+  const dos = asignarLugares(uno, ["b", "c"]);
+  assert.deepEqual(dos, { b: 1, c: 2 });
+  assert.deepEqual(asignarLugares(dos, ["b", "c", "d", "e"]), { b: 1, c: 2, d: 0, e: 3 });
+  assert.equal(asignarLugares(dos, ["b", "c"]), dos);
+});
+test("candidatas: los AP de una torre van sueltos y lo que no tiene evento se omite", () => {
+  const filas = [
+    { alcance: "ap", nombre: "A1", torre: "T", eventoIds: ["a|1"], inicioTs: 1, estado: "cerrado" },
+    { alcance: "torre", nombre: "T2", eventoIds: ["b|1", "c|1"], inicioTs: 2, estado: "abierto", aps: [{ eventoId: "b|1", nombre: "B1" }, { mac: "x" }, { eventoId: "c|1", mac: "CC" }] },
+    { alcance: "ap", nombre: "sin evento", eventoIds: [] },
+  ];
+  assert.deepEqual(candidatas(filas).map((c) => [c.id, c.nombre, c.torre]), [["a|1", "A1", "T"], ["b|1", "B1", "T2"], ["c|1", "CC", "T2"]]);
+  assert.deepEqual(candidatas(undefined), []);
 });

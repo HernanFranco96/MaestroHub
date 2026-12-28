@@ -7,7 +7,7 @@ import { contraste } from "./contraste.js";
 const css = readFileSync(new URL("../tema.css", import.meta.url), "utf8");
 const leer = (bloque) =>
   Object.fromEntries([...(bloque ?? "").matchAll(/--color-([\w-]+):\s*(#[0-9A-Fa-f]{6})/g)].map((m) => [m[1], m[2]]));
-const CLARO = leer(css.match(/@theme\s*\{[^}]*\}/)?.[0]);
+const CLARO = leer(css.match(/@theme static\s*\{[^}]*\}/)?.[0]);
 const OSCURO = leer(css.match(/\[data-tema="oscuro"\]\s*\{[^}]*\}/)?.[0]);
 const TEMAS = { claro: CLARO, oscuro: OSCURO };
 const COLORES = CLARO;
@@ -129,4 +129,8 @@ test("mapa de calor: el número se lee (4.5) sobre los tres tonos en ambos temas
       assert.ok(c >= 4.5, `${tema}: texto sobre calor ${p}: ${c.toFixed(2)}`);
     }
   }
+});
+
+test("tema.css usa @theme static: sin eso el build pierde los colores 2 a 8 de Comparar en el tema claro", () => {
+  assert.match(css, /^@theme static \{/m);
 });

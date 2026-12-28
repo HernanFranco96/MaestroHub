@@ -67,6 +67,12 @@ export const ESTADOS_AP = [
   { clave: "en_linea", texto: "En línea" },
   { clave: "sin_datos", texto: "Sin datos" },
 ];
+// Cuántos AP hay en cada estado (lo desconocido cuenta como sin datos, igual que se muestra).
+export function contarPorEstado(aps) {
+  const n = Object.fromEntries(ESTADOS_AP.map((e) => [e.clave, 0]));
+  for (const a of Array.isArray(aps) ? aps : []) n[a.estado in n ? a.estado : "sin_datos"] += 1;
+  return n;
+}
 // Columnas de la tabla de APs: una sola definición (clave, encabezado y si es numérica) para la URL, el orden y la página.
 export const COLUMNAS_APS = [
   { clave: "nombre", texto: "AP" },

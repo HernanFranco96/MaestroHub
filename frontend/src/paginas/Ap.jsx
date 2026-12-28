@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { Loader2, RefreshCw } from "lucide-react";
+import { ListFilter, Loader2, RefreshCw } from "lucide-react";
 import AvisoActualizacion from "../componentes/AvisoActualizacion.jsx";
 import AvisoListaNegra from "../componentes/AvisoListaNegra.jsx";
 import BotonPedido, { ErrorArmarPedido } from "../componentes/BotonPedido.jsx";
@@ -11,6 +11,7 @@ import EstadoApNoc from "../componentes/EstadoApNoc.jsx";
 import FilaMetrica from "../componentes/FilaMetrica.jsx";
 import GraficoArea from "../componentes/GraficoArea.jsx";
 import ListaEventosAp from "../componentes/ListaEventosAp.jsx";
+import Migas from "../componentes/Migas.jsx";
 import SelectorRango from "../componentes/SelectorRango.jsx";
 import TablaSerie from "../componentes/TablaSerie.jsx";
 import { pedirJson, useApi } from "../hooks/useApi.js";
@@ -77,44 +78,51 @@ function useAlarmasSemana(mac, rango) {
 
 function Dato({ titulo, children }) {
   return (
-    <div className="min-w-0">
-      <dt className="text-xs text-secundario">{titulo}</dt>
-      <dd className="mt-0.5 text-sm">{children}</dd>
+    <div className="tarjeta min-w-0 px-4 py-3">
+      <dt className="text-sm text-secundario">{titulo}</dt>
+      <dd className="text-lg font-semibold">{children}</dd>
     </div>
   );
 }
 
-// Cabecera operativa: clientes ahora, alarmas de los últimos 7 días, motivo más frecuente, última alarma y el pedido a campo.
-function ResumenSemana({ mac, nombre, identidad, clientes, semana, rango }) {
+// Botón del pedido a campo de los últimos 7 días, con su cuadro y su error.
+function PedidoAp({ mac, nombre, identidad, rango }) {
   const aps = useMemo(() => [{ ...identidad, mac: identidad.mac ?? mac }], [identidad, mac]);
   const { pedido, ocupado, cerrar, deAp } = usePedido({ rango, red: "", aps });
-  const r = semana.alarmas ? resumenCabeceraAp(semana.alarmas) : null;
-  const pendiente = <span className="text-secundario">{semana.error ? "sin dato" : "cargando…"}</span>;
   return (
-    <section aria-label="Resumen de los últimos 7 días" className="tarjeta p-3">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <dl className="grid flex-1 grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
-          <Dato titulo="Clientes ahora"><span className="numero">{Number.isFinite(clientes) ? miles(clientes) : "sin dato"}</span></Dato>
-          <Dato titulo="Alarmas en 7 días">
-            {r ? <Link to={enlaceAlarmas({ mac, desde: rango.desde, hasta: rango.hasta })} className="numero underline underline-offset-2">{miles(r.alarmas)}</Link> : pendiente}
-          </Dato>
-          <Dato titulo="Motivo más frecuente">
-            {r ? (r.motivo ? <>{textoMotivo(r.motivo)} <span className="numero text-secundario">({r.motivo.n} de {r.alarmas})</span></> : <span className="text-secundario">{r.alarmas ? "sin motivo probable" : "sin alarmas"}</span>) : pendiente}
-          </Dato>
-          <Dato titulo="Última alarma">
-            {r ? (r.ultima ? <Link to={`/alarmas/${encodeURIComponent(r.ultima.id)}`} className="numero underline underline-offset-2">{fechaCorta(r.ultima.inicioTs)}</Link> : <span className="text-secundario">ninguna en 7 días</span>) : pendiente}
-          </Dato>
-        </dl>
-        <BotonPedido nombre={nombre} ocupado={ocupado(`ap:${aps[0].mac}`)} onClick={() => deAp({ mac: aps[0].mac, nombre, torre: identidad.torre ?? null })} />
-      </div>
+    <>
+      <BotonPedido nombre={nombre} ocupado={ocupado(`ap:${aps[0].mac}`)} onClick={() => deAp({ mac: aps[0].mac, nombre, torre: identidad.torre ?? null })} />
+      <ErrorArmarPedido pedido={pedido} cerrar={cerrar} className="order-last w-full" />
+      {pedido?.texto && <DialogoPedido texto={pedido.texto} aviso={pedido.aviso} alCerrar={cerrar} />}
+    </>
+  );
+}
+
+// Cifras de la ficha: clientes ahora, alarmas de los últimos 7 días, motivo más frecuente y última alarma.
+function ResumenSemana({ mac, clientes, semana, rango }) {
+  const r = semana.alarmas ? resumenCabeceraAp(semana.alarmas) : null;
+  const gris = (t) => <span className="text-base font-normal text-secundario">{t}</span>;
+  const pendiente = gris(semana.error ? "sin dato" : "cargando…");
+  return (
+    <section aria-label="Resumen de los últimos 7 días">
+      <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        <Dato titulo="Clientes ahora">{Number.isFinite(clientes) ? <span className="numero">{miles(clientes)}</span> : gris("sin dato")}</Dato>
+        <Dato titulo="Alarmas en 7 días">
+          {r ? <Link to={enlaceAlarmas({ mac, desde: rango.desde, hasta: rango.hasta })} className="numero underline underline-offset-2">{miles(r.alarmas)}</Link> : pendiente}
+        </Dato>
+        <Dato titulo="Motivo más frecuente">
+          {r ? (r.motivo ? <>{textoMotivo(r.motivo)} <span className="numero text-sm font-normal text-secundario">({r.motivo.n} de {r.alarmas})</span></> : gris(r.alarmas ? "sin motivo probable" : "sin alarmas")) : pendiente}
+        </Dato>
+        <Dato titulo="Última alarma">
+          {r ? (r.ultima ? <Link to={`/alarmas/${encodeURIComponent(r.ultima.id)}`} className="numero underline underline-offset-2">{fechaCorta(r.ultima.inicioTs)}</Link> : gris("ninguna en 7 días")) : pendiente}
+        </Dato>
+      </dl>
       {semana.error && (
         <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-sm text-critico-texto">
           No se pudieron cargar las alarmas de los últimos 7 días: {semana.error.message}
           <button type="button" className="boton" onClick={semana.reintentar}>Reintentar</button>
         </div>
       )}
-      <ErrorArmarPedido pedido={pedido} cerrar={cerrar} className="mt-2" />
-      {pedido?.texto && <DialogoPedido texto={pedido.texto} aviso={pedido.aviso} alCerrar={cerrar} />}
     </section>
   );
 }
@@ -202,28 +210,24 @@ export default function Ap() {
 
   return (
     <div aria-busy={api.cargando} className="space-y-4">
-      <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h1 className="break-all text-2xl font-semibold tracking-tight">{nombre}</h1>
-            <EstadoApNoc estado={cabecera.estado} detalle={desde} />
-          </div>
-          <p className="mt-1 text-sm text-secundario">
-            {datos.map(([k, v], i) => <span key={k}>{i > 0 && " · "}<span className="numero break-all" title={k}>{v}</span></span>)}
-            {estado.edadS !== null && <span> · última muestra hace {formatearAntiguedad(estado.edadS)}</span>}
-          </p>
-          {d.listaNegra === true && <AvisoListaNegra />}
-          <AvisoActualizacion errorRecarga={apsApi.errorRecarga} actualizadoTs={apsApi.actualizadoTs} className="mt-1" />
-        </div>
-        <div className="flex items-center gap-2">
-          <SelectorRango valor={rango} alCambiar={cambiar} />
-          <button type="button" onClick={actualizar} className="boton">
-            <RefreshCw aria-hidden="true" size={16} />Actualizar
-          </button>
-        </div>
+      <Migas enlaces={[{ to: "/aps", texto: "APs" }, ...(d.identidad.torre ? [{ to: `/aps?torre=${encodeURIComponent(d.identidad.torre)}`, texto: d.identidad.torre }] : [])]} actual={nombre} />
+      <header>
+        <EstadoApNoc estado={cabecera.estado} detalle={desde} />
+        <h1 className="mt-2 break-words text-2xl font-semibold tracking-tight">{nombre}</h1>
+        <p className="mt-2 text-sm text-secundario">
+          {datos.map(([k, v], i) => <span key={k}>{i > 0 && " · "}<span className="numero inline-block max-w-full break-words" title={k}>{v}</span></span>)}
+          {estado.edadS !== null && <span> · última muestra hace {formatearAntiguedad(estado.edadS)}</span>}
+        </p>
+        {d.listaNegra === true && <AvisoListaNegra />}
+        <AvisoActualizacion errorRecarga={apsApi.errorRecarga} actualizadoTs={apsApi.actualizadoTs} className="mt-1" />
       </header>
-      <ResumenSemana mac={mac} nombre={nombre} identidad={d.identidad} semana={semana} rango={semanaRango}
-        clientes={cabecera.clientes} />
+      <div className="barra-fija flex flex-wrap items-center gap-2">
+        <SelectorRango valor={rango} alCambiar={cambiar} />
+        <PedidoAp mac={mac} nombre={nombre} identidad={d.identidad} rango={semanaRango} />
+        <Link to={`/alarmas?mac=${encodeURIComponent(d.identidad.mac ?? mac)}`} className="boton"><ListFilter aria-hidden="true" size={16} />Ver alarmas</Link>
+        <button type="button" onClick={actualizar} className="boton"><RefreshCw aria-hidden="true" size={16} />Actualizar</button>
+      </div>
+      <ResumenSemana mac={mac} semana={semana} rango={semanaRango} clientes={cabecera.clientes} />
       {api.cargando && <p role="status" className="flex items-center gap-2 text-sm text-secundario"><Loader2 aria-hidden="true" size={16} className="animate-spin" />Cargando el rango nuevo; se ven los datos anteriores</p>}
 
       <section aria-labelledby="titulo-clientes" className="tarjeta p-4">
@@ -246,13 +250,14 @@ export default function Ap() {
 
       <ListaEventosAp marcas={vistas.marcas} />
 
-      <section aria-label="Datos en tabla" className="tarjeta px-4 py-2">
+      <details className="tarjeta px-4 py-2 text-sm">
+        <summary className="inline-flex min-h-11 items-center underline underline-offset-2 sm:min-h-9">Ver los datos en tablas</summary>
         <TablaSerie titulo="Ver clientes en tabla" filas={vistas.clientes} columnas={COLUMNAS_CLIENTES} />
         {vistas.metricas.map(({ metrica, filas }) => (
           <TablaSerie key={metrica.id} titulo={`Ver ${metrica.nombre.toLowerCase()} en tabla (${metrica.unidad})`} filas={filas}
             columnas={metrica.series.map((clave, i) => ({ clave, nombre: metrica.nombres?.[i] ?? metrica.nombre, formato: (v) => (v === null ? "sin dato" : formatoValor(clave, v)) }))} />
         ))}
-      </section>
+      </details>
     </div>
   );
 }

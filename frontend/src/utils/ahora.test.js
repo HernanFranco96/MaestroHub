@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  avisoCeguera, estabilizarFilas, gravedadEfectiva, filaVista, filtrarYOrdenar, opcionesFiltro, textoCelda,
+  avisoCeguera, estabilizarFilas, gravedadEfectiva, filaVista, nivelCaida, filtrarYOrdenar, opcionesFiltro, textoCelda,
 } from "./ahora.js";
 import { fusionarFoto } from "./fusion.js";
 
@@ -121,4 +121,18 @@ test("I4: aviso de lista corta al recargar", () => {
 
 test("M3: un AP sin contacto sube en gravedad aunque la foto diga 0", () => {
   assert.equal(gravedadEfectiva({ gravedad: 0, estados: ["sin_contacto"] }), 3);
+});
+
+test("nivelCaida: escalones de 10, 25 y 50 %, y nada con menos de 3 clientes de diferencia", () => {
+  assert.deepEqual([40, 36, 30, 20, 0].map((v) => nivelCaida(v, 40).nivel), [0, 1, 2, 3, 3]);
+  assert.equal(nivelCaida(2, 4).nivel, 0); // 50 %, pero son 2 clientes
+  assert.equal(nivelCaida(38, 41).nivel, 0); // 3 clientes, pero 7 %
+  assert.equal(nivelCaida(0, 0).nivel, 0);
+});
+test("filaVista: marca la caída contra el máximo de la hora, y no la mezcla con los estados", () => {
+  const pasos = [0, 1, 2, 3].map((i) => T0 + i * 300000);
+  const v = filaVista({ ...fila("m", 1), valores: [40, 28, 10, null], estados: ["normal", "normal", "evento", "sin_contacto"] }, pasos, true);
+  assert.deepEqual(v.celdas.map((c) => c.nivel), [0, 2, 0, 0]);
+  assert.match(v.celdas[1].titulo, /28 clientes, 30 % menos que el máximo de la hora$/);
+  assert.deepEqual(filaVista({ ...fila("m", 1), valores: [40, 10] }, pasos.slice(0, 2), false).celdas.map((c) => c.nivel), [0, 0]);
 });

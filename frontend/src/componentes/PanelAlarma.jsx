@@ -56,7 +56,7 @@ function CurvaClientes({ eventoId, mac }) {
 // Panel derecho de Ahora: la alarma elegida con su curva de clientes, motivo probable, señales y acciones.
 // vistaLista: la vista que trae /api/ahora (cifras al día, sin señales); el detalle (con señales) se pide aparte.
 // alResolver(id): avisa el id que devolvió el servidor (un evento que ahora es parte de un incidente devuelve el incidente).
-export default function PanelAlarma({ id, vistaLista, alCambiar, alResolver }) {
+export default function PanelAlarma({ id, vistaLista, alCambiar, alResolver, monitor = false }) {
   const detalle = useApi(id ? `/api/alarmas/vista/${encodeURIComponent(id)}` : null);
   const d = detalle.datos;
   useEffect(() => {
@@ -75,7 +75,7 @@ export default function PanelAlarma({ id, vistaLista, alCambiar, alResolver }) {
   const titulo = vista.alcance === "ap" ? "Clientes del AP" : `Clientes de ${ap?.nombre ?? ap?.mac ?? "el primer AP"} (primer AP de la alarma)`;
 
   return (
-    <div className="space-y-3">
+    <div className={monitor ? "grid gap-4 xl:grid-cols-2" : "space-y-3"}>
       <ResumenAlarma key={vista.id} vista={vista} alCambiar={cambiar} />
       <section aria-label="Curva de clientes" className="tarjeta p-4">
         <h3 className="mb-2 text-sm font-semibold text-secundario">

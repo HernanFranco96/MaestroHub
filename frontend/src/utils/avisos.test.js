@@ -162,3 +162,14 @@ test("poda: una alarma activa de larga vida no vuelve a sonar aunque entren más
   const otra = decidirAvisos({ previas: [larga], actuales: [larga], avisadas: r.avisadas, maximas: r.maximas, minimo: "alta" });
   assert.deepEqual(otra.avisar, []);
 });
+
+test("decidirDestacadas: marca nuevas y empeoradas sin mirar la gravedad mínima, y nada en la primera carga", async () => {
+  const { decidirDestacadas } = await import("./avisos.js");
+  const v = (id, gravedad, eventoIds) => ({ id, gravedad, eventoIds, estado: "abierto" });
+  const a = v("a", "media", ["e1"]);
+  assert.deepEqual(decidirDestacadas({ previas: null, actuales: [a], avisadas: new Set(), maximas: new Map() }), []);
+  const datos = { previas: [a], avisadas: new Set(["e1"]), maximas: new Map([["a", 1]]) };
+  assert.deepEqual(decidirDestacadas({ ...datos, actuales: [a] }), []);
+  assert.deepEqual(decidirDestacadas({ ...datos, actuales: [v("a", "critica", ["e1"]), v("b", "media", ["e2"]), v("c", "info", ["e3"])] }),
+    [{ id: "a", tipo: "empeoro" }, { id: "b", tipo: "nueva" }]);
+});

@@ -16,14 +16,17 @@ function textoPerdidos(a) {
   return a.clientesPerdidos === 0 ? "sin clientes perdidos" : `−${formatoMiles(a.clientesPerdidos)} clientes`;
 }
 
-function Item({ alarma, elegido, alElegir, ahora }) {
+const DESTACADA = { nueva: "Nueva", empeoro: "Empeoró" };
+
+function Item({ alarma, elegido, alElegir, ahora, destacada }) {
   const ap = alarma.apAfectados ?? alarma.macs?.length ?? null;
   return (
     <li>
       <button type="button" onClick={() => alElegir(alarma.id)} aria-current={elegido ? "true" : undefined}
-        className={`block w-full rounded-lg border border-l-4 border-borde bg-tarjeta px-3 py-2 text-left hover:bg-fondo ${BORDE[alarma.gravedad] ?? BORDE.info} ${elegido ? "outline-2 outline-acento" : ""}`}>
+        className={`block w-full rounded-lg border border-l-4 border-borde bg-tarjeta px-3 py-2 text-left hover:bg-fondo ${BORDE[alarma.gravedad] ?? BORDE.info} ${elegido ? "outline-2 outline-acento" : ""} ${destacada ? "pulso-nueva" : ""}`}>
         <span className="flex items-baseline gap-2">
           <span className="min-w-0 flex-1 truncate font-medium" title={alarma.nombre ?? ""}>{alarma.nombre ?? "sin nombre"}</span>
+          {destacada && <span className="shrink-0 self-center rounded-full bg-[#DC2626] px-2 text-xs font-semibold leading-5 text-white">{DESTACADA[destacada]}</span>}
           {ap != null && <span className="numero shrink-0 text-sm text-secundario">{ap} AP</span>}
         </span>
         {alarma.rotulo && (
@@ -70,7 +73,7 @@ function SinContacto({ lista, ahora }) {
 
 // Columna izquierda de Ahora: alarmas activas (ya ordenadas por gravedad y clientes perdidos) y el sin contacto prolongado.
 // vigente = datos frescos: solo entonces se afirma que no hay alarmas. errorLectura: el servidor no pudo leerlas.
-function ListaAlarmasActivas({ alarmas, elegidaId, alElegir, sinContacto, vigente, errorLectura = false }) {
+function ListaAlarmasActivas({ alarmas, elegidaId, alElegir, sinContacto, vigente, errorLectura = false, destacadas = null }) {
   const n = alarmas.length;
   const ahora = useMinuto(); // el «hace X» se renueva cada minuto aunque no llegue nada nuevo
   return (
@@ -89,7 +92,7 @@ function ListaAlarmasActivas({ alarmas, elegidaId, alElegir, sinContacto, vigent
         </p>
       ) : (
         <ul className="mt-2 space-y-1.5">
-          {alarmas.map((a) => <Item key={a.id} alarma={a} elegido={a.id === elegidaId} alElegir={alElegir} ahora={ahora} />)}
+          {alarmas.map((a) => <Item key={a.id} alarma={a} elegido={a.id === elegidaId} alElegir={alElegir} ahora={ahora} destacada={destacadas?.get(a.id)?.tipo} />)}
         </ul>
       )}
       <SinContacto lista={sinContacto} ahora={ahora} />

@@ -115,3 +115,18 @@ test("index.css pone color-scheme: dark en el tema oscuro, después del :root cl
   assert.ok(iClaro >= 0, "falta color-scheme: light en :root");
   assert.ok(iOscuro > iClaro, "falta [data-tema=oscuro] { color-scheme: dark } después de :root");
 });
+
+test("mapa de calor: el número se lee (4.5) sobre los tres tonos en ambos temas", () => {
+  const base = readFileSync(new URL("../index.css", import.meta.url), "utf8");
+  const partes = [...base.matchAll(/\.calor-\d \{ background-color: color-mix\(in srgb, var\(--color-m-clientes\) (\d+)%/g)].map((m) => Number(m[1]) / 100);
+  assert.equal(partes.length, 3);
+  const canales = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  for (const [tema, C] of Object.entries(TEMAS)) {
+    for (const p of partes) {
+      const [a, b] = [canales(C["m-clientes"]), canales(C.tarjeta)];
+      const mezcla = `#${a.map((x, i) => Math.round(x * p + b[i] * (1 - p)).toString(16).padStart(2, "0")).join("")}`;
+      const c = contraste(C.texto, mezcla);
+      assert.ok(c >= 4.5, `${tema}: texto sobre calor ${p}: ${c.toFixed(2)}`);
+    }
+  }
+});

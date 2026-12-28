@@ -12,11 +12,11 @@ const CLASE_CELDA = {
 };
 const GRAVEDAD = { 3: "Sin contacto", 2: "Evento activo", 1: "Evento cerrado", 0: "Sin eventos" };
 
-// Fondo de las celdas de una fila con alarma (en el <tr> lo taparían las celdas); las de evento o sin contacto conservan el suyo.
-const FONDO_ALARMA = "bg-g-critica-fondo/40";
-const Celda = ({ c, extra = "", conAlarma = false }) => (
+// Tono según cuánto cayó contra el máximo de la hora; evento y sin contacto tienen su propio color.
+const CALOR = ["", "calor-1", "calor-2", "calor-3"];
+const Celda = ({ c, extra = "" }) => (
   <td title={c.titulo} aria-label={c.titulo}
-    className={`px-1.5 py-1 text-center text-[13px] ${CLASE_CELDA[c.simbolo]} ${conAlarma && (c.simbolo === "normal" || c.simbolo === "sin_datos") ? FONDO_ALARMA : ""} ${extra}`}>
+    className={`border-l border-tarjeta px-1.5 py-1 text-center text-[0.8125rem] ${CLASE_CELDA[c.simbolo]} ${CALOR[c.nivel ?? 0]} ${extra}`}>
     {c.texto}
   </td>
 );
@@ -37,8 +37,8 @@ const FilaAp = memo(function FilaAp({ fila, conAlarma }) {
           {conAlarma ? <span className="font-medium text-g-critica-texto">Alarma activa · </span> : null}{detalle}
         </span>
       </th>
-      {fila.celdas.map((c) => <Celda key={c.ts} c={c} conAlarma={conAlarma} />)}
-      <Celda c={fila.ultimo} extra="border-l border-borde" conAlarma={conAlarma} />
+      {fila.celdas.map((c) => <Celda key={c.ts} c={c} />)}
+      <Celda c={fila.ultimo} extra="border-l-borde! font-semibold" />
     </tr>
   );
 });
@@ -46,7 +46,8 @@ const FilaAp = memo(function FilaAp({ fila, conAlarma }) {
 // Grilla de AP por tiempo: última hora en tramos de 5 min y el último valor aparte. Por defecto solo las AP con
 // gravedad > 0; "Ver todos" muestra las demás. vigente = false deja todas las celdas en "sin datos".
 // macsConAlarma: Set de MAC con alarma activa (se resaltan sus filas).
-function GrillaAps({ grilla, vigente, macsConAlarma = null }) {
+// monitor: sin filtros y ocupando el alto que sobra; el título dice cuántas son por si no entran todas.
+function GrillaAps({ grilla, vigente, macsConAlarma = null, monitor = false }) {
   const [torre, setTorre] = useState("");
   const [red, setRed] = useState("");
   const [verTodos, setVerTodos] = useState(false);
@@ -70,9 +71,10 @@ function GrillaAps({ grilla, vigente, macsConAlarma = null }) {
   const columnas = visibles[0]?.celdas ?? [];
 
   return (
-    <section aria-labelledby="titulo-grilla" className="mt-6">
+    <section aria-labelledby="titulo-grilla" className={monitor ? "mt-4 flex min-h-60 flex-1 flex-col" : "mt-6"}>
       <div className="flex flex-wrap items-end gap-3">
-        <h2 id="titulo-grilla" className="mr-auto flex items-center gap-1 text-lg font-semibold">AP en la última hora<Ayuda texto="Cada celda es un tramo de 5 min (mínimo de clientes). S/C: sin contacto. —: sin datos. !: con evento." /></h2>
+        <h2 id="titulo-grilla" className="mr-auto flex items-center gap-1 text-lg font-semibold">{monitor ? `AP con eventos en la última hora: ${visibles.length}` : "AP en la última hora"}<Ayuda texto="Cada celda es un tramo de 5 min (mínimo de clientes). Azul más fuerte: más lejos del máximo de la hora de ese AP. S/C: sin contacto. —: sin datos. !: con evento." /></h2>
+        {!monitor && <>
         <label className="flex flex-col gap-1 text-sm text-secundario">
           Torre
           <select value={torre} onChange={(e) => setTorre(e.target.value)} className="campo">
@@ -90,13 +92,18 @@ function GrillaAps({ grilla, vigente, macsConAlarma = null }) {
         <button type="button" aria-pressed={verTodos} onClick={() => setVerTodos((v) => !v)}
           className="boton">
           {verTodos ? <EyeOff aria-hidden="true" size={16} /> : <Eye aria-hidden="true" size={16} />}
-          {verTodos ? "Solo con alarma" : `Ver todos (${total})`}
+          {verTodos ? "Solo con eventos" : `Ver todos (${total})`}
         </button>
+        </>}
       </div>
       <p className="mt-2 text-sm text-secundario">
-        Cada celda: mínimo de clientes en 5 min. <span className="font-semibold text-critico-texto">S/C</span> sin contacto ·
+        Mínimo de clientes cada 5 min. Bajo el máximo de la hora:{" "}
+        {[["calor-1", "10 %"], ["calor-2", "25 %"], ["calor-3", "50 % o más"]].map(([clase, t]) => (
+          <span key={clase} className="mr-2 inline-flex items-center gap-1 whitespace-nowrap"><span aria-hidden="true" className={`size-3 rounded-sm border border-borde ${clase}`} />{t}</span>
+        ))}
+        · <span className="font-semibold text-critico-texto">S/C</span> sin contacto ·
         {" "}<span className="font-semibold text-atencion-texto">12!</span> con evento · — sin datos.
-        {ocultas > 0 && ` ${ocultas} AP sin eventos ocultas.`}
+        {ocultas > 0 && !monitor && ` ${ocultas} AP sin eventos ocultas.`}
       </p>
 
       {visibles.length === 0 ? (
@@ -104,7 +111,7 @@ function GrillaAps({ grilla, vigente, macsConAlarma = null }) {
           {vigente ? "Ninguna AP con eventos en la última hora para este filtro." : "Sin datos vigentes."}
         </p>
       ) : (
-        <div className="mt-3 overflow-x-auto tarjeta">
+        <div className={`mt-3 tarjeta ${monitor ? "min-h-0 overflow-auto" : "overflow-x-auto"}`}>
           <table className="w-full border-collapse">
             <caption className="solo-lector">Clientes por AP en la última hora, tramos de 5 minutos</caption>
             <thead>

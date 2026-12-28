@@ -42,6 +42,21 @@ const celda = (ts, valor, estado) => {
   return { ts, ...c, titulo: `${horaCorta(ts)}: ${c.etiqueta}` };
 };
 
+// Intensidad del mapa de calor: cuánto falta para el máximo de la hora de ese mismo AP. 0 = nada que marcar, 1 = desde 10 %,
+// 2 = desde 25 %, 3 = desde 50 %. Con menos de 3 clientes de diferencia no se marca: en un AP chico sería puro ruido.
+const MIN_DIFERENCIA = 3;
+export function nivelCaida(valor, maximo) {
+  const falta = maximo - valor;
+  if (!(maximo > 0) || !(falta >= MIN_DIFERENCIA)) return { nivel: 0, pct: 0 };
+  const pct = Math.round((falta / maximo) * 100);
+  return { nivel: pct >= 50 ? 3 : pct >= 25 ? 2 : pct >= 10 ? 1 : 0, pct };
+}
+const conCalor = (c, valor, maximo) => {
+  if (c.simbolo !== "normal") return { ...c, nivel: 0 };
+  const { nivel, pct } = nivelCaida(valor, maximo);
+  return { ...c, nivel, titulo: nivel ? `${c.titulo}, ${pct} % menos que el máximo de la hora` : c.titulo };
+};
+
 // Una fila lista para dibujar: celdas de 5 min (mínimo de clientes y peor estado de cada tramo, alineados al
 // reloj) y el último paso aparte. Sin vigencia todo es "sin datos": nunca se presentan valores viejos como actuales.
 export function filaVista(fila, pasos, vigente) {
@@ -59,12 +74,14 @@ export function filaVista(fila, pasos, vigente) {
     tramos.set(inicio, t);
   }
   // Un hueco dentro del tramo no esconde los valores que sí hay: sin_datos solo si no hay ninguno.
-  const celdas = [...tramos].map(([ts, t]) => celda(ts, t.valor, t.estado === "sin_datos" && t.valor !== null ? "normal" : t.estado));
-  const ultimo = largo ? celda(pasos[largo - 1], valorEn(largo - 1), estadoEn(largo - 1)) : celda(0, null, "sin_datos");
+  // El máximo sale de los tramos (que ya son mínimos de 5 min): un pico de una sola muestra no infla la caída.
+  const maximo = Math.max(0, ...[...tramos.values()].map((t) => t.valor ?? 0));
+  const celdas = [...tramos].map(([ts, t]) => conCalor(celda(ts, t.valor, t.estado === "sin_datos" && t.valor !== null ? "normal" : t.estado), t.valor, maximo));
+  const ultimo = largo ? conCalor(celda(pasos[largo - 1], valorEn(largo - 1), estadoEn(largo - 1)), valorEn(largo - 1), maximo) : { ...celda(0, null, "sin_datos"), nivel: 0 };
   return { mac: fila.mac, nombre: fila.nombre ?? null, torre: fila.torre ?? null, red: fila.red ?? null, gravedad: gravedadEfectiva(fila), celdas, ultimo };
 }
 
-const mismaCelda = (a, b) => a.ts === b.ts && a.texto === b.texto && a.simbolo === b.simbolo;
+const mismaCelda = (a, b) => a.ts === b.ts && a.titulo === b.titulo && a.simbolo === b.simbolo && a.nivel === b.nivel;
 function mismaFila(a, b) {
   if (a.mac !== b.mac || a.nombre !== b.nombre || a.torre !== b.torre || a.red !== b.red || a.gravedad !== b.gravedad) return false;
   if (a.celdas.length !== b.celdas.length || !mismaCelda(a.ultimo, b.ultimo)) return false;

@@ -1,5 +1,5 @@
-import { useEffect, useReducer, useRef } from "react";
-import { avisoSonido, contadorPestana, deberiaSonar, decidirAvisos, leerPreferenciasAviso, textoAviso } from "../utils/avisos.js";
+import { useEffect, useReducer, useRef, useState } from "react";
+import { avisoSonido, contadorPestana, deberiaSonar, decidirAvisos, decidirDestacadas, leerPreferenciasAviso, textoAviso } from "../utils/avisos.js";
 import { fijarContador, fijarPantalla } from "./useTitulo.js";
 
 // Audio. El navegador solo deja arrancar un AudioContext dentro de un gesto del operador (clic, tecla): por eso se crea o se
@@ -112,16 +112,26 @@ async function ponerPunto(conPunto) {
   }
 }
 
+const DESTACAR_MS = 60000;
+const NINGUNA = new Map();
+
 // Avisos en la pestaña: título con el contador, punto rojo en el ícono, sonido opcional y notificación del navegador.
 // Se monta en Marco para que corra en todas las pantallas. Las preferencias se leen en cada cambio (las edita Cuenta).
 // error: el servidor no pudo leer las alarmas activas; la lista vacía no se toma como «sin alarmas» (ni avisos ni título).
-// Devuelve { avisoSonido }: texto a mostrar si el sonido está activo pero el navegador lo bloquea, o null.
+// destacadas: Map id -> { tipo: "nueva" | "empeoro" } de las alarmas que cambiaron en el último minuto (aviso visual).
+// Devuelve { avisoSonido, destacadas }. avisoSonido: texto a mostrar si el sonido está activo pero el navegador lo bloquea, o null.
 export function useAvisos(alarmasActivas, listo = true, { error = false } = {}) {
   const previas = useRef(null); // null = aún no hubo una primera carga
   const avisadas = useRef(new Set());
   const maximas = useRef(new Map());
   const cargado = useRef(false);
   const [, redibujar] = useReducer((n) => n + 1, 0);
+  const [destacadas, setDestacadas] = useState(NINGUNA);
+  const temporizadores = useRef(new Set());
+  useEffect(() => {
+    const t = temporizadores.current;
+    return () => { for (const id of t) clearTimeout(id); t.clear(); };
+  }, []);
 
   // Un solo oyente en el documento: el primer clic o tecla desbloquea el audio si el operador pidió sonido.
   useEffect(() => {
@@ -142,9 +152,18 @@ export function useAvisos(alarmasActivas, listo = true, { error = false } = {}) 
     // Hasta la primera foto de /api/ahora la lista está vacía por defecto: eso no es la "primera carga".
     if (!listo || error || !Array.isArray(alarmasActivas)) return;
     const { sonido, minimo } = leerPreferenciasAviso();
-    const r = decidirAvisos({
-      previas: cargado.current ? previas.current : null, actuales: alarmasActivas, avisadas: avisadas.current, maximas: maximas.current, minimo,
-    });
+    const datos = { previas: cargado.current ? previas.current : null, actuales: alarmasActivas, avisadas: avisadas.current, maximas: maximas.current };
+    const r = decidirAvisos({ ...datos, minimo });
+    const cambios = decidirDestacadas(datos);
+    if (cambios.length) {
+      const marca = cambios.map((c) => [c.id, { tipo: c.tipo }]); // objeto propio: al vencer solo se quita si nadie la renovó
+      setDestacadas((m) => new Map([...m, ...marca]));
+      const t = setTimeout(() => {
+        temporizadores.current.delete(t);
+        setDestacadas((m) => new Map([...m].filter(([id, v]) => !marca.some(([i, w]) => i === id && w === v))));
+      }, DESTACAR_MS);
+      temporizadores.current.add(t);
+    }
     cargado.current = true;
     avisadas.current = r.avisadas;
     maximas.current = r.maximas;
@@ -164,5 +183,5 @@ export function useAvisos(alarmasActivas, listo = true, { error = false } = {}) 
   useEffect(() => () => { fijarPantalla(null); fijarContador(0); ponerPunto(false); }, []);
 
   const { sonido, minimo } = leerPreferenciasAviso();
-  return { avisoSonido: avisoSonido({ sonido, estadoAudio: estadoAudio(), hayAlarma: !error && deberiaSonar(alarmasActivas, minimo) }) };
+  return { destacadas, avisoSonido: avisoSonido({ sonido, estadoAudio: estadoAudio(), hayAlarma: !error && deberiaSonar(alarmasActivas, minimo) }) };
 }

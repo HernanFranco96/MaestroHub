@@ -49,6 +49,13 @@ export function decidirAvisos({ previas, actuales, avisadas, maximas: maximasPre
   return { avisar, avisadas: nuevas, maximas };
 }
 
+// Aviso visual: qué alarmas marcar en pantalla. Va aparte del sonido porque no depende de la gravedad mínima elegida
+// (solo se dejan afuera las Info). Mismos datos que decidirAvisos; devuelve [{ id, tipo: "nueva" | "empeoro" }].
+export function decidirDestacadas(datos) {
+  const antes = new Set((datos.previas ?? []).map((a) => a.id));
+  return decidirAvisos({ ...datos, minimo: "media" }).avisar.map((a) => ({ id: a.id, tipo: antes.has(a.id) ? "empeoro" : "nueva" }));
+}
+
 // Número para el título de la pestaña; null si no se pudieron leer las activas (se conserva el último).
 export const contadorPestana = (activas, error = false) => (error ? null : sinReconocer(activas));
 

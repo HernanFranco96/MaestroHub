@@ -86,6 +86,25 @@ table, td, th, output, .numero {
   from { opacity: 0; transform: translateY(6px); }
 }
 
+/* Mapa de calor de la grilla: un solo tono, más fuerte cuanto más cayó. Los números van encima (contraste.test.js lo mide). */
+.calor-1 { background-color: color-mix(in srgb, var(--color-m-clientes) 14%, var(--color-tarjeta)); }
+.calor-2 { background-color: color-mix(in srgb, var(--color-m-clientes) 28%, var(--color-tarjeta)); }
+.calor-3 { background-color: color-mix(in srgb, var(--color-m-clientes) 46%, var(--color-tarjeta)); }
+
+/* Alarma nueva: tres pulsos lentos del borde. La etiqueta «Nueva» queda aunque se pida menos movimiento. */
+.pulso-nueva {
+  animation: pulso 1.4s ease-out 3;
+}
+@keyframes pulso {
+  from { box-shadow: 0 0 0 0 var(--color-critico); }
+  to { box-shadow: 0 0 0 14px transparent; }
+}
+
+/* Modo monitor: todo crece con el ancho de la pantalla (1920 px: 18 px de base). */
+html[data-monitor] {
+  font-size: clamp(16px, 0.95vw, 40px);
+}
+
 .silueta {
   animation: aparecer 200ms 150ms backwards, latido 1.8s 350ms ease-in-out infinite;
 }

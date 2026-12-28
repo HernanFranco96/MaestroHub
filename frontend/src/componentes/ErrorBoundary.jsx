@@ -16,7 +16,7 @@ export default class ErrorBoundary extends Component {
   render() {
     if (!this.state.fallo) return this.props.children;
     return (
-      <div role="alert" className="m-4 rounded border border-critico bg-tarjeta p-4 text-texto">
+      <div role="alert" className="m-4 rounded-xl border border-critico bg-tarjeta p-4 text-texto">
         <p className="flex items-center gap-2 font-medium text-critico-texto">
           <AlertOctagon aria-hidden="true" size={18} />
           Algo falló al mostrar esta pantalla

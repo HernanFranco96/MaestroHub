@@ -3,6 +3,7 @@ import { Link, useNavigate, useOutletContext, useSearchParams } from "react-rout
 import { AlertOctagon, CheckCircle2, ChevronDown, ChevronRight, GitCompare, Loader2, OctagonAlert, Search, TriangleAlert, X } from "lucide-react";
 import ChipGravedad from "../componentes/ChipGravedad.jsx";
 import Etiqueta from "../componentes/Etiqueta.jsx";
+import Silueta from "../componentes/Silueta.jsx";
 import { pedirJson, useApi } from "../hooks/useApi.js";
 import { CAUSAS, esIncidenteVista, etiquetaCausa } from "../utils/alarma.js";
 import {
@@ -19,8 +20,6 @@ const ESTADOS = {
 };
 // Borde izquierdo con el color de la gravedad (clases completas: Tailwind no ve nombres armados).
 const BORDE = { critica: "border-l-g-critica", alta: "border-l-g-alta", media: "border-l-g-media", info: "border-l-g-info" };
-const CAMPO = "mt-1 block min-h-11 w-full rounded border border-borde bg-fondo px-2 text-sm sm:min-h-9";
-const BOTON = "min-h-11 rounded border border-borde px-3 text-sm sm:min-h-9";
 const CHIP = "inline-flex min-h-11 items-center gap-1 rounded-full border px-3 text-sm sm:min-h-8";
 const CHIP_APAGADO = `${CHIP} border-borde bg-tarjeta hover:bg-fondo`;
 const CHIP_PRENDIDO = `${CHIP} border-acento bg-acento text-sobre-acento`;
@@ -45,12 +44,12 @@ function Filtros({ id, filtros, aplicar, limpiar }) {
   const poner = (k) => (e) => setBorrador((b) => ({ ...b, [k]: e.target.value }));
   const texto = (k, etiqueta, extra = {}) => (
     <Campo id={`${base}-${k}`} etiqueta={etiqueta}>
-      <input id={`${base}-${k}`} className={CAMPO} value={borrador[k]} onChange={poner(k)} {...extra} />
+      <input id={`${base}-${k}`} className="campo mt-1 block w-full" value={borrador[k]} onChange={poner(k)} {...extra} />
     </Campo>
   );
   const lista = (k, etiqueta, opciones) => (
     <Campo id={`${base}-${k}`} etiqueta={etiqueta}>
-      <select id={`${base}-${k}`} className={CAMPO} value={borrador[k]} onChange={poner(k)}>
+      <select id={`${base}-${k}`} className="campo mt-1 block w-full" value={borrador[k]} onChange={poner(k)}>
         <option value="">Todas</option>
         {opciones.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
       </select>
@@ -61,7 +60,7 @@ function Filtros({ id, filtros, aplicar, limpiar }) {
       id={id}
       onSubmit={(e) => { e.preventDefault(); aplicar(borrador); }}
       aria-label="Más filtros de alarmas"
-      className="mt-2 grid grid-cols-1 gap-3 rounded border border-borde bg-tarjeta p-3 sm:grid-cols-2 lg:grid-cols-4"
+      className="mt-2 grid grid-cols-1 gap-3 tarjeta p-3 sm:grid-cols-2 lg:grid-cols-4"
     >
       {texto("desde", "Desde", { type: "date" })}
       {texto("hasta", "Hasta", { type: "date" })}
@@ -72,8 +71,8 @@ function Filtros({ id, filtros, aplicar, limpiar }) {
       {lista("causa", "Clasificación", CAUSAS.map((c) => [c.clave, c.etiqueta]))}
       {lista("estado", "Estado", Object.entries(ESTADOS).map(([v, e]) => [v, e.texto]))}
       <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-4">
-        <button type="submit" className={`${BOTON} bg-texto font-semibold text-fondo`}>Filtrar</button>
-        <button type="button" className={BOTON} onClick={limpiar}>Limpiar</button>
+        <button type="submit" className={`boton-principal`}>Filtrar</button>
+        <button type="button" className="boton" onClick={limpiar}>Limpiar</button>
       </div>
     </form>
   );
@@ -99,7 +98,7 @@ function SelectorRed({ redes, elegir, abrirMasFiltros }) {
         Red: todas<ChevronDown aria-hidden="true" size={14} />
       </button>
       {abierto && (
-        <ul id={id} aria-label="Redes" className="absolute left-0 z-20 mt-1 max-h-64 min-w-40 overflow-y-auto rounded border border-borde bg-tarjeta py-1 shadow-lg">
+        <ul id={id} aria-label="Redes" className="absolute left-0 z-20 mt-1 max-h-64 min-w-40 overflow-y-auto tarjeta py-1 shadow-flotante">
           {redes.map((r) => (
             <li key={r}>
               <button type="button" onClick={() => { setAbierto(false); elegir(r); }} className="block min-h-11 w-full px-3 text-left text-sm hover:bg-fondo sm:min-h-9">{r}</button>
@@ -123,9 +122,9 @@ function Buscador({ inicial, buscar }) {
       <label htmlFor={id} className="solo-lector">Buscar AP, torre o MAC</label>
       <input
         id={id} type="search" value={texto} maxLength={64} onChange={(e) => setTexto(e.target.value)} placeholder="Buscar AP, torre o MAC…"
-        className="block min-h-11 w-full rounded border border-borde bg-tarjeta px-3 text-sm sm:min-h-9"
+        className="campo block w-full bg-tarjeta"
       />
-      <button type="submit" className={`${BOTON} inline-flex items-center gap-1`}><Search aria-hidden="true" size={16} />Buscar</button>
+      <button type="submit" className={`boton inline-flex items-center gap-1`}><Search aria-hidden="true" size={16} />Buscar</button>
     </form>
   );
 }
@@ -280,7 +279,7 @@ export default function Alarmas() {
 
   return (
     <section>
-      <h1 className="text-xl font-semibold">Alarmas</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">Alarmas</h1>
 
       <div role="group" aria-label="Atajos de filtro" className="mt-3 flex flex-wrap items-center gap-2">
         {ATAJOS.map((a) => {
@@ -319,13 +318,13 @@ export default function Alarmas() {
       <Buscador key={`q-${filtros.q}`} inicial={filtros.q} buscar={(q) => irA(atajos, { ...filtros, q, pagina: 1 })} />
 
       {error && (
-        <div role="alert" className="mt-4 rounded border border-critico bg-tarjeta p-4">
+        <div role="alert" className="mt-4 rounded-xl border border-critico bg-tarjeta p-4">
           <p className="flex items-center gap-2 font-medium text-critico-texto"><AlertOctagon aria-hidden="true" size={18} />No se pudo cargar: {error.message}</p>
-          <button type="button" onClick={reintentar} className={`mt-3 ${BOTON}`}>Reintentar</button>
+          <button type="button" onClick={reintentar} className={`mt-3 boton`}>Reintentar</button>
         </div>
       )}
 
-      {!error && !vista && <p role="status" className="mt-4 flex items-center gap-2 text-secundario"><Loader2 aria-hidden="true" size={16} className="animate-spin" />Cargando</p>}
+      {!error && !vista && <div className="mt-4"><Silueta filas={10} /></div>}
 
       {!error && vista && (
         <>
@@ -337,13 +336,13 @@ export default function Alarmas() {
             </p>
             <div className="flex items-center gap-2">
               {ids.length > 0 && <span className="text-sm">{ids.length} elegidas</span>}
-              {ids.length > 0 && <button type="button" className={BOTON} onClick={() => setSeleccion({ clave: claveFiltros, ids: [] })}>Quitar</button>}
+              {ids.length > 0 && <button type="button" className="boton" onClick={() => setSeleccion({ clave: claveFiltros, ids: [] })}>Quitar</button>}
               <button
                 type="button"
                 disabled={motivo !== null}
                 aria-describedby={idMotivo}
                 onClick={() => navegar(urlComparar(ids))}
-                className={`${BOTON} inline-flex items-center gap-1 bg-texto font-semibold text-fondo disabled:opacity-50`}
+                className={`boton-principal inline-flex items-center gap-1 disabled:opacity-50`}
               >
                 <GitCompare aria-hidden="true" size={16} />Comparar ({ids.length})
               </button>
@@ -352,11 +351,11 @@ export default function Alarmas() {
           <p id={idMotivo} className="mt-1 text-right text-xs text-secundario">{motivo ?? ""}</p>
 
           {filas.length === 0 ? (
-            <p className="mt-4 rounded border border-borde bg-tarjeta p-4 text-secundario">
+            <p className="mt-4 tarjeta p-4 text-secundario">
               {hayFiltros ? "Ninguna alarma coincide con estos filtros." : "Todavía no hay alarmas guardadas."}
             </p>
           ) : (
-            <div className={`mt-2 overflow-x-auto rounded border border-borde bg-tarjeta ${cargando ? "opacity-60" : ""}`} aria-busy={cargando}>
+            <div className={`mt-2 overflow-x-auto tarjeta ${cargando ? "opacity-60" : ""}`} aria-busy={cargando}>
               <table className="w-full min-w-[56rem] border-collapse text-sm">
                 <caption className="solo-lector">Alarmas por torre o por AP, la más reciente primero. Las de torre se despliegan con sus AP.</caption>
                 <thead>
@@ -374,9 +373,9 @@ export default function Alarmas() {
 
           {(pagina > 1 || hayMas) && (
             <nav aria-label="Páginas" className="mt-3 flex items-center justify-between gap-2">
-              <button type="button" disabled={pagina <= 1} onClick={() => irA(atajos, { ...filtros, pagina: pagina - 1 })} className={`${BOTON} disabled:opacity-50`}>Anterior</button>
+              <button type="button" disabled={pagina <= 1} onClick={() => irA(atajos, { ...filtros, pagina: pagina - 1 })} className={`boton disabled:opacity-50`}>Anterior</button>
               <span className="numero text-sm text-secundario">Página {pagina}{paginas ? ` de ${paginas}` : ""}</span>
-              <button type="button" disabled={!hayMas} onClick={() => irA(atajos, { ...filtros, pagina: pagina + 1 })} className={`${BOTON} disabled:opacity-50`}>Siguiente</button>
+              <button type="button" disabled={!hayMas} onClick={() => irA(atajos, { ...filtros, pagina: pagina + 1 })} className={`boton disabled:opacity-50`}>Siguiente</button>
             </nav>
           )}
         </>

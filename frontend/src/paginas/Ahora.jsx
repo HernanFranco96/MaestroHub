@@ -1,9 +1,10 @@
 import { useCallback, useMemo } from "react";
 import { Link, useOutletContext, useSearchParams } from "react-router-dom";
-import { AlertOctagon, AlertTriangle, CheckCircle2, EyeOff, Loader2 } from "lucide-react";
+import { AlertOctagon, AlertTriangle, CheckCircle2, EyeOff } from "lucide-react";
 import Ayuda from "../componentes/Ayuda.jsx";
 import GrillaAps from "../componentes/GrillaAps.jsx";
 import ListaAlarmasActivas from "../componentes/ListaAlarmasActivas.jsx";
+import Silueta from "../componentes/Silueta.jsx";
 import PanelAlarma, { UltimasCerradas } from "../componentes/PanelAlarma.jsx";
 import { useApi } from "../hooks/useApi.js";
 import { useEstadoFrescura, useFrescura } from "../hooks/useTiempoReal.js";
@@ -52,7 +53,7 @@ function Kpi({ valor, etiqueta }) {
   return (
     <div className="flex flex-col-reverse text-right">
       <dt className="text-xs text-secundario">{etiqueta}</dt>
-      <dd className="numero text-lg font-semibold leading-tight">{valor}</dd>
+      <dd className="numero text-2xl font-semibold leading-tight">{valor}</dd>
     </div>
   );
 }
@@ -70,10 +71,10 @@ function Franja({ ronda, conectado, activas, conDatos, errorActivas }) {
   const aps = conDatos && typeof r?.apsEnLinea === "number" && typeof r?.aps === "number" ? `${formatoMiles(r.apsEnLinea)}/${formatoMiles(r.aps)}` : "sin datos";
 
   return (
-    <div className={`mt-3 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl border p-3 ${caja}`}>
+    <div className={`mt-3 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl border px-4 py-3 shadow-tarjeta ${caja}`}>
       <div className="min-w-0 flex-1 basis-64">
         <p className="text-xs text-secundario"><EnVivo ultimaTs={ronda.ultimaTs} conectado={conectado} /></p>
-        <p aria-live="polite" aria-atomic="true" className={`mt-0.5 flex items-center gap-2 text-lg font-semibold ${color}`}>
+        <p aria-live="polite" aria-atomic="true" className={`mt-0.5 flex items-center gap-2 text-xl font-semibold ${color}`}>
           <Icono aria-hidden="true" size={20} className="shrink-0" />{texto}
         </p>
       </div>
@@ -112,10 +113,10 @@ export default function Ahora() {
           <AlertOctagon aria-hidden="true" size={18} />
           No se pudo cargar la pantalla: {error.message}
         </p>
-        <button type="button" onClick={recargar} className="mt-3 min-h-11 rounded border border-borde px-3 text-sm sm:min-h-9">Reintentar</button>
+        <button type="button" onClick={recargar} className="mt-3 boton">Reintentar</button>
       </div>
     ) : (
-      <p role="status" className="flex items-center gap-2 text-secundario"><Loader2 aria-hidden="true" size={16} className="animate-spin" />Cargando</p>
+      <Silueta titulo cifras={4} />
     );
   }
 
@@ -125,7 +126,7 @@ export default function Ahora() {
 
   return (
     <div>
-      <h1 className="flex items-center gap-1 text-xl font-semibold">Ahora<Ayuda texto="Pérdidas de clientes ePMP en curso: a la izquierda las alarmas activas (la más grave primero), a la derecha la elegida y abajo la grilla de la última hora." /></h1>
+      <h1 className="flex items-center gap-1 text-2xl font-semibold tracking-tight">Ahora<Ayuda texto="Pérdidas de clientes ePMP en curso: a la izquierda las alarmas activas (la más grave primero), a la derecha la elegida y abajo la grilla de la última hora." /></h1>
       {error && (
         <p role="alert" className="mt-2 flex items-center gap-2 text-sm text-critico-texto">
           <AlertOctagon aria-hidden="true" size={16} />

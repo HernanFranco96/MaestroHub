@@ -2,9 +2,9 @@
    Las pruebas de src/utils/contraste.test.js leen este archivo y comprueban el contraste.
    Los colores base (critico, atencion, normal) son para relleno, borde e ícono; para texto usar los "-texto". */
 @theme {
-  --color-fondo: #F8FAFC;
+  --color-fondo: #F1F5F9;
   --color-tarjeta: #FFFFFF;
-  --color-borde: #E2E8F0;
+  --color-borde: #D8E0EA;
   --color-texto: #0F172A;
   --color-secundario: #475569;
   --color-lateral: #0F172A;         /* menú lateral */
@@ -20,7 +20,7 @@
   --color-normal: #16A34A;
   --color-normal-texto: #166534;
   --color-normal-fondo: #DCFCE7;
-  --color-sin-datos: #64748B;
+  --color-sin-datos: #5B6B80;
   /* Un color por métrica, el mismo en todas las pantallas. */
   --color-m-clientes: #2563EB;
   --color-m-cpu: #7C3AED;
@@ -50,6 +50,9 @@
   --color-g-info: #64748B;
   --color-g-info-texto: #334155;
   --color-g-info-fondo: #F1F5F9;
+  /* Dos niveles sobre el fondo: tarjetas apoyadas y lo que flota (cuadros, menús, ayudas). */
+  --shadow-tarjeta: 0 1px 2px rgb(15 23 42 / 0.06), 0 1px 3px rgb(15 23 42 / 0.05);
+  --shadow-flotante: 0 10px 30px rgb(2 6 23 / 0.22), 0 2px 8px rgb(2 6 23 / 0.12);
   --font-sans: "Inter Variable", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
@@ -57,9 +60,9 @@
 /* Tema oscuro opcional: pisa los mismos colores cuando <html data-tema="oscuro"> (va después de @theme para ganar).
    Los "-texto" son claros y los "-fondo" oscuros; el acento es claro, así que el botón sobre él lleva texto oscuro. */
 [data-tema="oscuro"] {
-  --color-fondo: #0B1120;
-  --color-tarjeta: #111827;
-  --color-borde: #1F2937;
+  --color-fondo: #0A0F1C;
+  --color-tarjeta: #141C2E;
+  --color-borde: #2B374D;
   --color-texto: #F1F5F9;
   --color-secundario: #94A3B8;
   --color-lateral: #020617;

@@ -18,8 +18,6 @@ import { rangoPeriodo } from "../utils/periodo.js";
 import { miles } from "../utils/resumenReportes.js";
 
 const REFRESCO_MS = 60000;
-const CAMPO = "min-h-11 rounded border border-borde bg-fondo px-2 text-sm text-texto sm:min-h-9";
-const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-fondo disabled:opacity-50 sm:min-h-9";
 const ITEM = "flex min-h-11 w-full items-center gap-2 rounded px-3 text-left text-sm hover:bg-fondo sm:min-h-9";
 const sinDato = (v) => (typeof v === "string" && v !== "" ? v : "sin dato");
 
@@ -89,7 +87,7 @@ function MenuFila({ ap, ocupado, armar }) {
         {ocupado ? <Loader2 aria-hidden="true" size={16} className="animate-spin" /> : <MoreHorizontal aria-hidden="true" size={16} />}
       </button>
       <div ref={menu} id={id} popover="auto" aria-label={`Acciones de ${nombre}`}
-        className="m-0 inset-auto w-52 rounded-lg border border-borde bg-tarjeta p-1 text-texto shadow-lg">
+        className="m-0 inset-auto w-52 rounded-lg border border-borde bg-tarjeta p-1 text-texto shadow-flotante">
         <Link to={`/ap/${encodeURIComponent(ap.mac)}`} className={ITEM}><ExternalLink aria-hidden="true" size={16} />Ver ficha</Link>
         <Link to={`/alarmas?mac=${encodeURIComponent(ap.mac)}`} className={ITEM}><ListFilter aria-hidden="true" size={16} />Ver alarmas</Link>
         <button type="button" aria-disabled={ocupado} onClick={() => { if (!ocupado) pedir(); }} className={ITEM}>
@@ -117,32 +115,32 @@ function Filtros({ estado, lista, cambiar }) {
         <div className="relative mt-1">
           <Search aria-hidden="true" size={16} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-secundario" />
           <input id={idQ} type="search" value={estado.q} onChange={(e) => cambiar({ q: e.target.value }, true)} autoComplete="off"
-            className={`${CAMPO} block w-full pl-8`} />
+            className={`campo block w-full pl-8`} />
         </div>
       </div>
       <div>
         <label htmlFor={idRed} className="block text-sm text-secundario">Red</label>
         {/* Al cambiar de red, la torre elegida puede no ser de esa red: se limpia. */}
-        <select id={idRed} value={estado.red} onChange={(e) => cambiar({ red: e.target.value, torre: "" })} className={`${CAMPO} mt-1`}>
+        <select id={idRed} value={estado.red} onChange={(e) => cambiar({ red: e.target.value, torre: "" })} className={`campo mt-1`}>
           <option value="">Todas</option>
           {redes.map((r) => <option key={r} value={r}>{r}</option>)}
         </select>
       </div>
       <div>
         <label htmlFor={idTorre} className="block text-sm text-secundario">Torre</label>
-        <select id={idTorre} value={estado.torre} onChange={(e) => cambiar({ torre: e.target.value })} className={`${CAMPO} mt-1 max-w-[14rem]`}>
+        <select id={idTorre} value={estado.torre} onChange={(e) => cambiar({ torre: e.target.value })} className={`campo mt-1 max-w-[14rem]`}>
           <option value="">Todas</option>
           {torres.map((t) => <option key={t} value={t}>{t}</option>)}
         </select>
       </div>
       <div>
         <label htmlFor={idEstado} className="block text-sm text-secundario">Estado</label>
-        <select id={idEstado} value={estado.estado} onChange={(e) => cambiar({ estado: e.target.value })} className={`${CAMPO} mt-1`}>
+        <select id={idEstado} value={estado.estado} onChange={(e) => cambiar({ estado: e.target.value })} className={`campo mt-1`}>
           <option value="">Todos</option>
           {ESTADOS_AP.map((e) => <option key={e.clave} value={e.clave}>{e.texto}</option>)}
         </select>
       </div>
-      {hayFiltro && <button type="button" className={BOTON} onClick={() => cambiar({ q: "", red: "", torre: "", estado: "" })}>Limpiar filtros</button>}
+      {hayFiltro && <button type="button" className="boton" onClick={() => cambiar({ q: "", red: "", torre: "", estado: "" })}>Limpiar filtros</button>}
     </div>
   );
 }
@@ -151,11 +149,11 @@ function Paginas({ p, irA }) {
   if (p.paginas <= 1) return null;
   return (
     <nav aria-label="Páginas de la lista" className="mt-2 flex flex-wrap items-center gap-2">
-      <button type="button" className={BOTON} disabled={p.pagina <= 1} onClick={() => irA(p.pagina - 1)}>
+      <button type="button" className="boton" disabled={p.pagina <= 1} onClick={() => irA(p.pagina - 1)}>
         <ChevronLeft aria-hidden="true" size={16} />Anterior
       </button>
       <span className="numero text-sm">Página {p.pagina} de {p.paginas}</span>
-      <button type="button" className={BOTON} disabled={p.pagina >= p.paginas} onClick={() => irA(p.pagina + 1)}>
+      <button type="button" className="boton" disabled={p.pagina >= p.paginas} onClick={() => irA(p.pagina + 1)}>
         Siguiente<ChevronRight aria-hidden="true" size={16} />
       </button>
     </nav>
@@ -196,7 +194,7 @@ export default function APs() {
 
   return (
     <section>
-      <h1 className="flex items-center gap-1 text-xl font-semibold">
+      <h1 className="flex items-center gap-1 text-2xl font-semibold tracking-tight">
         APs
         <Ayuda texto="Los AP ePMP con su estado actual (última muestra de la hora), clientes en línea y alarmas de los últimos 7 días. Por defecto, primero los que tienen alarma activa y después los sin contacto." />
       </h1>
@@ -221,10 +219,10 @@ export default function APs() {
           <AvisoActualizacion errorRecarga={api.errorRecarga} actualizadoTs={horaDatos} className="mt-1" />
           <ErrorArmarPedido pedido={pedido} cerrar={cerrar} className="mt-2" />
           {ordenadas.length === 0 ? (
-            <p className="mt-2 rounded-xl border border-borde bg-tarjeta p-4 text-secundario">{lista.length === 0 ? "Todavía no hay AP registrados." : "Ningún AP coincide con los filtros."}</p>
+            <p className="mt-2 tarjeta p-4 text-secundario">{lista.length === 0 ? "Todavía no hay AP registrados." : "Ningún AP coincide con los filtros."}</p>
           ) : (
             <>
-              <div className="mt-2 overflow-x-auto rounded-xl border border-borde bg-tarjeta">
+              <div className="mt-2 overflow-x-auto tarjeta">
                 <table className="w-full min-w-[60rem] border-collapse text-sm">
                   <caption className="solo-lector">AP ePMP; los encabezados ordenan la tabla</caption>
                   <thead>
@@ -235,7 +233,7 @@ export default function APs() {
                   </thead>
                   <tbody>
                     {p.filas.map((a) => (
-                      <tr key={a.mac} className="border-t border-borde">
+                      <tr key={a.mac} className="border-t border-borde hover:bg-fondo">
                         <th scope="row" className="px-2 py-1 text-left font-normal">
                           <Link to={`/ap/${encodeURIComponent(a.mac)}`} className="inline-flex min-h-11 flex-col justify-center font-medium underline underline-offset-2 sm:min-h-0">
                             {a.nombre || a.mac}

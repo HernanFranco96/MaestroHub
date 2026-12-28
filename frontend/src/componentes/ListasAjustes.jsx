@@ -33,7 +33,7 @@ export function TablaModelos({ modelos, errores, onCambio }) {
         <Ayuda texto="Para los AP de un modelo que necesite otra sensibilidad. El nombre debe ser igual al que informa el equipo. Lo que se deje vacío usa el valor general." />
       </h2>
       <MensajeError id="error-modelos" texto={errores.modelos} />
-      <div className="mt-2 overflow-x-auto rounded-xl border border-borde bg-tarjeta">
+      <div className="mt-2 overflow-x-auto tarjeta">
         <table className="w-full border-collapse text-sm">
           <caption className="solo-lector">Umbrales por modelo</caption>
           <thead>
@@ -63,7 +63,7 @@ export function TablaModelos({ modelos, errores, onCambio }) {
         </table>
       </div>
       <button type="button" onClick={() => onCambio([...modelos, FILA_VACIA])}
-        className="mt-2 inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-tarjeta sm:min-h-9">
+        className="mt-2 boton">
         <Plus aria-hidden="true" size={16} />Agregar modelo
       </button>
     </section>
@@ -100,7 +100,7 @@ export function CajaListaNegra({ lista, nombres, error, onCambio }) {
     <section aria-labelledby="titulo-lista-negra" className="mt-8">
       <h2 id="titulo-lista-negra" className="text-lg font-semibold">Lista negra</h2>
       <p className="text-sm text-secundario">
-        Estos AP no se muestran en ninguna pantalla ni cuentan en alarmas, reportes ni totales. Sus datos se siguen guardando: si lo quitás, vuelve con su historia. Hasta {MAX_EXCLUIDOS}.
+        Estos AP no se muestran en ninguna pantalla ni cuentan en alarmas, reportes ni totales. Sus datos se siguen guardando: si lo quitas, vuelve con su historia. Hasta {MAX_EXCLUIDOS}.
       </p>
       <label htmlFor="buscar-lista-negra" className="mt-3 block text-sm font-medium">Buscar AP por nombre o MAC, o pegar una MAC</label>
       <input
@@ -121,7 +121,7 @@ export function CajaListaNegra({ lista, nombres, error, onCambio }) {
             </span>
             {r.enLista ? <span className="text-secundario">Ya está en la lista</span> : (
               <button type="button" onClick={() => agregar(r.mac)} aria-label={`Agregar ${r.nombre ?? r.mac} a la lista negra`}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 hover:bg-tarjeta sm:min-h-9">
+                className="boton">
                 <Plus aria-hidden="true" size={16} />Agregar
               </button>
             )}
@@ -130,7 +130,7 @@ export function CajaListaNegra({ lista, nombres, error, onCambio }) {
         {busqueda.trim() && resultados.length === 0 && <li className="py-1 text-sm text-secundario">Ningún AP coincide. Para uno que todavía no aparece, pega su MAC completa.</li>}
       </ul>
 
-      <div className="mt-3 max-w-xl overflow-x-auto rounded-xl border border-borde bg-tarjeta">
+      <div className="mt-3 max-w-xl overflow-x-auto tarjeta">
         <table className="w-full border-collapse text-sm">
           <caption className="solo-lector">AP en lista negra</caption>
           <thead>
@@ -147,7 +147,7 @@ export function CajaListaNegra({ lista, nombres, error, onCambio }) {
                 <td className="numero px-2 py-1">{f.mac}</td>
                 <td className="px-2 py-1 text-right">
                   <button type="button" onClick={() => { setAviso(null); onCambio(quitarMac(lista, f.mac)); }} aria-label={`Quitar ${f.nombre ?? f.mac} de la lista negra`}
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 hover:bg-fondo sm:min-h-9">
+                    className="boton">
                     <Trash2 aria-hidden="true" size={16} />Quitar
                   </button>
                 </td>

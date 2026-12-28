@@ -54,3 +54,41 @@ table, td, th, output, .numero {
     scroll-behavior: auto !important;
   }
 }
+
+/* Piezas comunes. Una clase suelta al lado (mt-2, w-full, border-critico...) les gana: Tailwind ordena primero las que
+   traen más propiedades. */
+/* relative: los textos solo para lector quedan dentro de la tarjeta con scroll y no ensanchan la página. */
+@utility tarjeta {
+  @apply relative rounded-xl border border-borde bg-tarjeta shadow-tarjeta;
+}
+@utility boton {
+  @apply inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-borde bg-tarjeta px-3 text-sm font-medium text-texto hover:border-sin-datos hover:bg-fondo disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-9;
+}
+@utility boton-principal {
+  @apply inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-acento bg-acento px-4 text-sm font-semibold text-sobre-acento hover:bg-acento/90 disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-9;
+}
+@utility campo {
+  @apply min-h-11 rounded-lg border border-borde bg-fondo px-2.5 text-sm text-texto hover:border-sin-datos sm:min-h-9;
+}
+
+@layer base {
+  button:not(:disabled), summary, select, label:has(input[type="checkbox"], input[type="radio"]) {
+    cursor: pointer;
+  }
+  a, button, summary, input, select, textarea {
+    transition: color 150ms, background-color 150ms, border-color 150ms, opacity 150ms;
+  }
+  dialog[open], [popover]:popover-open {
+    animation: aparecer 160ms ease-out;
+  }
+}
+@keyframes aparecer {
+  from { opacity: 0; transform: translateY(6px); }
+}
+
+.silueta {
+  animation: aparecer 200ms 150ms backwards, latido 1.8s 350ms ease-in-out infinite;
+}
+@keyframes latido {
+  50% { opacity: 0.55; }
+}

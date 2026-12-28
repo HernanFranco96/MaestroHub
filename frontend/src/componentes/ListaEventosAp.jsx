@@ -9,7 +9,7 @@ import Etiqueta from "./Etiqueta.jsx";
 // la vista agrupa como pérdida progresiva: se marcan con esa etiqueta, como en Alarmas.
 export default function ListaEventosAp({ marcas }) {
   return (
-    <section aria-labelledby="titulo-eventos-ap" className="rounded-xl border border-borde bg-tarjeta p-4">
+    <section aria-labelledby="titulo-eventos-ap" className="tarjeta p-4">
       <h2 id="titulo-eventos-ap" className="text-base font-semibold">Alarmas de este AP</h2>
       {marcas.length === 0 ? (
         <p className="mt-2 text-sm text-secundario">Sin alarmas en este rango.</p>

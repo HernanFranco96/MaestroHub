@@ -95,7 +95,7 @@ export default function TablaClientes({ filas, alarma, rango, marcas }) {
         </table>
       </div>
       {filas.length > LIMITE && (
-        <button type="button" onClick={() => setTodos((v) => !v)} className="mt-2 min-h-11 rounded border border-borde px-3 text-sm hover:bg-fondo sm:min-h-9">
+        <button type="button" onClick={() => setTodos((v) => !v)} className="mt-2 boton">
           {todos ? `Mostrar solo los primeros ${LIMITE}` : `Mostrar los ${filas.length} clientes`}
         </button>
       )}

@@ -54,7 +54,7 @@ export default function Entrar() {
       <div className="w-full max-w-sm rounded-[10px] border border-borde bg-tarjeta p-6 shadow-sm">
         <div className="flex flex-col items-center gap-2 text-center">
           <img src="/vigia.svg" alt="" width="48" height="48" />
-          <h1 className="text-xl font-semibold text-texto">Vigía ePMP</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-texto">Vigía ePMP</h1>
           <p className="text-sm text-secundario">Entra con tu usuario</p>
         </div>
         <form onSubmit={enviar} className="mt-6 flex flex-col gap-4" noValidate>

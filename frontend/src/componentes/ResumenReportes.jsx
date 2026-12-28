@@ -13,9 +13,6 @@ import {
   PERIODOS, enlaceAlarmas, fechaCorta, filasHoras, filasReparto,
   AVISO_TRUNCADO, NOTA_PROLONGADAS, fechaConAnio, filasVisibles, miles, porcentaje, rangoDeEstado, redesDeAps, textoMotivo, TOPE_VISIBLE, urlResumen,
 } from "../utils/resumenReportes.js";
-
-const CAMPO = "min-h-11 rounded border border-borde bg-fondo px-2 text-texto sm:min-h-9";
-const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-fondo sm:min-h-9";
 const plural = (n, uno, varios) => `${miles(n)} ${n === 1 ? uno : varios}`;
 
 function Personalizado({ estado, ahora, irA }) {
@@ -29,13 +26,13 @@ function Personalizado({ estado, ahora, irA }) {
     <form onSubmit={enviar} className="mt-3 flex flex-wrap items-end gap-3">
       <div className="flex flex-col gap-1">
         <label htmlFor="res-desde" className="text-sm text-secundario">Desde</label>
-        <input id="res-desde" type="date" required max={hoy} value={fechas.desde} onChange={(e) => setFechas((f) => ({ ...f, desde: e.target.value }))} className={CAMPO} />
+        <input id="res-desde" type="date" required max={hoy} value={fechas.desde} onChange={(e) => setFechas((f) => ({ ...f, desde: e.target.value }))} className="campo" />
       </div>
       <div className="flex flex-col gap-1">
         <label htmlFor="res-hasta" className="text-sm text-secundario">Hasta</label>
-        <input id="res-hasta" type="date" required max={hoy} value={fechas.hasta} onChange={(e) => setFechas((f) => ({ ...f, hasta: e.target.value }))} className={CAMPO} />
+        <input id="res-hasta" type="date" required max={hoy} value={fechas.hasta} onChange={(e) => setFechas((f) => ({ ...f, hasta: e.target.value }))} className="campo" />
       </div>
-      <button type="submit" className={BOTON}>Ver período</button>
+      <button type="submit" className="boton">Ver período</button>
       <p className="text-sm text-secundario">Máximo 90 días.</p>
     </form>
   );
@@ -54,17 +51,17 @@ function Filtros({ estado, rango, ahora, redes, irA }) {
   return (
     <div className="mt-4">
       <div className="flex flex-wrap items-center gap-3">
-        <div role="group" aria-label="Período" className="inline-flex flex-wrap overflow-hidden rounded border border-borde">
+        <div role="group" aria-label="Período" className="inline-flex flex-wrap overflow-hidden rounded-lg border border-borde bg-tarjeta">
           {PERIODOS.map((p) => (
             <button key={p.clave} type="button" aria-pressed={estado.periodo === p.clave} onClick={() => elegir(p.clave)}
-              className={`min-h-11 border-l border-borde px-3 text-sm first:border-l-0 sm:min-h-9 ${estado.periodo === p.clave ? "bg-texto font-semibold text-fondo" : "hover:bg-tarjeta"}`}>
+              className={`min-h-11 border-l border-borde px-3 text-sm first:border-l-0 sm:min-h-9 ${estado.periodo === p.clave ? "bg-acento font-semibold text-sobre-acento" : "hover:bg-tarjeta"}`}>
               {p.texto}
             </button>
           ))}
         </div>
         <div className="flex items-center gap-2">
           <label htmlFor={idRed} className="text-sm text-secundario">Red</label>
-          <select id={idRed} value={estado.red} onChange={(e) => irA({ red: e.target.value })} className={CAMPO}>
+          <select id={idRed} value={estado.red} onChange={(e) => irA({ red: e.target.value })} className="campo">
             <option value="">Todas</option>
             {listaRedes.map((r) => <option key={r} value={r}>{r}</option>)}
           </select>
@@ -83,13 +80,13 @@ function Ranking({ titulo, lista, totalDistintos, vacio, fila }) {
   return (
     <section aria-labelledby={idT} className="min-w-0">
       <h2 id={idT} className="text-lg font-semibold">{titulo}</h2>
-      {lista.length === 0 ? <p className="mt-2 rounded-xl border border-borde bg-tarjeta p-3 text-sm text-secundario">{vacio}</p> : (
+      {lista.length === 0 ? <p className="mt-2 tarjeta p-3 text-sm text-secundario">{vacio}</p> : (
         <>
-          <ol id={idLista} className="mt-2 divide-y divide-borde rounded-xl border border-borde bg-tarjeta text-sm">
+          <ol id={idLista} className="mt-2 divide-y divide-borde tarjeta text-sm">
             {filas.map((f, i) => <li key={f.clave} className="flex flex-wrap items-start justify-between gap-2 px-3 py-2">{fila(f.item, i + 1)}</li>)}
           </ol>
           {lista.length > TOPE_VISIBLE && (
-            <button type="button" aria-expanded={todas} aria-controls={idLista} onClick={() => setTodas((t) => !t)} className={`${BOTON} mt-2`}>
+            <button type="button" aria-expanded={todas} aria-controls={idLista} onClick={() => setTodas((t) => !t)} className={`boton mt-2`}>
               {todas ? "Ver menos" : `Ver todas (${lista.length})`}
             </button>
           )}
@@ -104,7 +101,7 @@ function Ranking({ titulo, lista, totalDistintos, vacio, fila }) {
 function Reparto({ titulo, filas, extra, vacio }) {
   const idT = useId();
   return (
-    <section aria-labelledby={idT} className="min-w-0 rounded-xl border border-borde bg-tarjeta p-3">
+    <section aria-labelledby={idT} className="min-w-0 tarjeta p-3">
       <h2 id={idT} className="font-semibold">{titulo}</h2>
       {filas.length === 0 ? <p className="mt-2 text-sm text-secundario">{vacio}</p> : (
         <ul className="mt-2 space-y-2 text-sm">
@@ -126,7 +123,7 @@ function Horas({ horas }) {
   const filas = filasHoras(horas);
   const pico = filas.reduce((m, f) => (f.n > m.n ? f : m), filas[0]);
   return (
-    <section aria-labelledby={idT} className="min-w-0 rounded-xl border border-borde bg-tarjeta p-3">
+    <section aria-labelledby={idT} className="min-w-0 tarjeta p-3">
       <h2 id={idT} className="font-semibold">Por hora del día</h2>
       <p className="text-xs text-secundario">Hora de inicio, Buenos Aires (0–23 h).</p>
       <p className="mt-1 text-sm">{pico.n > 0 ? <>Más alarmas a las <b className="numero">{pico.hora} h</b> ({plural(pico.n, "alarma", "alarmas")}).</> : "Sin alarmas en este período."}</p>
@@ -162,8 +159,8 @@ function Contenido({ d, rango, red, aps }) {
         <Cifra titulo="Torres">{miles(t.torres)}</Cifra>
         <Cifra titulo="Sin clasificar" ayuda="Alarmas a las que el NOC todavía no les puso causa.">{miles(t.sinClasificar)}</Cifra>
       </dl>
-      {d.truncado === true && <p role="status" className="mt-3 rounded-xl border border-borde bg-tarjeta p-3 text-sm">{AVISO_TRUNCADO}</p>}
-      {vacio && <p role="status" className="mt-3 rounded-xl border border-borde bg-tarjeta p-3 text-sm">Sin alarmas en este período.</p>}
+      {d.truncado === true && <p role="status" className="mt-3 tarjeta p-3 text-sm">{AVISO_TRUNCADO}</p>}
+      {vacio && <p role="status" className="mt-3 tarjeta p-3 text-sm">Sin alarmas en este período.</p>}
 
       <ErrorArmarPedido pedido={pedido} cerrar={cerrar} className="mt-4" />
 
@@ -229,7 +226,7 @@ export default function ResumenReportes({ estado, irA }) {
       <p className="mt-1 text-sm text-secundario">{NOTA_PROLONGADAS}</p>
       <Filtros estado={estado} rango={rango} ahora={ahora} redes={redes} irA={irA} />
       {!rango.error && <p className="mt-2 text-sm text-secundario">Del <span className="numero">{fechaConAnio(rango.desde)}</span> al <span className="numero">{fechaConAnio(rango.hasta)}</span>{estado.red && <> · red {estado.red}</>}</p>}
-      {rango.error && <p role="alert" className="mt-3 rounded border border-critico bg-tarjeta p-3 text-critico-texto">{rango.error}</p>}
+      {rango.error && <p role="alert" className="mt-3 rounded-xl border border-critico bg-tarjeta p-3 text-critico-texto">{rango.error}</p>}
       {url && !api.datos && <div className="mt-4"><CargaApi {...api} queEs="Reporte" /></div>}
       {api.datos && <Contenido key={url} d={api.datos} rango={rango} red={estado.red} aps={apsApi.datos} />}
     </div>

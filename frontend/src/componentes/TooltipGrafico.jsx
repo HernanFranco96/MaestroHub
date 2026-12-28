@@ -6,7 +6,7 @@ export default function TooltipGrafico({ active, payload, label, series, formato
   if (!active || !payload?.length) return null;
   const fila = payload[0].payload;
   return (
-    <div className="rounded-lg border border-borde bg-tarjeta px-3 py-2 text-sm shadow-md">
+    <div className="rounded-lg border border-borde bg-tarjeta px-3 py-2 text-sm shadow-flotante">
       <p className="numero font-semibold">{fechaLocal(label)}</p>
       {series.map((s) => (
         <p key={s.clave} className="flex items-center gap-2">

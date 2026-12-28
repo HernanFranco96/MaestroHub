@@ -8,7 +8,7 @@ export default function CampoTexto({ etiqueta, error, className = "", ...resto }
       <label htmlFor={id} className="block text-sm font-medium">{etiqueta}</label>
       <input
         id={id} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-e` : undefined}
-        className={`mt-1 block min-h-11 w-full rounded border bg-fondo px-2 text-sm text-texto sm:min-h-9 ${error ? "border-critico" : "border-borde"}`}
+        className={`mt-1 block w-full campo ${error ? "border-critico" : ""}`}
         {...resto}
       />
       {error && <p id={`${id}-e`} role="alert" className="mt-1 text-sm text-critico-texto">{error}</p>}

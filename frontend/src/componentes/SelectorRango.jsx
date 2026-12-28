@@ -8,7 +8,7 @@ export default function SelectorRango({ valor, alCambiar }) {
     <div role="group" aria-label="Rango de tiempo" className="inline-flex overflow-hidden rounded-lg border border-borde bg-tarjeta">
       {Object.keys(RANGOS).map((r) => (
         <button key={r} type="button" aria-pressed={valor === r} onClick={() => alCambiar(r)}
-          className={`min-h-11 border-l border-borde px-3 text-sm first:border-l-0 sm:min-h-9 ${valor === r ? "bg-texto font-semibold text-fondo" : "hover:bg-fondo"}`}>
+          className={`min-h-11 border-l border-borde px-3 text-sm first:border-l-0 sm:min-h-9 ${valor === r ? "bg-acento font-semibold text-sobre-acento" : "hover:bg-fondo"}`}>
           {NOMBRES[r]}
         </button>
       ))}

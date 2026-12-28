@@ -16,8 +16,6 @@ import { formatoValor } from "../utils/metricas.js";
 
 const SYNC = "comparar";
 const TEXTO = "var(--color-secundario)";
-const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-fondo sm:min-h-9";
-const CAMPO = "mt-1 block min-h-11 w-full rounded border border-borde bg-fondo px-2 text-sm sm:min-h-9";
 const TEXTO_UNIDAD = { "%": "porcentaje", "% de lo habitual": "porcentaje de lo habitual", "Δ pts": "puntos de diferencia", "Δ dB": "dB de diferencia", Δ: "diferencia" };
 
 // Alarmas ya pedidas en esta sesión: una alarma cerrada no cambia, así que no se vuelve a pedir al agregar o quitar otra.
@@ -76,35 +74,35 @@ function Buscador({ elegidas, lleno, agregar }) {
   const { datos, error, cargando, reintentar } = useApi(filtros ? `/api/alarmas${queryApi(filtros)}` : null);
   const poner = (k) => (e) => setBorrador((b) => ({ ...b, [k]: e.target.value }));
   return (
-    <div className="mt-3 rounded-xl border border-borde bg-tarjeta p-3">
+    <div className="mt-3 tarjeta p-3">
       <form onSubmit={(e) => { e.preventDefault(); setFiltros({ ...borrador, hasta: borrador.desde }); }} aria-label="Buscar alarmas" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div>
           <label htmlFor={`${base}-mac`} className="text-sm text-secundario">AP (MAC)</label>
-          <input id={`${base}-mac`} className={CAMPO} value={borrador.mac} onChange={poner("mac")} maxLength={17} placeholder="AA:BB:CC:DD:EE:FF" />
+          <input id={`${base}-mac`} className="campo mt-1 block w-full" value={borrador.mac} onChange={poner("mac")} maxLength={17} placeholder="AA:BB:CC:DD:EE:FF" />
         </div>
         <div>
           <label htmlFor={`${base}-torre`} className="text-sm text-secundario">Torre</label>
-          <input id={`${base}-torre`} className={CAMPO} value={borrador.torre} onChange={poner("torre")} />
+          <input id={`${base}-torre`} className="campo mt-1 block w-full" value={borrador.torre} onChange={poner("torre")} />
         </div>
         <div>
           <label htmlFor={`${base}-desde`} className="text-sm text-secundario">Día</label>
-          <input id={`${base}-desde`} type="date" className={CAMPO} value={borrador.desde} onChange={poner("desde")} />
+          <input id={`${base}-desde`} type="date" className="campo mt-1 block w-full" value={borrador.desde} onChange={poner("desde")} />
         </div>
         <div>
           <label htmlFor={`${base}-causa`} className="text-sm text-secundario">Clasificación</label>
-          <select id={`${base}-causa`} className={CAMPO} value={borrador.causa} onChange={poner("causa")}>
+          <select id={`${base}-causa`} className="campo mt-1 block w-full" value={borrador.causa} onChange={poner("causa")}>
             <option value="">Todas</option>
             {CAUSAS.map((c) => <option key={c.clave} value={c.clave}>{c.etiqueta}</option>)}
           </select>
         </div>
         <div className="sm:col-span-2 lg:col-span-4">
-          <button type="submit" className={`${BOTON} border-acento bg-acento font-semibold text-sobre-acento hover:bg-acento/90`}>Buscar</button>
+          <button type="submit" className={`boton-principal`}>Buscar</button>
         </div>
       </form>
       {filtros && error && (
         <div role="alert" className="mt-3 text-sm">
           <p className="flex items-center gap-2 text-critico-texto"><AlertOctagon aria-hidden="true" size={16} />No se pudo buscar: {error.message}</p>
-          <button type="button" onClick={reintentar} className={`mt-2 ${BOTON}`}>Reintentar</button>
+          <button type="button" onClick={reintentar} className={`mt-2 boton`}>Reintentar</button>
         </div>
       )}
       {filtros && cargando && <p role="status" className="mt-3 flex items-center gap-2 text-sm text-secundario"><Loader2 aria-hidden="true" size={14} className="animate-spin" />Buscando</p>}
@@ -125,7 +123,7 @@ function Buscador({ elegidas, lleno, agregar }) {
                   <span className="font-medium">{f.nombre ?? f.mac}</span> <span className="numero text-secundario">{fechaLocal(f.inicioTs).slice(0, 16)}</span>
                   <span className="text-secundario"> · {etiquetaCausa(f.causa) ?? "Sin clasificar"}</span>
                 </span>
-                <button type="button" disabled={ya || lleno} onClick={() => agregar(f.id)} className={`${BOTON} disabled:opacity-50`}>{ya ? "Ya está" : "Agregar"}</button>
+                <button type="button" disabled={ya || lleno} onClick={() => agregar(f.id)} className={`boton disabled:opacity-50`}>{ya ? "Ya está" : "Agregar"}</button>
               </li>
             );
           })}
@@ -162,7 +160,7 @@ function TooltipComparar({ active, payload, label, nombres, formato }) {
   if (!active || !payload?.length) return null;
   const fila = payload[0].payload;
   return (
-    <div className="max-w-64 rounded-lg border border-borde bg-tarjeta px-3 py-2 text-xs shadow-md">
+    <div className="max-w-64 rounded-lg border border-borde bg-tarjeta px-3 py-2 text-xs shadow-flotante">
       <p className="numero font-semibold">{label === 0 ? "En la caída" : `${label > 0 ? "+" : "−"}${Math.abs(Math.round(label))} min`}</p>
       {nombres.map((n) => (fila[n.clave] === null || fila[n.clave] === undefined ? null : (
         <p key={n.clave} className="flex items-center gap-2">
@@ -191,7 +189,7 @@ function GraficoParametro({ parametro, vista, modo, items, eje, reducido }) {
       : `${Number(v.toFixed(parametro.decimales)).toLocaleString("es")} ${vista.unidad}`));
   const dominio = relativo || parametro.id === "snr" || parametro.id === "rssi" ? ["auto", "auto"] : [0, "auto"];
   return (
-    <section className="min-w-0 rounded-xl border border-borde bg-tarjeta p-3" aria-label={parametro.nombre}>
+    <section className="min-w-0 tarjeta p-3" aria-label={parametro.nombre}>
       <div className="flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-1 text-sm font-semibold">
           {parametro.nombre}
@@ -242,7 +240,7 @@ function Discretos({ items, eje }) {
   const x = (t) => ((Math.min(eje.hasta, Math.max(eje.desde, t)) - eje.desde) / span) * 1000;
   const filas = items.map(({ a, i }) => ({ a, i, marcas: marcasDiscretas(a).filter((m) => m.t >= eje.desde && m.t <= eje.hasta) }));
   return (
-    <section className="min-w-0 rounded-xl border border-borde bg-tarjeta p-3" aria-label="Cambios del AP">
+    <section className="min-w-0 tarjeta p-3" aria-label="Cambios del AP">
       <h2 className="flex items-center gap-1 text-sm font-semibold">
         Cambios del AP
         <Ayuda texto={`Marcas donde cambió ${DISCRETOS_COMPARAR.map((d) => d.nombre.toLowerCase()).join(", ")} en la ventana de cada alarma. Solo coinciden en el tiempo con la caída; no dicen por qué ocurrió.`} />
@@ -295,9 +293,9 @@ export default function Comparar() {
   return (
     <section className="min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Comparar alarmas</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Comparar alarmas</h1>
         <div className="flex flex-wrap items-center gap-2">
-          <div role="group" aria-label="Modo de los valores" className="inline-flex overflow-hidden rounded border border-borde">
+          <div role="group" aria-label="Modo de los valores" className="inline-flex overflow-hidden rounded-lg border border-borde bg-tarjeta">
             {[[null, "Predeterminado"], ["real", "Valores reales"], ["relativo", "Comparado con lo habitual"]].map(([v, t]) => {
               const activo = modoElegido === v;
               return (
@@ -307,7 +305,7 @@ export default function Comparar() {
             })}
           </div>
           <Ayuda texto="Predeterminado: Clientes comparado con lo habitual (% de lo habitual) y el resto en valores reales. Los otros dos modos valen para todos los gráficos." />
-          <button type="button" aria-expanded={buscando} disabled={ids.length >= MAX_COMPARAR} onClick={() => setBuscando((b) => !b)} className={`${BOTON} disabled:opacity-50`}>
+          <button type="button" aria-expanded={buscando} disabled={ids.length >= MAX_COMPARAR} onClick={() => setBuscando((b) => !b)} className={`boton disabled:opacity-50`}>
             <Plus aria-hidden="true" size={16} />Agregar alarma
           </button>
         </div>
@@ -317,7 +315,7 @@ export default function Comparar() {
       {buscando && <Buscador elegidas={ids} lleno={ids.length >= MAX_COMPARAR} agregar={(id) => irA([...ids, id])} />}
 
       {ids.length === 0 ? (
-        <p className="mt-4 rounded border border-borde bg-tarjeta p-4 text-secundario">
+        <p className="mt-4 tarjeta p-4 text-secundario">
           No hay alarmas elegidas. Usa Agregar alarma o elígelas desde <Link to="/alarmas" className="underline underline-offset-2">Alarmas</Link>.
         </p>
       ) : (

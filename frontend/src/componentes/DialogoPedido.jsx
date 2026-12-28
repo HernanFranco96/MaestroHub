@@ -2,7 +2,6 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { abrirModal } from "../utils/dialogo.js";
 
-const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-fondo sm:min-h-9";
 const COPIADO = "Copiado";
 const SELECCIONADO = "Seleccionado: copialo con Ctrl+C";
 
@@ -61,7 +60,7 @@ export default function DialogoPedido({ texto, aviso = null, alCerrar }) {
       ref={ref}
       aria-labelledby={idT}
       onCancel={(e) => { e.preventDefault(); alCerrar(); }}
-      className="m-auto max-h-[90vh] w-[min(40rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-borde bg-tarjeta p-4 text-texto backdrop:bg-black/40"
+      className="m-auto max-h-[90vh] w-[min(40rem,calc(100vw-2rem))] overflow-y-auto tarjeta p-4 text-texto backdrop:bg-black/40"
     >
       <h2 id={idT} className="text-lg font-semibold">Pedido a campo</h2>
       <p className="mt-1 text-sm text-secundario">Texto listo para pegar en el pedido.</p>
@@ -75,8 +74,8 @@ export default function DialogoPedido({ texto, aviso = null, alCerrar }) {
         {estado}
       </p>
       <div className="mt-3 flex flex-wrap justify-end gap-2">
-        <button type="button" className={BOTON} onClick={alCerrar}>Cerrar</button>
-        <button type="button" className={`${BOTON} bg-acento text-sobre-acento hover:bg-acento/90`} onClick={copiar}>
+        <button type="button" className="boton" onClick={alCerrar}>Cerrar</button>
+        <button type="button" className={`boton-principal`} onClick={copiar}>
           <Copy aria-hidden="true" size={16} />
           Copiar
         </button>

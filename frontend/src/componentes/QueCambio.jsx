@@ -61,7 +61,7 @@ function TablaValores({ evidencia }) {
 // episodios: [{ numero, episodio }] con evidencia; elegido: el de esa lista que se ve; ocultos: hay episodios sin detalle.
 export default function QueCambio({ etiquetas, evidencia, episodios, elegido, alElegir, ocultos }) {
   return (
-    <section aria-labelledby="titulo-cambio" className="rounded-xl border border-borde bg-tarjeta p-4">
+    <section aria-labelledby="titulo-cambio" className="tarjeta p-4">
       <h2 id="titulo-cambio" className="flex items-center gap-1 text-base font-semibold">
         Qué cambió
         <Ayuda texto="Valores fuera de su rango normal y cambios que coinciden en el tiempo con la alarma. Solo marcan coincidencias: no explican por qué pasó." />
@@ -69,7 +69,7 @@ export default function QueCambio({ etiquetas, evidencia, episodios, elegido, al
       {episodios.length > 1 && (
         <p className="mt-2 flex flex-wrap items-center gap-2 text-sm">
           <label htmlFor="episodio">Episodio</label>
-          <select id="episodio" value={elegido} onChange={(ev) => alElegir(Number(ev.target.value))} className="min-h-11 rounded border border-borde bg-tarjeta px-2 sm:min-h-9">
+          <select id="episodio" value={elegido} onChange={(ev) => alElegir(Number(ev.target.value))} className="campo">
             {episodios.map((o) => <option key={o.episodio.inicioTs} value={o.episodio.inicioTs}>{o.numero}. {fechaLocal(o.episodio.inicioTs)}</option>)}
           </select>
           {ocultos && <span className="text-secundario">Los episodios del medio no conservan el detalle.</span>}

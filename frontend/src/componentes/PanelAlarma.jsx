@@ -77,7 +77,7 @@ export default function PanelAlarma({ id, vistaLista, alCambiar, alResolver }) {
   return (
     <div className="space-y-3">
       <ResumenAlarma key={vista.id} vista={vista} alCambiar={cambiar} />
-      <section aria-label="Curva de clientes" className="rounded-xl border border-borde bg-tarjeta p-4">
+      <section aria-label="Curva de clientes" className="tarjeta p-4">
         <h3 className="mb-2 text-sm font-semibold text-secundario">
           {titulo}{typeof vista.inicioTs === "number" ? ` · desde ${fechaLocal(vista.inicioTs)}` : ""}
         </h3>
@@ -92,7 +92,7 @@ export function UltimasCerradas() {
   const api = useApi("/api/alarmas?agrupar=1&estado=cerrado");
   const filas = api.datos?.filas?.slice(0, 6) ?? [];
   return (
-    <section aria-labelledby="titulo-cerradas" className="rounded-xl border border-borde bg-tarjeta p-4">
+    <section aria-labelledby="titulo-cerradas" className="tarjeta p-4">
       <h2 id="titulo-cerradas" className="text-sm font-semibold uppercase tracking-wide text-secundario">Últimas alarmas cerradas</h2>
       {api.error ? (
         <p className="mt-2 text-sm text-critico-texto">No se pudieron cargar: {api.error.message}</p>

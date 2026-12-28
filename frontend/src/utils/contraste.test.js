@@ -29,17 +29,17 @@ test("tema.css define todos los colores esperados en ambos temas", () => {
 });
 test("tema.css fija los valores del estilo B", () => {
   const esperado = {
-    fondo: "#F8FAFC", tarjeta: "#FFFFFF", borde: "#E2E8F0", texto: "#0F172A", secundario: "#475569",
+    fondo: "#F1F5F9", tarjeta: "#FFFFFF", borde: "#D8E0EA", texto: "#0F172A", secundario: "#475569",
     lateral: "#0F172A", "lateral-texto": "#CBD5E1", acento: "#2563EB", critico: "#DC2626", "critico-texto": "#991B1B",
     "critico-fondo": "#FEE2E2", atencion: "#D97706", "atencion-fondo": "#FEF3C7", normal: "#16A34A",
-    "normal-fondo": "#DCFCE7", "sin-datos": "#64748B", "m-clientes": "#2563EB", "m-cpu": "#7C3AED",
+    "normal-fondo": "#DCFCE7", "sin-datos": "#5B6B80", "m-clientes": "#2563EB", "m-cpu": "#7C3AED",
     "m-trafico": "#059669", "m-canal": "#DB2777", "m-retrans": "#D97706", "m-senal": "#0891B2",
   };
   for (const [n, v] of Object.entries(esperado)) assert.equal(COLORES[n]?.toUpperCase(), v, n);
 });
 test("tema oscuro fija fondo, tarjeta, borde, texto, secundario y lateral", () => {
   const esperado = {
-    fondo: "#0B1120", tarjeta: "#111827", borde: "#1F2937", texto: "#F1F5F9", secundario: "#94A3B8", lateral: "#020617",
+    fondo: "#0A0F1C", tarjeta: "#141C2E", borde: "#2B374D", texto: "#F1F5F9", secundario: "#94A3B8", lateral: "#020617",
   };
   for (const [n, v] of Object.entries(esperado)) assert.equal(OSCURO[n]?.toUpperCase(), v, n);
 });

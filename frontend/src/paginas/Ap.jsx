@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Loader2, RefreshCw } from "lucide-react";
 import AvisoActualizacion from "../componentes/AvisoActualizacion.jsx";
 import AvisoListaNegra from "../componentes/AvisoListaNegra.jsx";
-import BotonPedido, { BOTON, ErrorArmarPedido } from "../componentes/BotonPedido.jsx";
+import BotonPedido, { ErrorArmarPedido } from "../componentes/BotonPedido.jsx";
 import Ayuda from "../componentes/Ayuda.jsx";
 import CargaApi from "../componentes/CargaApi.jsx";
 import DialogoPedido from "../componentes/DialogoPedido.jsx";
@@ -14,6 +14,7 @@ import ListaEventosAp from "../componentes/ListaEventosAp.jsx";
 import SelectorRango from "../componentes/SelectorRango.jsx";
 import TablaSerie from "../componentes/TablaSerie.jsx";
 import { pedirJson, useApi } from "../hooks/useApi.js";
+import { useTitulo } from "../hooks/useTitulo.js";
 import { usePedido } from "../hooks/usePedido.js";
 import {
   PERIODO_CLIENTES_MS, PERIODO_METRICAS_MS, eventosAMarcas, estadoActual, identidadVista, normalizarRango, periodoEfectivo,
@@ -38,7 +39,7 @@ function ErrorPedido({ api, rango, alCambiar }) {
   if (api.error?.tipo === "no_encontrado") {
     return (
       <section>
-        <h1 className="text-xl font-semibold">AP no conocido</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">AP no conocido</h1>
         <p className="mt-2 text-secundario">Ese AP no está entre los que conoce la herramienta. Puede que la dirección esté mal escrita.</p>
         <Link to="/" className="mt-3 inline-block underline underline-offset-2">Volver a Ahora</Link>
       </section>
@@ -90,7 +91,7 @@ function ResumenSemana({ mac, nombre, identidad, clientes, semana, rango }) {
   const r = semana.alarmas ? resumenCabeceraAp(semana.alarmas) : null;
   const pendiente = <span className="text-secundario">{semana.error ? "sin dato" : "cargando…"}</span>;
   return (
-    <section aria-label="Resumen de los últimos 7 días" className="rounded-xl border border-borde bg-tarjeta p-3">
+    <section aria-label="Resumen de los últimos 7 días" className="tarjeta p-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <dl className="grid flex-1 grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
           <Dato titulo="Clientes ahora"><span className="numero">{Number.isFinite(clientes) ? miles(clientes) : "sin dato"}</span></Dato>
@@ -109,7 +110,7 @@ function ResumenSemana({ mac, nombre, identidad, clientes, semana, rango }) {
       {semana.error && (
         <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-sm text-critico-texto">
           No se pudieron cargar las alarmas de los últimos 7 días: {semana.error.message}
-          <button type="button" className={BOTON} onClick={semana.reintentar}>Reintentar</button>
+          <button type="button" className="boton" onClick={semana.reintentar}>Reintentar</button>
         </div>
       )}
       <ErrorArmarPedido pedido={pedido} cerrar={cerrar} className="mt-2" />
@@ -186,6 +187,8 @@ export default function Ap() {
     };
   }, [d]);
 
+  useTitulo(d ? d.identidad.nombre ?? d.identidad.mac : null);
+
   if (!d) return <ErrorPedido api={api} rango={rango} alCambiar={cambiar} />;
   const estado = estadoActual(d.ultimo, reloj);
   const cabecera = estadoCabeceraAp({ aps: apsApi.datos, mac, local: estado, clientesLocal: d.ultimo?.clientes });
@@ -202,7 +205,7 @@ export default function Ap() {
       <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h1 className="break-all text-xl font-semibold">{nombre}</h1>
+            <h1 className="break-all text-2xl font-semibold tracking-tight">{nombre}</h1>
             <EstadoApNoc estado={cabecera.estado} detalle={desde} />
           </div>
           <p className="mt-1 text-sm text-secundario">
@@ -214,7 +217,7 @@ export default function Ap() {
         </div>
         <div className="flex items-center gap-2">
           <SelectorRango valor={rango} alCambiar={cambiar} />
-          <button type="button" onClick={actualizar} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-borde bg-tarjeta px-3 text-sm hover:bg-fondo sm:min-h-9">
+          <button type="button" onClick={actualizar} className="boton">
             <RefreshCw aria-hidden="true" size={16} />Actualizar
           </button>
         </div>
@@ -223,7 +226,7 @@ export default function Ap() {
         clientes={cabecera.clientes} />
       {api.cargando && <p role="status" className="flex items-center gap-2 text-sm text-secundario"><Loader2 aria-hidden="true" size={16} className="animate-spin" />Cargando el rango nuevo; se ven los datos anteriores</p>}
 
-      <section aria-labelledby="titulo-clientes" className="rounded-xl border border-borde bg-tarjeta p-4">
+      <section aria-labelledby="titulo-clientes" className="tarjeta p-4">
         <h2 id="titulo-clientes" className="mb-2 flex items-center gap-1 text-base font-semibold">
           Clientes
           <Ayuda texto={`${vistas.textoClientes} Las franjas rojas son alarmas del AP (E1, E2...): coinciden en el tiempo con lo que se ve, no lo explican. Los cortes en la línea son tramos sin datos.${ayudaReducido}`} />
@@ -231,7 +234,7 @@ export default function Ap() {
         <GraficoArea filas={vistas.clientes} series={SERIES_CLIENTES} rango={d.rango} marcas={vistas.marcas} syncId={SYNC} titulo="clientes" unidad="clientes" />
       </section>
 
-      <section aria-labelledby="titulo-metricas" className="rounded-xl border border-borde bg-tarjeta p-4">
+      <section aria-labelledby="titulo-metricas" className="tarjeta p-4">
         <h2 id="titulo-metricas" className="mb-1 flex items-center gap-1 text-base font-semibold">
           Métricas
           <Ayuda texto={`${vistas.textoMetricas} El valor de la derecha es el último dato; se resalta si se aleja de lo habitual de este AP en el rango. Al pasar el cursor, todas marcan el mismo instante.`} />
@@ -243,7 +246,7 @@ export default function Ap() {
 
       <ListaEventosAp marcas={vistas.marcas} />
 
-      <section aria-label="Datos en tabla" className="rounded-xl border border-borde bg-tarjeta px-4 py-2">
+      <section aria-label="Datos en tabla" className="tarjeta px-4 py-2">
         <TablaSerie titulo="Ver clientes en tabla" filas={vistas.clientes} columnas={COLUMNAS_CLIENTES} />
         {vistas.metricas.map(({ metrica, filas }) => (
           <TablaSerie key={metrica.id} titulo={`Ver ${metrica.nombre.toLowerCase()} en tabla (${metrica.unidad})`} filas={filas}

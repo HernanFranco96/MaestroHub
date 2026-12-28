@@ -11,7 +11,6 @@ const CLASE_CELDA = {
   sin_datos: "text-sin-datos",
 };
 const GRAVEDAD = { 3: "Sin contacto", 2: "Evento activo", 1: "Evento cerrado", 0: "Sin eventos" };
-const claseCampo = "min-h-11 rounded border border-borde bg-fondo px-2 text-sm text-texto sm:min-h-9";
 
 // Fondo de las celdas de una fila con alarma (en el <tr> lo taparían las celdas); las de evento o sin contacto conservan el suyo.
 const FONDO_ALARMA = "bg-g-critica-fondo/40";
@@ -76,20 +75,20 @@ function GrillaAps({ grilla, vigente, macsConAlarma = null }) {
         <h2 id="titulo-grilla" className="mr-auto flex items-center gap-1 text-lg font-semibold">AP en la última hora<Ayuda texto="Cada celda es un tramo de 5 min (mínimo de clientes). S/C: sin contacto. —: sin datos. !: con evento." /></h2>
         <label className="flex flex-col gap-1 text-sm text-secundario">
           Torre
-          <select value={torre} onChange={(e) => setTorre(e.target.value)} className={claseCampo}>
+          <select value={torre} onChange={(e) => setTorre(e.target.value)} className="campo">
             <option value="">Todas</option>
             {opciones.torres.map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
         </label>
         <label className="flex flex-col gap-1 text-sm text-secundario">
           Red
-          <select value={red} onChange={(e) => setRed(e.target.value)} className={claseCampo}>
+          <select value={red} onChange={(e) => setRed(e.target.value)} className="campo">
             <option value="">Todas</option>
             {opciones.redes.map((r) => <option key={r} value={r}>{r}</option>)}
           </select>
         </label>
         <button type="button" aria-pressed={verTodos} onClick={() => setVerTodos((v) => !v)}
-          className="inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-tarjeta sm:min-h-9">
+          className="boton">
           {verTodos ? <EyeOff aria-hidden="true" size={16} /> : <Eye aria-hidden="true" size={16} />}
           {verTodos ? "Solo con alarma" : `Ver todos (${total})`}
         </button>
@@ -101,11 +100,11 @@ function GrillaAps({ grilla, vigente, macsConAlarma = null }) {
       </p>
 
       {visibles.length === 0 ? (
-        <p className="mt-3 rounded-xl border border-borde bg-tarjeta p-3 text-sm">
+        <p className="mt-3 tarjeta p-3 text-sm">
           {vigente ? "Ninguna AP con eventos en la última hora para este filtro." : "Sin datos vigentes."}
         </p>
       ) : (
-        <div className="mt-3 overflow-x-auto rounded-xl border border-borde bg-tarjeta">
+        <div className="mt-3 overflow-x-auto tarjeta">
           <table className="w-full border-collapse">
             <caption className="solo-lector">Clientes por AP en la última hora, tramos de 5 minutos</caption>
             <thead>

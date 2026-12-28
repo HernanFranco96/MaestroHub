@@ -8,6 +8,7 @@ import EstadoBadge from "../componentes/EstadoBadge.jsx";
 import LineaTiempo from "../componentes/LineaTiempo.jsx";
 import ResumenAlarma from "../componentes/ResumenAlarma.jsx";
 import { useApi } from "../hooks/useApi.js";
+import { useTitulo } from "../hooks/useTitulo.js";
 import { fechaLocal, filasApsIncidente, lineaIncidente, textoClientesIncidente, textoRepeticiones, textoRepite, urlCsv } from "../utils/evento.js";
 
 // Pantalla de un incidente: alcance, clientes afectados, cada AP con sus episodios y una línea de tiempo fusionada.
@@ -16,6 +17,7 @@ export default function Incidente() {
   const api = useApi(`/api/incidentes/${encodeURIComponent(id)}`);
   // Cabecera con motivo probable (la misma de «Ahora»). Si no hay vista (404) no se muestra nada más.
   const resumen = useApi(`/api/alarmas/vista/${encodeURIComponent(id)}`);
+  useTitulo(api.datos ? `Incidente ${api.datos.clave}` : null);
   if (api.error || !api.datos) return <CargaApi {...api} queEs="Incidente" />;
 
   const i = api.datos;
@@ -26,7 +28,7 @@ export default function Incidente() {
   return (
     <div>
       {resumen.datos && <div className="mb-4"><ResumenAlarma key={resumen.datos.id} vista={resumen.datos} alCambiar={recargar} /></div>}
-      <h1 className="text-xl font-semibold">Incidente de {alcance}: {i.clave}</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">Incidente de {alcance}: {i.clave}</h1>
       <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-secundario">
         <EstadoBadge estado={i.estado} />
         <span>{aps.length} AP</span>
@@ -57,7 +59,7 @@ export default function Incidente() {
       </section>
       <section aria-labelledby="titulo-aps" className="mt-6">
         <h2 id="titulo-aps" className="mb-2 text-lg font-semibold">AP del incidente</h2>
-        <div className="overflow-x-auto rounded-xl border border-borde bg-tarjeta">
+        <div className="overflow-x-auto tarjeta">
           <table className="w-full min-w-[40rem] border-collapse text-sm">
             <caption className="solo-lector">AP del incidente con sus episodios</caption>
             <thead>

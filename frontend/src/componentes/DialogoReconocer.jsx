@@ -3,7 +3,6 @@ import { Loader2 } from "lucide-react";
 import { abrirModal } from "../utils/dialogo.js";
 import { CAUSAS, NOTA_MAX, clasificarIncidente, guardarClasificacion, historialVista, reconocerConClasificacion } from "../utils/alarma.js";
 
-const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-fondo disabled:opacity-60 sm:min-h-9";
 
 // Diálogo de Reconocer (causa y nota opcionales) o, si la alarma ya estaba reconocida, de Guardar causa.
 // Es un <dialog> nativo en modo modal: atrapa el foco, Esc lo cierra y el foco vuelve al botón que lo abrió.
@@ -60,7 +59,7 @@ export default function DialogoReconocer({ base, alarmaId = null, incidenteId = 
       ref={ref}
       aria-labelledby={`${idNota}-t`}
       onCancel={(e) => { e.preventDefault(); if (!enviando) alCerrar(); }}
-      className="m-auto max-h-[90vh] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-borde bg-tarjeta p-4 text-texto backdrop:bg-black/40"
+      className="m-auto max-h-[90vh] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto tarjeta p-4 text-texto backdrop:bg-black/40"
     >
       <form onSubmit={enviar}>
         <h2 id={`${idNota}-t`} className="text-lg font-semibold">{guardar ? "Causa de la alarma" : "Reconocer"}</h2>
@@ -88,8 +87,8 @@ export default function DialogoReconocer({ base, alarmaId = null, incidenteId = 
         </fieldset>
         {error && <p id={idError} role="alert" className="mt-1 text-sm text-critico-texto">{error}</p>}
         <div className="mt-3 flex flex-wrap justify-end gap-2">
-          <button type="button" className={BOTON} disabled={enviando} onClick={alCerrar}>Cancelar</button>
-          <button type="submit" className={`${BOTON} bg-acento text-sobre-acento hover:bg-acento/90`} disabled={enviando}>
+          <button type="button" className="boton" disabled={enviando} onClick={alCerrar}>Cancelar</button>
+          <button type="submit" className={`boton-principal`} disabled={enviando}>
             {enviando && <Loader2 aria-hidden="true" size={16} className="animate-spin" />}
             {guardar ? "Guardar causa" : "Reconocer"}
           </button>

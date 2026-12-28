@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CAMPOS, agruparCampos, aFormulario, validarFormulario, erroresDeServidor, describirCambio } from "./ajustes.js";
+import { CAMPOS, agruparCampos, aFormulario, validarFormulario, erroresDeServidor, describirCambio, hayCambios } from "./ajustes.js";
 
 const INICIAL = {
   caidaPct: 30, caidaMin: 5, ventana: 10, minMuestras: 5, ventanaGradual: 20, recuperaPct: 90, recuperaMuestras: 4,
@@ -154,4 +154,15 @@ test("agruparCampos pone en «Otros» el umbral que ninguna sección nombra", ()
   assert.equal(g.at(-1).titulo, "Otros");
   assert.deepEqual(g.at(-1).campos.map((c) => c.clave), ["nuevo"]);
   assert.equal(agruparCampos(CAMPOS).some((s) => s.titulo === "Otros"), false);
+});
+
+test("hayCambios: igual a lo guardado no; un campo, un modelo o la lista negra sí; volver atrás deja de contar", () => {
+  const config = { umbrales: { caidaPct: 40 }, porModelo: {}, excluidos: [] };
+  const f = aFormulario(config);
+  assert.equal(hayCambios(f, config), false);
+  const editado = { ...f, campos: { ...f.campos, caidaPct: "41" } };
+  assert.equal(hayCambios(editado, config), true);
+  assert.equal(hayCambios({ ...editado, campos: { ...editado.campos, caidaPct: "40" } }, config), false);
+  assert.equal(hayCambios({ ...f, excluidos: ["AA:BB:CC:DD:EE:FF"] }, config), true);
+  assert.equal(hayCambios({ ...f, modelos: [{ modelo: "X", caidaPct: "", caidaMin: "" }] }, config), true);
 });

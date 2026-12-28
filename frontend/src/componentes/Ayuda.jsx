@@ -29,7 +29,7 @@ export default function Ayuda({ texto }) {
         id={id}
         role="tooltip"
         hidden={!abierto}
-        className="absolute left-0 top-full z-20 mt-1 w-64 max-w-[calc(100vw-2rem)] rounded-lg border border-borde bg-tarjeta p-2 text-xs font-normal normal-case text-texto shadow-md"
+        className="absolute left-0 top-full z-20 mt-1 w-64 max-w-[calc(100vw-2rem)] rounded-lg border border-borde bg-tarjeta p-2 text-xs font-normal normal-case text-texto shadow-flotante"
       >
         {texto}
       </span>

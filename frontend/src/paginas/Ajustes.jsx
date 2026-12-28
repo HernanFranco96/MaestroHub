@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle2, ChevronRight, Loader2 } from "lucide-react";
+import AvisoSinGuardar from "../componentes/AvisoSinGuardar.jsx";
 import Ayuda from "../componentes/Ayuda.jsx";
 import CargaApi from "../componentes/CargaApi.jsx";
 import CampoAjuste, { MensajeError } from "../componentes/CampoAjuste.jsx";
 import HistorialAjustes from "../componentes/HistorialAjustes.jsx";
 import { CajaListaNegra, TablaModelos } from "../componentes/ListasAjustes.jsx";
 import { pedirEscritura, useApi } from "../hooks/useApi.js";
-import { aFormulario, erroresDeServidor, agruparCampos, validarFormulario } from "../utils/ajustes.js";
+import { aFormulario, erroresDeServidor, agruparCampos, hayCambios, validarFormulario } from "../utils/ajustes.js";
 
 // PUT de los ajustes. Devuelve { config } si se guardó o { mensaje, errores? } si no.
 async function guardarAjustes(cuerpo, form) {
@@ -37,7 +38,7 @@ function Seccion({ seccion, form, errores, onCambio }) {
   const [abierta, setAbierta] = useState(!seccion.plegada);
   useEffect(() => { if (hayError) setAbierta(true); }, [hayError]);
   const lista = (
-    <div className="divide-y divide-borde rounded-xl border border-borde bg-tarjeta px-3">
+    <div className="divide-y divide-borde tarjeta px-3">
       {seccion.campos.map((c) => (
         <CampoAjuste key={c.clave} campo={c} valor={form.campos[c.clave]} error={errores[`umbrales.${c.clave}`]} onCambio={onCambio} />
       ))}
@@ -69,6 +70,9 @@ function Formulario({ config, alGuardar }) {
   const [errores, setErrores] = useState({});
   const [estado, setEstado] = useState({ fase: "quieto" }); // quieto | guardando | ok | error
 
+  const sucio = hayCambios(form, config);
+  const descartar = () => { setForm(aFormulario(config)); setErrores({}); setEstado({ fase: "quieto" }); };
+
   const enviar = async (e) => {
     e.preventDefault();
     const { errores: locales, cuerpo } = validarFormulario(form);
@@ -97,16 +101,19 @@ function Formulario({ config, alGuardar }) {
       {SECCIONES_VISTA.map((s) => <Seccion key={s.titulo} seccion={s} form={form} errores={errores} onCambio={cambiarCampo} />)}
       <TablaModelos modelos={form.modelos} errores={errores} onCambio={(modelos) => setForm((f) => ({ ...f, modelos }))} />
       <CajaListaNegra lista={form.excluidos} nombres={config.nombresExcluidos} error={errores.excluidos} onCambio={(excluidos) => setForm((f) => ({ ...f, excluidos }))} />
+      <AvisoSinGuardar activo={sucio} />
       <MensajeError id="error-general" texto={errores.general} />
 
-      <div className="sticky bottom-0 mt-8 flex flex-wrap items-center gap-3 border-t border-borde bg-fondo py-3">
+      <div className="sticky bottom-0 z-10 mt-8 flex flex-wrap items-center gap-3 border-t border-borde bg-fondo py-3">
         <button type="submit" disabled={estado.fase === "guardando"}
-          className="inline-flex min-h-11 items-center gap-2 rounded border border-acento bg-acento px-4 text-sm font-semibold text-sobre-acento hover:bg-acento/90 disabled:opacity-60 sm:min-h-9">
+          className="boton-principal">
           {estado.fase === "guardando" && <Loader2 aria-hidden="true" size={16} className="animate-spin" />}
           {estado.fase === "guardando" ? "Guardando" : "Guardar cambios"}
         </button>
+        {sucio && estado.fase !== "guardando" && <button type="button" className="boton" onClick={descartar}>Descartar</button>}
         <div role="status" aria-live="polite" className="text-sm">
-          {estado.fase === "ok" && (
+          {sucio && estado.fase !== "error" && <p className="font-medium text-atencion-texto">Hay cambios sin guardar.</p>}
+          {!sucio && estado.fase === "ok" && (
             <p className="flex items-center gap-1.5"><CheckCircle2 aria-hidden="true" size={16} />Guardado. Se aplica desde la próxima ronda, sin reiniciar.</p>
           )}
           {estado.fase === "error" && <p role="alert" className="text-critico-texto">{estado.mensaje}</p>}
@@ -124,7 +131,7 @@ export default function Ajustes() {
 
   return (
     <div>
-      <h1 className="flex items-center gap-1 text-xl font-semibold">
+      <h1 className="flex items-center gap-1 text-2xl font-semibold tracking-tight">
         Ajustes
         <Ayuda texto="Estos valores deciden cuándo se avisa. Los cambios se aplican en la ronda siguiente, sin reiniciar, y quedan registrados con quién los hizo." />
       </h1>

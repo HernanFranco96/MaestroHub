@@ -67,7 +67,8 @@ export function sinReconocer(activas) {
   return (activas ?? []).filter((a) => a.estado === "abierto" && a.gravedad !== "info").length;
 }
 
-export const tituloPestana = (n) => (n > 0 ? `(${n}) Alarmas · Vigía` : "Vigía");
+// Con pantalla: «(3) APs · Vigía». Sin ella, lo de siempre.
+export const tituloPestana = (n, pantalla = null) => (pantalla ? `${n > 0 ? `(${n}) ` : ""}${pantalla} · Vigía` : n > 0 ? `(${n}) Alarmas · Vigía` : "Vigía");
 
 // "Crítica: Torre Norte · 262 clientes"
 export function textoAviso(a) {

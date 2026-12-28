@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef } from "react";
-import { avisoSonido, contadorPestana, deberiaSonar, decidirAvisos, leerPreferenciasAviso, textoAviso, tituloPestana } from "../utils/avisos.js";
+import { avisoSonido, contadorPestana, deberiaSonar, decidirAvisos, leerPreferenciasAviso, textoAviso } from "../utils/avisos.js";
+import { fijarContador, fijarPantalla } from "./useTitulo.js";
 
 // Audio. El navegador solo deja arrancar un AudioContext dentro de un gesto del operador (clic, tecla): por eso se crea o se
 // reanuda al activar el sonido, en «Probar sonido» y en el primer clic en la página (useAvisos). Los oyentes se enteran de
@@ -157,10 +158,10 @@ export function useAvisos(alarmasActivas, listo = true, { error = false } = {}) 
   const n = contadorPestana(alarmasActivas, error);
   useEffect(() => {
     if (n === null) return; // lectura fallida: queda el último contador
-    document.title = tituloPestana(n);
+    fijarContador(n);
     ponerPunto(n > 0);
   }, [n]);
-  useEffect(() => () => { document.title = "Vigía"; ponerPunto(false); }, []);
+  useEffect(() => () => { fijarPantalla(null); fijarContador(0); ponerPunto(false); }, []);
 
   const { sonido, minimo } = leerPreferenciasAviso();
   return { avisoSonido: avisoSonido({ sonido, estadoAudio: estadoAudio(), hayAlarma: !error && deberiaSonar(alarmasActivas, minimo) }) };

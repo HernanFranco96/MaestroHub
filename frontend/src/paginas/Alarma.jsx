@@ -15,6 +15,7 @@ import ResumenAlarma from "../componentes/ResumenAlarma.jsx";
 import TablaClientes from "../componentes/TablaClientes.jsx";
 import TablaSerie from "../componentes/TablaSerie.jsx";
 import { useApi } from "../hooks/useApi.js";
+import { useTitulo } from "../hooks/useTitulo.js";
 import { etiquetaCausa, etiquetasCambio, filasClientes, marcasDeAlarma, rangoAlarma, seriesAlarma, textoCompactada, textoParcial, textoSinAlarma } from "../utils/alarma.js";
 import {
   CLASES, episodiosConEvidencia, fechaLocal, itemsEpisodios, resumenClientes, textoAfirmar, textoInicio, textoRepeticiones, textoRepite, urlCsv, duracion,
@@ -28,13 +29,12 @@ const SERIES_CLIENTES = [
   { clave: "offline", nombre: "Fuera de línea", color: "var(--color-sin-datos)", trazo: "5 3" },
 ];
 const COLUMNAS_CLIENTES = SERIES_CLIENTES.map(({ clave, nombre }) => ({ clave, nombre }));
-const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-fondo sm:min-h-9";
 
 function Cifra({ titulo, children, detalle }) {
   return (
-    <div className="rounded-xl border border-borde bg-tarjeta px-3 py-2">
+    <div className="tarjeta px-4 py-3">
       <dt className="text-sm text-secundario">{titulo}</dt>
-      <dd className="numero text-lg font-semibold">{children}</dd>
+      <dd className="numero text-xl font-semibold">{children}</dd>
       {detalle && <dd className="text-xs text-secundario">{detalle}</dd>}
     </div>
   );
@@ -54,6 +54,8 @@ export default function Alarma() {
   const al = alarma.datos;
   const e = evento.datos;
   const vistas = useMemo(() => (al ? { series: seriesAlarma(al), rango: rangoAlarma(al), marcas: marcasDeAlarma(al) } : null), [al]);
+
+  useTitulo(e ? `Alarma de ${e.nombreAp ?? e.mac}` : null);
 
   if (evento.error || !e) return <CargaApi {...evento} queEs="Alarma" />;
 
@@ -86,7 +88,7 @@ export default function Alarma() {
       {resumen.datos && <ResumenAlarma key={resumen.datos.id} vista={resumen.datos} alCambiar={recargar} />}
 
       <header>
-        <h1 className="flex flex-wrap items-center gap-x-1 break-words text-xl font-semibold">
+        <h1 className="flex flex-wrap items-center gap-x-1 break-words text-2xl font-semibold tracking-tight">
           {CLASES[e.clase] ?? "Evento"} · {nombre}
           <Ayuda texto={textoAfirmar(e.clase, e.confirmada, e.motivosConfirmacion)} />
         </h1>
@@ -108,16 +110,16 @@ export default function Alarma() {
 
       <AccionesEvento base={`/api/eventos/${url}`} estado={e.estado} puedeCerrar csv={urlCsv({ mac: e.mac })} alHecho={recargar} alarmaId={e.id}
         clasificacion={{ actual: clasif, historial: al?.historialClasificacion ?? [] }}>
-        <Link to={`/comparar?ids=${url}`} className={BOTON}><GitCompare aria-hidden="true" size={16} />Comparar</Link>
+        <Link to={`/comparar?ids=${url}`} className="boton"><GitCompare aria-hidden="true" size={16} />Comparar</Link>
       </AccionesEvento>
 
       <dl className="grid grid-cols-2 gap-2 md:grid-cols-4">
         <Cifra titulo="Clientes" detalle={`referencia: ${sinDato(e.referencia)}`}>{sinDato(al?.resumen?.clientesAntes ?? e.referencia)} → {sinDato(al?.resumen?.clientesMin)}</Cifra>
         <Cifra titulo="Inicio" detalle={e.finTs ? `terminó ${fechaLocal(e.finTs)}` : "sigue abierto"}>{textoInicio(e.inicioTs, e.inicioIncierto === true)}</Cifra>
         <Cifra titulo="Duración" detalle={typeof e.clientesAlCierre === "number" ? `${e.clientesAlCierre} en línea al cerrar` : undefined}>{duracion(e.inicioTs, e.finTs)}</Cifra>
-        <div className="rounded-xl border border-borde bg-tarjeta px-3 py-2">
+        <div className="tarjeta px-4 py-3">
           <dt className="flex items-center gap-1 text-sm text-secundario">Repeticiones en 30 días<Ayuda texto="Eventos del mismo AP y de su torre en los últimos 30 días; el del AP incluye este." /></dt>
-          <dd className="numero text-lg font-semibold">AP {textoRepeticiones(e.repeticionesPrevias?.ap30d)}{e.torre && <> · torre {textoRepeticiones(e.repeticionesPrevias?.torre30d)}</>}</dd>
+          <dd className="numero text-xl font-semibold">AP {textoRepeticiones(e.repeticionesPrevias?.ap30d)}{e.torre && <> · torre {textoRepeticiones(e.repeticionesPrevias?.torre30d)}</>}</dd>
           <dd className="flex flex-wrap gap-x-3 text-xs">
             <Link to={`/ap/${encodeURIComponent(e.mac)}`} className="underline underline-offset-2">Ver AP</Link>
             {e.torre && <Link to={`/reportes?vista=avanzado&torre=${encodeURIComponent(e.torre)}`} className="underline underline-offset-2">Ver en Reportes</Link>}
@@ -125,7 +127,7 @@ export default function Alarma() {
         </div>
       </dl>
 
-      <section aria-labelledby="titulo-tiempo" className="rounded-xl border border-borde bg-tarjeta p-4">
+      <section aria-labelledby="titulo-tiempo" className="tarjeta p-4">
         <h2 id="titulo-tiempo" className="mb-2 flex items-center gap-1 text-base font-semibold">
           Línea de tiempo guardada
           <Ayuda texto="De 6 h antes a 1 h después. La franja roja es la alarma; los cortes en la línea son tramos sin datos. El valor de la derecha es el último antes de que empiece; sale en rojo si ya estaba fuera de lo normal de este AP." />
@@ -139,7 +141,7 @@ export default function Alarma() {
         ) : alarma.error ? (
           <div role="alert" className="rounded-lg border border-critico p-3 text-sm">
             <p className="text-critico-texto">No se pudo cargar la línea de tiempo: {alarma.error.message}</p>
-            <button type="button" onClick={alarma.reintentar} className={`${BOTON} mt-2`}>Reintentar</button>
+            <button type="button" onClick={alarma.reintentar} className={`boton mt-2`}>Reintentar</button>
           </div>
         ) : (
           <>
@@ -166,7 +168,7 @@ export default function Alarma() {
         )}
       </section>
 
-      <section aria-labelledby="titulo-clientes" className="rounded-xl border border-borde bg-tarjeta p-4">
+      <section aria-labelledby="titulo-clientes" className="tarjeta p-4">
         <h2 id="titulo-clientes" className="flex items-center gap-1 text-base font-semibold">
           Clientes afectados{actual && opciones.length > 1 ? ` (episodio ${actual.numero})` : ""}
           <Ayuda texto="Clientes que cayeron con la alarma: señal antes de caer, motivo que informa el equipo y si volvieron. Al elegir uno se ven sus curvas de señal." />
@@ -182,7 +184,7 @@ export default function Alarma() {
         ocultos={(e.episodios?.length ?? 0) > opciones.length} />
 
       {(e.episodios?.length ?? 0) > 1 && (
-        <section aria-labelledby="titulo-episodios" className="rounded-xl border border-borde bg-tarjeta p-4">
+        <section aria-labelledby="titulo-episodios" className="tarjeta p-4">
           <h2 id="titulo-episodios" className="mb-2 text-base font-semibold">Episodios del evento</h2>
           <LineaTiempo etiqueta="Episodios del evento" items={itemsEpisodios(e.episodios)} />
         </section>

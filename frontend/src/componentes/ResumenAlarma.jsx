@@ -7,7 +7,6 @@ import { pedirJson } from "../hooks/useApi.js";
 import { accionSobreVista, baseVista, confirmarMotivo, enlaceDetalleVista, esIncidenteVista, mismaRuta, valoresCorreccion } from "../utils/alarma.js";
 import { ETIQUETA_TIPO, textoClientes, textoDonde, textoEstado } from "../utils/alarmasNoc.js";
 
-const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-fondo disabled:opacity-60 sm:min-h-9";
 
 // Resumen de una alarma (VistaAlarma): qué pasa, motivo probable con sus señales y las acciones para confirmarlo o corregirlo.
 // props: vista, alCambiar (se llama tras una escritura, o tras un 409, para recargar).
@@ -48,7 +47,7 @@ export default function ResumenAlarma({ vista, alCambiar }) {
   }
 
   return (
-    <section aria-label={`Alarma ${vista.nombre}`} className="rounded-xl border border-borde bg-tarjeta p-4">
+    <section aria-label={`Alarma ${vista.nombre}`} className="tarjeta p-4">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-base font-semibold">{textoDonde(vista)}</h2>
         <ChipGravedad gravedad={vista.gravedad} />
@@ -79,13 +78,13 @@ export default function ResumenAlarma({ vista, alCambiar }) {
       {error && <p role="alert" className="mt-2 text-sm text-critico-texto">{error}</p>}
       <div className="mt-3 flex flex-wrap gap-2">
         {vista.causaSugerida && (
-          <button type="button" className={`${BOTON} bg-acento text-sobre-acento hover:bg-acento/90`} disabled={enviando} onClick={confirmar}>
+          <button type="button" className={`boton-principal`} disabled={enviando} onClick={confirmar}>
             {enviando && <Loader2 aria-hidden="true" size={16} className="animate-spin" />}
             Confirmar motivo
           </button>
         )}
-        <button type="button" className={BOTON} disabled={enviando} onClick={corregir}>Corregir</button>
-        {!esMismaPagina && <Link to={detalle} className={BOTON}>Abrir detalle</Link>}
+        <button type="button" className="boton" disabled={enviando} onClick={corregir}>Corregir</button>
+        {!esMismaPagina && <Link to={detalle} className="boton">Abrir detalle</Link>}
       </div>
       {corrigiendo && (
         <DialogoReconocer

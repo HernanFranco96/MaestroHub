@@ -8,9 +8,6 @@ import Etiqueta from "../componentes/Etiqueta.jsx";
 import { useApi } from "../hooks/useApi.js";
 import { useSesion } from "../hooks/useSesion.js";
 import { ROLES, enviarUsuarios, etiquetaRol, validarClaveNueva, validarUsuarioNuevo } from "../utils/usuarios.js";
-
-const BOTON = "inline-flex min-h-11 items-center gap-1.5 rounded border border-borde px-3 text-sm hover:bg-fondo disabled:opacity-60 sm:min-h-9";
-const CAMPO = "mt-1 block min-h-11 w-full rounded border border-borde bg-fondo px-2 text-sm sm:min-h-9";
 const VACIO = { usuario: "", nombre: "", rol: "operador", clave: "" };
 // true mientras el componente sigue montado (StrictMode monta, desmonta y vuelve a montar).
 function useVivo() {
@@ -44,7 +41,7 @@ function Alta({ alCrear }) {
   }
 
   return (
-    <form onSubmit={enviar} noValidate aria-label="Crear usuario" aria-busy={enviando} className="mt-3 rounded-xl border border-borde bg-tarjeta p-4">
+    <form onSubmit={enviar} noValidate aria-label="Crear usuario" aria-busy={enviando} className="mt-3 tarjeta p-4">
       <h2 className="flex items-center gap-1 text-base font-semibold">
         Crear usuario
         <Ayuda texto="El usuario va en minúsculas y sin espacios. La contraseña inicial necesita 10 caracteres o más; se la pasas a la persona y puede cambiarla desde su menú." />
@@ -54,14 +51,14 @@ function Alta({ alCrear }) {
         <CampoTexto etiqueta="Nombre" value={v.nombre} onChange={poner("nombre")} autoComplete="off" maxLength={100} disabled={enviando} />
         <div>
           <label htmlFor={idRol} className="block text-sm font-medium">Rol</label>
-          <select id={idRol} value={v.rol} onChange={poner("rol")} className={CAMPO} disabled={enviando}>
+          <select id={idRol} value={v.rol} onChange={poner("rol")} className="campo mt-1 block w-full" disabled={enviando}>
             {ROLES.map((r) => <option key={r.clave} value={r.clave}>{r.etiqueta}</option>)}
           </select>
         </div>
         <CampoTexto etiqueta="Contraseña inicial" type="password" value={v.clave} onChange={poner("clave")} autoComplete="new-password" disabled={enviando} />
       </div>
       {error && <p role="alert" className="mt-2 text-sm text-critico-texto">{error}</p>}
-      <button type="submit" disabled={enviando} className={`${BOTON} mt-3 border-acento bg-acento font-semibold text-sobre-acento hover:bg-acento/90`}>
+      <button type="submit" disabled={enviando} className={`boton-principal mt-3`}>
         {enviando ? <Loader2 aria-hidden="true" size={16} className="animate-spin" /> : <UserPlus aria-hidden="true" size={16} />}
         Crear
       </button>
@@ -113,11 +110,11 @@ function Confirmar({ fila, tipo, alTerminar, alCancelar }) {
       )}
       {error && <p role="alert" className="mt-2 text-sm text-critico-texto">{error}</p>}
       <div className="mt-2 flex flex-wrap gap-2">
-        <button type="submit" disabled={enviando} className={BOTON}>
+        <button type="submit" disabled={enviando} className="boton">
           {enviando && <Loader2 aria-hidden="true" size={16} className="animate-spin" />}
           {tipo === "clave" ? "Confirmar nueva contraseña" : "Confirmar desactivación"}
         </button>
-        <button type="button" disabled={enviando} onClick={alCancelar} className={BOTON}>Cancelar</button>
+        <button type="button" disabled={enviando} onClick={alCancelar} className="boton">Cancelar</button>
       </div>
     </form>
   );
@@ -143,7 +140,7 @@ function Fila({ fila, yo, ocupado, accion, setAccion, cambiar, alTerminar }) {
         <td className="px-2 py-1">
           {esYo ? etiquetaRol(fila.rol) : (
             <select aria-label={`Rol de ${nombre}`} value={fila.rol} disabled={ocupado} onChange={(e) => cambiar(fila, { rol: e.target.value })}
-              className="min-h-11 rounded border border-borde bg-fondo px-2 text-sm sm:min-h-9">
+              className="campo">
               {ROLES.map((r) => <option key={r.clave} value={r.clave}>{r.etiqueta}</option>)}
             </select>
           )}
@@ -154,19 +151,19 @@ function Fila({ fila, yo, ocupado, accion, setAccion, cambiar, alTerminar }) {
         <td className="px-2 py-1">
           <div className="flex flex-wrap gap-2">
             {esYo ? (
-              <Link to="/cuenta" className={BOTON}><KeyRound aria-hidden="true" size={16} />Mi cuenta</Link>
+              <Link to="/cuenta" className="boton"><KeyRound aria-hidden="true" size={16} />Mi cuenta</Link>
             ) : (
-              <button type="button" ref={(el) => { botones.current.clave = el; }} disabled={ocupado} className={BOTON} onClick={() => setAccion({ usuario: fila.usuario, tipo: "clave" })}>
+              <button type="button" ref={(el) => { botones.current.clave = el; }} disabled={ocupado} className="boton" onClick={() => setAccion({ usuario: fila.usuario, tipo: "clave" })}>
                 <KeyRound aria-hidden="true" size={16} />Resetear contraseña<span className="solo-lector"> de {nombre}</span>
               </button>
             )}
             {fila.activo && !esYo && (
-              <button type="button" ref={(el) => { botones.current.desactivar = el; }} disabled={ocupado} className={BOTON} onClick={() => setAccion({ usuario: fila.usuario, tipo: "desactivar" })}>
+              <button type="button" ref={(el) => { botones.current.desactivar = el; }} disabled={ocupado} className="boton" onClick={() => setAccion({ usuario: fila.usuario, tipo: "desactivar" })}>
                 <PowerOff aria-hidden="true" size={16} />Desactivar<span className="solo-lector"> a {nombre}</span>
               </button>
             )}
             {!fila.activo && (
-              <button type="button" disabled={ocupado} className={BOTON} onClick={() => cambiar(fila, { activo: true }, `${nombre} activado.`)}>
+              <button type="button" disabled={ocupado} className="boton" onClick={() => cambiar(fila, { activo: true }, `${nombre} activado.`)}>
                 Activar<span className="solo-lector"> a {nombre}</span>
               </button>
             )}
@@ -209,7 +206,7 @@ export default function Usuarios() {
   const usuarios = Array.isArray(api.datos?.usuarios) ? api.datos.usuarios : null;
   return (
     <section>
-      <h1 className="flex items-center gap-1 text-xl font-semibold">
+      <h1 className="flex items-center gap-1 text-2xl font-semibold tracking-tight">
         Usuarios
         <Ayuda texto="Quién puede entrar y con qué rol. El administrador cambia ajustes y usuarios; el operador reconoce y clasifica alarmas. Siempre tiene que quedar un administrador activo." />
       </h1>
@@ -221,7 +218,7 @@ export default function Usuarios() {
       {!usuarios ? (
         <div className="mt-3"><CargaApi datos={api.datos} error={api.error} cargando={api.cargando} reintentar={api.reintentar} queEs="Los usuarios" /></div>
       ) : (
-        <div className="mt-2 overflow-x-auto rounded-xl border border-borde bg-tarjeta" aria-busy={ocupado}>
+        <div className="mt-2 overflow-x-auto tarjeta" aria-busy={ocupado}>
           <table className="w-full min-w-[40rem] border-collapse text-sm">
             <caption className="solo-lector">Usuarios</caption>
             <thead>

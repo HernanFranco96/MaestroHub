@@ -1,7 +1,8 @@
 import { lazy, Suspense } from "react";
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
+import { Navigate, Outlet, Route, RouterProvider, createBrowserRouter, createRoutesFromElements, useLocation, useParams } from "react-router-dom";
 import ErrorBoundary from "./componentes/ErrorBoundary.jsx";
 import Marco from "./componentes/Marco.jsx";
+import Silueta from "./componentes/Silueta.jsx";
 import { SesionProvider, useSesion } from "./hooks/useSesion.js";
 import { urlEntrar } from "./utils/sesion.js";
 import Ahora from "./paginas/Ahora.jsx";
@@ -44,31 +45,33 @@ function SoloAdmin({ children }) {
   return rol === "admin" ? children : <SoloAdministradores />;
 }
 
+// Router de datos: lo necesita useBlocker (Ajustes avisa antes de salir sin guardar). El ErrorBoundary va adentro para que
+// una falla al dibujar muestre nuestro aviso y no la pantalla de error del router.
+const router = createBrowserRouter(createRoutesFromElements(
+  <Route element={<ErrorBoundary><Outlet /></ErrorBoundary>}>
+    <Route path="/entrar" element={<Entrar />} />
+    <Route element={<RutaProtegida />}>
+      <Route path="/" element={<Ahora />} />
+      <Route path="/alarmas" element={<Alarmas />} />
+      <Route path="/alarmas/:id" element={<Suspense fallback={<Silueta titulo />}><Alarma /></Suspense>} />
+      <Route path="/eventos/:id" element={<RedirigirEvento />} />
+      <Route path="/incidentes/:id" element={<Incidente />} />
+      <Route path="/ap/:mac" element={<Suspense fallback={<Silueta titulo />}><Ap /></Suspense>} />
+      <Route path="/reportes" element={<Suspense fallback={<Silueta titulo />}><Reportes /></Suspense>} />
+      <Route path="/aps" element={<APs />} />
+      <Route path="/ajustes" element={<SoloAdmin><Ajustes /></SoloAdmin>} />
+      <Route path="/ajustes/usuarios" element={<SoloAdmin><Suspense fallback={<Silueta titulo />}><Usuarios /></Suspense></SoloAdmin>} />
+      <Route path="/cuenta" element={<Cuenta />} />
+      <Route path="/comparar" element={<Suspense fallback={<Silueta titulo />}><Comparar /></Suspense>} />
+      <Route path="*" element={<NoEncontrada />} />
+    </Route>
+  </Route>,
+));
+
 export default function App() {
   return (
     <ErrorBoundary>
-      <BrowserRouter>
-        <SesionProvider>
-          <Routes>
-            <Route path="/entrar" element={<Entrar />} />
-            <Route element={<RutaProtegida />}>
-              <Route path="/" element={<Ahora />} />
-              <Route path="/alarmas" element={<Alarmas />} />
-              <Route path="/alarmas/:id" element={<Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Alarma /></Suspense>} />
-              <Route path="/eventos/:id" element={<RedirigirEvento />} />
-              <Route path="/incidentes/:id" element={<Incidente />} />
-              <Route path="/ap/:mac" element={<Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Ap /></Suspense>} />
-              <Route path="/reportes" element={<Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Reportes /></Suspense>} />
-              <Route path="/aps" element={<APs />} />
-              <Route path="/ajustes" element={<SoloAdmin><Ajustes /></SoloAdmin>} />
-              <Route path="/ajustes/usuarios" element={<SoloAdmin><Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Usuarios /></Suspense></SoloAdmin>} />
-              <Route path="/cuenta" element={<Cuenta />} />
-              <Route path="/comparar" element={<Suspense fallback={<p role="status" className="text-secundario">Cargando</p>}><Comparar /></Suspense>} />
-              <Route path="*" element={<NoEncontrada />} />
-            </Route>
-          </Routes>
-        </SesionProvider>
-      </BrowserRouter>
+      <SesionProvider><RouterProvider router={router} /></SesionProvider>
     </ErrorBoundary>
   );
 }

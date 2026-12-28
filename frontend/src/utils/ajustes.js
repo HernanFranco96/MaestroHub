@@ -3,7 +3,7 @@
 const MIN = 60000;
 export const MAX_EXCLUIDOS = 500;
 // Clases de los campos de texto; el borde rojo marca el que tiene error.
-export const CLASE_CAMPO = "min-h-11 rounded border bg-fondo px-2 text-texto sm:min-h-9";
+export const CLASE_CAMPO = "campo";
 export const borde = (error) => (error ? "border-critico" : "border-borde");
 const MAC_RE = /^[0-9A-F]{2}(:[0-9A-F]{2}){5}$/;
 
@@ -70,6 +70,9 @@ export const CLAVES = CAMPOS.map((c) => c.clave);
 const unidadTexto = (c) => (c.unidad === "min" ? " minutos" : "");
 const textoRango = (min, max, c) => `Debe estar entre ${min} y ${max}${c ? unidadTexto(c) : ""}.`;
 const leerEntero = (t) => (typeof t === "string" && /^\d{1,9}$/.test(t.trim()) ? Number(t.trim()) : null);
+
+// Lo que se ve en pantalla difiere de lo guardado (para avisar antes de salir).
+export const hayCambios = (form, config) => JSON.stringify(form) !== JSON.stringify(aFormulario(config));
 
 export function aFormulario(config) {
   const campos = {};

@@ -196,6 +196,19 @@ Con `GRABAR_RONDAS=/rondas` en `.env` (valor de `.env.example`), el colector gua
 
 La grabación no se apaga: conserva solo las últimas 24 h de rondas (retención rodante en `/rondas`, sin tope de grabación; una pasada de limpieza como mucho por minuto). Una ronda pesa unos 0,6 MB, unos 1,6 GB por día.
 
+### Aviso en Discord cuando un AP queda en 0 clientes
+
+Si un AP **en línea** que tenía clientes pasa 2 minutos en 0, Vigía publica un mensaje en Discord y aclara si los perdió de a poco o de golpe (más del 70 % en 2 minutos). No avisa:
+
+- si se perdió el contacto con el AP, ni por el 0 que queda después hasta que los clientes vuelven;
+- si el AP no llegó a tener 3 clientes en las últimas 6 horas;
+- si cayó de golpe junto con casi todo su nodo: al menos el 80 % de los AP, contándolo a él, por ejemplo 5 de 6 (cada uno perdió al menos la mitad de sus clientes con 5 minutos de diferencia como máximo): es un posible corte de luz y queda solo en el log. Si el nodo no tiene otro AP con clientes no hay con qué comparar, y avisa;
+- por los AP de la lista negra ni por los que nunca tuvieron clientes.
+
+Los que caen casi juntos van en un solo mensaje (3 minutos entre uno y otro). Un AP que va y viene no se repite hasta que pase 10 minutos con clientes. Si el envío falla, reintenta y lo deja en el log.
+
+Se configura en `.env` con `DISCORD_WEBHOOK_URL` (en Discord: canal > Editar canal > Integraciones > Webhooks; es secreta) y `AVISOS_URL` (dirección de Vigía para los enlaces). Sin la primera queda apagado. Después de `docker compose up -d backend`, probarlo con `docker compose exec backend node scripts/probar-discord.js`.
+
 ### Copia de la base
 
 `scripts/copia-mongo.sh` guarda la base en `~/respaldos/maestrohub` sin detener Vigía. Los domingos copia todo; los demás días deja afuera las mediciones por AP, que vencen a los 90 días. Conserva las últimas 7 diarias y 4 completas, y borra las que sobran recién cuando la nueva quedó verificada. Trae los usuarios con su contraseña cifrada: la carpeta es solo para su dueño. **Está en el mismo disco que la base**: no cubre una falla del disco. El `.env` y `certs/` no van en la copia.

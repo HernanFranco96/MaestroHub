@@ -83,6 +83,9 @@ services:
       GRABAR_RONDAS: ${GRABAR_RONDAS:-/rondas}
       # Resultado de la última copia de la base (scripts/copia-mongo.sh). Se monta la carpeta del estado, nunca las copias.
       COPIAS_ESTADO: /copias/estado.json
+      # Aviso en Discord cuando un AP en línea queda en 0 clientes. Sin DISCORD_WEBHOOK_URL no se avisa.
+      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
+      AVISOS_URL: ${AVISOS_URL:-}
     volumes:
       - ./certs:/app/certs:ro
       - rondas_epmp:/rondas

@@ -14,6 +14,7 @@ const MAX_TIME_FRANJA_MS = 5000;
 const HORA_MS = 3600000;
 const DIA_MS = 86400000;
 const ID_ESTADO = "motor";
+const ID_AVISOS = "avisos_cero";
 const ABIERTOS = ["abierto", "reconocido"];
 const EPISODIOS_CON_EVIDENCIA = 3; // los primeros y los últimos: acota el documento si el AP oscila
 
@@ -307,6 +308,34 @@ export async function leerEstadoMotor() {
 
 export async function guardarEstadoMotor(estado) {
   await EstadoMotor.collection.replaceOne({ _id: ID_ESTADO }, { _id: ID_ESTADO, ...estado }, { upsert: true });
+}
+
+// Avisos por Discord de AP en 0 clientes (avisos/avisador.js): { ts, aps }.
+export async function leerEstadoAvisos() {
+  return EstadoMotor.collection.findOne({ _id: ID_AVISOS }, { maxTimeMS: MAX_TIME_MS });
+}
+
+export async function guardarEstadoAvisos(estado) {
+  await EstadoMotor.collection.replaceOne({ _id: ID_AVISOS }, { _id: ID_AVISOS, ...estado }, { upsert: true });
+}
+
+// Muestras de varios AP entre dos instantes: mac -> [{ ts, clientes, enLinea, hueco }] en orden. Va por _id (mac y hora).
+export async function leerSeriesAp(macs, desde, hasta) {
+  const horas = [];
+  for (let h = Math.floor(desde / HORA_MS) * HORA_MS; h <= hasta; h += HORA_MS) horas.push(new Date(h).toISOString());
+  const docs = await EstadoAp.collection
+    .find(
+      { _id: { $in: macs.flatMap((m) => horas.map((h) => `${m}|${h}`)) } },
+      { projection: { mac: 1, "m.ts": 1, "m.clientes": 1, "m.enLinea": 1, "m.hueco": 1 }, maxTimeMS: MAX_TIME_MS },
+    )
+    .toArray();
+  const series = new Map();
+  for (const d of docs) {
+    if (!series.has(d.mac)) series.set(d.mac, []);
+    series.get(d.mac).push(...d.m.filter((m) => m.ts >= desde && m.ts <= hasta));
+  }
+  for (const s of series.values()) s.sort((a, b) => a.ts - b.ts);
+  return series;
 }
 
 // --- AlarmaResumen: se expone por incidente si existe, si no por evento ---

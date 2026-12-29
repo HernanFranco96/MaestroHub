@@ -34,6 +34,8 @@ import * as reposVistas from "./src/repos/vistas.js";
 import * as reposReportesNoc from "./src/repos/reportesNoc.js";
 import { crearArmadorAlarmas } from "./src/alarmas/armador.js";
 import { crearRetencionAlarmas } from "./src/alarmas/retencion.js";
+import { crearDiscord } from "./src/avisos/discord.js";
+import { crearAvisador, rondaConAvisos } from "./src/avisos/avisador.js";
 
 const PORT = Number(process.env.PORT) || 3000;
 // Fuera de Docker solo escucha en local; compose fija HOST=0.0.0.0 porque dentro del contenedor tiene que atender en todas las interfaces.
@@ -95,8 +97,18 @@ if (!process.env.GRABAR_RONDAS) {
   logger.warn("GRABAR_RONDAS no está definida: no se graban las rondas y las alarmas guardadas quedan sin historia por cliente");
 }
 
+// Un webhook mal copiado no puede dejar a Vigía sin arrancar: se avisa en el log y los avisos quedan apagados.
+let canalAvisos = null;
+try {
+  canalAvisos = crearDiscord();
+  if (!canalAvisos) logger.warn("Falta DISCORD_WEBHOOK_URL: no se avisa cuando un AP queda en 0 clientes");
+} catch (err) {
+  logger.error({ err }, "Avisos por Discord apagados");
+}
+const avisador = canalAvisos && crearAvisador({ canal: canalAvisos, repos: reposEventos, leerConfig: servicioConfig.obtener, url: process.env.AVISOS_URL });
+
 const colector = crearColector({
-  cliente, repos, anillo, alRonda: rondaInvalidando(motor.procesarRonda, invalidarAhora), grabarEn: process.env.GRABAR_RONDAS || undefined,
+  cliente, repos, anillo, alRonda: rondaConAvisos(rondaInvalidando(motor.procesarRonda, invalidarAhora), avisador), grabarEn: process.env.GRABAR_RONDAS || undefined,
 });
 
 // Alarmas guardadas: su propio temporizador; un error al armarlas nunca llega al colector ni a la ronda.

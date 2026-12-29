@@ -15,7 +15,8 @@ MINIMO_LIBRE_MB=10240
 declare -A GUARDAR=([diaria]=7 [completa]=4)
 SIN_MEDICIONES=(metricas_ap estado_ap muestras_recolector sesiones)
 SELLO=$(date +%Y%m%d-%H%M%S)
-ESTADO=$DIR/estado.json
+# Aparte de las copias y legible por el backend, que lo monta de solo lectura: dice cómo salió la última, nada más.
+ESTADO=${COPIAS_ESTADO:-$(dirname "$(readlink -f "$0")")/../estado-copias/estado.json}
 
 # Copias de un tipo que sobran, de la más nueva a la más vieja. Solo nombres con la forma exacta que pone este script.
 sobrantes() {
@@ -32,6 +33,7 @@ ahora = int(time.time())
 nuevo = {"resultado": res, "tipo": tipo, "detalle": texto, "ts": ahora, "segundos": int(s), "ultimaBuena": previo.get("ultimaBuena")}
 if res == "ok": nuevo["ultimaBuena"] = {"ts": ahora, "tipo": tipo, "archivo": archivo, "bytes": int(b)}
 with open(ruta + ".nuevo", "w") as f: json.dump(nuevo, f, ensure_ascii=False)
+os.chmod(ruta + ".nuevo", 0o644)
 os.replace(ruta + ".nuevo", ruta)
 PY
 }
@@ -64,11 +66,13 @@ esac
 mkdir -p "$DIR"
 exec 9> "$DIR/.cerrojo"
 flock -n 9 || { echo "Ya hay otra copia en curso." >&2; exit 1; }
-trap 'fallar "falló en la línea $LINENO"' ERR
+# Dentro de un $(...) solo se sale: el error lo anota una vez el proceso principal.
+trap '[ "$BASH_SUBSHELL" = 0 ] || exit 1; fallar "error inesperado (línea $LINENO del script)"' ERR
 
 LIBRE=$(df -Pm "$DIR" | awk 'NR == 2 { print $4 }')
 [ "$LIBRE" -ge "$MINIMO_LIBRE_MB" ] || fallar "quedan $LIBRE MB libres y hacen falta $MINIMO_LIBRE_MB"
 
+[ "$(docker inspect -f '{{.State.Running}}' "$MONGO" 2>/dev/null || true)" = true ] || fallar "la base ($MONGO) no está en marcha"
 RED=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' "$MONGO" | head -1)
 BASE=$(docker exec "$MONGO" printenv MONGO_INITDB_DATABASE)
 USUARIO=$(docker exec "$MONGO" printenv MONGO_INITDB_ROOT_USERNAME)
@@ -84,7 +88,8 @@ docker exec "$MONGO" printenv MONGO_INITDB_ROOT_PASSWORD \
   | python3 -c 'import json, sys; print("password: " + json.dumps(sys.stdin.read().rstrip("\n")))' \
   | docker run -i "${AUXILIAR[@]}" --name "maestrohub-copia-$SELLO" --network "$RED" --memory 1g --cpus 2 --entrypoint mongodump "$IMAGEN" \
       --config /dev/stdin --host "$MONGO" --username "$USUARIO" --authenticationDatabase admin --db "$BASE" "${EXCLUIR[@]}" \
-      --numParallelCollections 1 --gzip --archive > "$PARCIAL" 2> "$DIR/ultima.log"
+      --numParallelCollections 1 --gzip --archive > "$PARCIAL" 2> "$DIR/ultima.log" \
+  || fallar "no se pudo copiar la base; el detalle está en ultima.log, junto a las copias"
 grep -q "done dumping $BASE.alarmas " "$DIR/ultima.log" || fallar "la copia no trae las alarmas"
 gzip -t < "$PARCIAL" || fallar "el archivo quedó dañado"
 

@@ -73,6 +73,15 @@ describe("imagen del backend", () => {
   });
 });
 
+describe("estado de las copias", () => {
+  it("el backend monta solo la carpeta del estado, de solo lectura, y nunca las copias", () => {
+    const b = bloque("backend");
+    assert.match(b, /COPIAS_ESTADO: \/copias\/estado\.json/);
+    assert.match(b, /- \.\/estado-copias:\/copias:ro\n/);
+    assert.doesNotMatch(compose, /respaldos/);
+  });
+});
+
 describe("grabación de rondas", () => {
   it("el compose graba en /rondas por defecto (sin eso las alarmas quedan sin clientes)", () => {
     assert.match(bloque("backend"), /GRABAR_RONDAS: \$\{GRABAR_RONDAS:-\/rondas\}/);

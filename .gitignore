@@ -8,3 +8,6 @@ frontend/.env
 frontend/dist
 certs/
 secretos/
+# Resultado de la última copia de la base (scripts/copia-mongo.sh); el backend lo lee.
+estado-copias/*
+!estado-copias/.gitkeep

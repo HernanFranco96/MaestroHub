@@ -212,6 +212,8 @@ Se programa en el cron del usuario del despliegue (`crontab -e`):
 10 4 * * * $HOME/MaestroHub/scripts/copia-mongo.sh >> $HOME/respaldos/copia-maestrohub.log 2>&1
 ```
 
+El resultado queda en `estado-copias/estado.json`, la única carpeta de esto que ve el backend, de solo lectura (`GET /api/copias`, solo administradores): Vigía lo muestra en Ajustes y avisa con una franja si falló o está atrasada.
+
 Para revisar una copia, restaurarla en una base aparte y sin red, nunca sobre la que está en uso:
 
 ```bash

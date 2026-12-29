@@ -8,6 +8,8 @@ import { useEfectosMonitor, useMonitor } from "../hooks/useMonitor.js";
 import { fijarPantalla } from "../hooks/useTitulo.js";
 import { horaCorta } from "../utils/ahora.js";
 import { nombreRuta } from "../utils/rutas.js";
+import { useSesion } from "../hooks/useSesion.js";
+import AvisoCopias from "./AvisoCopias.jsx";
 import BarraFrescura from "./BarraFrescura.jsx";
 import MenuLateral from "./MenuLateral.jsx";
 
@@ -29,6 +31,7 @@ export default function Marco() {
   const tiempoReal = useTiempoReal();
   // ronda != null: ya llegó la primera foto. Con la lectura de activas fallida no se avisa ni se toca el título.
   const { avisoSonido, destacadas } = useAvisos(tiempoReal.alarmasActivas, tiempoReal.ronda != null, { error: tiempoReal.alarmasActivasError });
+  const { rol } = useSesion();
   const { pathname } = useLocation();
   const { activo: monitor, salir } = useMonitor();
   useEfectosMonitor(monitor, salir);
@@ -50,6 +53,7 @@ export default function Marco() {
             <VolumeX aria-hidden="true" size={16} className="shrink-0" />{avisoSonido}
           </p>
         )}
+        {rol === "admin" && !monitor && <AvisoCopias />}
         <main id="contenido" className={monitor ? "flex min-h-0 flex-1 flex-col p-4" : "flex-1 p-4 lg:p-6"}>
           <Outlet context={{ ...tiempoReal, destacadas }} />
         </main>

@@ -12,6 +12,7 @@ import { crearMotor } from "./src/motor/motor.js";
 import { umbrales } from "./src/config/umbrales.js";
 import { crearServicioConfig } from "./src/config/servicioConfig.js";
 import * as reposConfig from "./src/repos/config.js";
+import { crearRutaCopias } from "./src/rutas/copias.js";
 import { crearRutaConfig } from "./src/rutas/config.js";
 import * as repos from "./src/repos/muestras.js";
 import * as reposEventos from "./src/repos/eventos.js";
@@ -124,6 +125,7 @@ app.use("/api", crearRutaAlarmas({ repos: reposRutas, leerConfig: servicioConfig
 app.use("/api", crearRutaAps({ repos: reposRutas, leerConfig: servicioConfig.obtener }));
 app.use("/api", crearRutaReportes({ repos: reposRutas, leerConfig: servicioConfig.obtener }));
 app.use("/api", crearRutaConfig({ repos: reposConfig, servicio: servicioConfig, alCambiar: rutaAhora.invalidar })); // PUT: exigirAdmin
+app.use("/api", crearRutaCopias()); // exigirAdmin
 app.use("/api", crearRutaUsuarios({ sesiones })); // todas sus rutas: exigirAdmin
 
 server.listen(PORT, HOST, () => {

@@ -6,6 +6,7 @@ import Ayuda from "../componentes/Ayuda.jsx";
 import CargaApi from "../componentes/CargaApi.jsx";
 import CampoAjuste, { MensajeError } from "../componentes/CampoAjuste.jsx";
 import HistorialAjustes from "../componentes/HistorialAjustes.jsx";
+import TarjetaCopias from "../componentes/TarjetaCopias.jsx";
 import { CajaListaNegra, TablaModelos } from "../componentes/ListasAjustes.jsx";
 import { pedirEscritura, useApi } from "../hooks/useApi.js";
 import { aFormulario, erroresDeServidor, agruparCampos, hayCambios, validarFormulario } from "../utils/ajustes.js";
@@ -136,6 +137,7 @@ export default function Ajustes() {
         <Ayuda texto="Estos valores deciden cuándo se avisa. Los cambios se aplican en la ronda siguiente, sin reiniciar, y quedan registrados con quién los hizo." />
       </h1>
       <p className="mt-1 text-sm"><Link to="/ajustes/usuarios" className="underline underline-offset-2">Usuarios</Link></p>
+      <TarjetaCopias />
       {config ? (
         <>
           <Formulario config={config} alGuardar={setGuardada} />

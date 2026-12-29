@@ -196,6 +196,29 @@ Con `GRABAR_RONDAS=/rondas` en `.env` (valor de `.env.example`), el colector gua
 
 La grabación no se apaga: conserva solo las últimas 24 h de rondas (retención rodante en `/rondas`, sin tope de grabación; una pasada de limpieza como mucho por minuto). Una ronda pesa unos 0,6 MB, unos 1,6 GB por día.
 
+### Copia de la base
+
+`scripts/copia-mongo.sh` guarda la base en `~/respaldos/maestrohub` sin detener Vigía. Los domingos copia todo; los demás días deja afuera las mediciones por AP, que vencen a los 90 días. Conserva las últimas 7 diarias y 4 completas, y borra las que sobran recién cuando la nueva quedó verificada. Trae los usuarios con su contraseña cifrada: la carpeta es solo para su dueño. **Está en el mismo disco que la base**: no cubre una falla del disco. El `.env` y `certs/` no van en la copia.
+
+```bash
+scripts/copia-mongo.sh --estado          # última copia; sale con 1 si falló o tiene más de 26 h
+scripts/copia-mongo.sh --prueba          # copia sin borrar nada (con «completa» al final, la base entera)
+scripts/copia-mongo.sh --ver-rotacion    # qué copias sobran hoy
+```
+
+Se programa en el cron del usuario del despliegue (`crontab -e`):
+
+```
+10 4 * * * $HOME/MaestroHub/scripts/copia-mongo.sh >> $HOME/respaldos/copia-maestrohub.log 2>&1
+```
+
+Para revisar una copia, restaurarla en una base aparte y sin red, nunca sobre la que está en uso:
+
+```bash
+docker run -d --name prueba-copia --network none --memory 2g mongo:4.4 --wiredTigerCacheSizeGB 1 --setParameter ttlMonitorEnabled=false
+docker exec -i prueba-copia mongorestore --gzip --archive < ~/respaldos/maestrohub/<archivo>.archive.gz
+```
+
 ## Desarrollo
 
 ```bash

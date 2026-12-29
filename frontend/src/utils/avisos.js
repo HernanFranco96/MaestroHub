@@ -1,9 +1,10 @@
 import { almacenLocal } from "./almacen.js";
+import { DEMORADO_MS, VIGENTE_MS } from "./frescura.js";
 // Avisos de alarmas nuevas: qué avisar, título de la pestaña y preferencias del operador. Funciones puras (sin DOM).
 const RANGO = { info: 0, media: 1, alta: 2, critica: 3 };
 const ETIQUETA = { critica: "Crítica", alta: "Alta", media: "Media" };
 const CLAVE = "vigia-avisos";
-const POR_DEFECTO = { sonido: false, minimo: "alta" };
+const POR_DEFECTO = { sonido: false, minimo: "alta", contacto: false };
 const MINIMOS = ["critica", "alta", "media"];
 
 const rango = (g) => RANGO[g] ?? 0;
@@ -69,6 +70,28 @@ export const avisoSonido = ({ sonido, estadoAudio, hayAlarma = true }) =>
 export const deberiaSonar = (activas, minimo) =>
   (activas ?? []).some((a) => a.estado === "abierto" && a.gravedad !== "info" && rango(a.gravedad) >= rango(minimo));
 
+// Pérdida de contacto con cnMaestro: más de 90 s sin una lectura buena, el mismo límite que la barra de frescura.
+export const CONFIRMA_CONTACTO_MS = 15000; // margen para que un equipo que vuelve de la suspensión se reconecte antes de sonar
+export const PAUSA_CONTACTO_MS = 300000; // un contacto que va y viene suena una vez cada 5 minutos como máximo
+const CONTACTO_INICIAL = { desde: null, perdido: false, avisado: false, ultimoAviso: null };
+
+// Se llama cada pocos segundos. `estado` es lo que devolvió la llamada anterior (null la primera). ultimaTs null: el servidor
+// arrancó y todavía no tuvo una lectura buena; recién cuenta como pérdida si sigue así 90 s. Suena una vez por pérdida y
+// se vuelve a armar cuando los datos están vigentes. Si ya estaba perdido al abrir la página no suena: la barra lo muestra.
+export function decidirContacto(estado, ultimaTs, ahora) {
+  const e = estado ?? CONTACTO_INICIAL;
+  const hayTs = Number.isFinite(ultimaTs);
+  const edad = hayTs ? ahora - ultimaTs : null;
+  if (hayTs && edad <= DEMORADO_MS) {
+    return { avisar: false, estado: { ...e, desde: null, perdido: false, avisado: e.avisado && edad > VIGENTE_MS } };
+  }
+  const desde = e.desde ?? ahora;
+  const perdido = ahora - desde >= (hayTs ? CONFIRMA_CONTACTO_MS : DEMORADO_MS);
+  const avisado = e.avisado || (estado == null && hayTs);
+  const avisar = perdido && !avisado && (e.ultimoAviso == null || ahora - e.ultimoAviso >= PAUSA_CONTACTO_MS);
+  return { avisar, estado: { desde, perdido, avisado: avisado || avisar, ultimoAviso: avisar ? ahora : e.ultimoAviso } };
+}
+
 // Activas sin reconocer (las Info no cuentan: no son una alarma a atender).
 export function sinReconocer(activas) {
   return (activas ?? []).filter((a) => a.estado === "abierto" && a.gravedad !== "info").length;
@@ -89,6 +112,8 @@ export function leerPreferenciasAviso(almacen = almacenLocal()) {
     return {
       sonido: p?.sonido === true,
       minimo: MINIMOS.includes(p?.minimo) ? p.minimo : POR_DEFECTO.minimo,
+      // Quien ya había activado el sonido antes de que existiera este aviso también lo recibe.
+      contacto: typeof p?.contacto === "boolean" ? p.contacto : p?.sonido === true,
     };
   } catch {
     return { ...POR_DEFECTO }; // almacén bloqueado o JSON roto
@@ -97,7 +122,7 @@ export function leerPreferenciasAviso(almacen = almacenLocal()) {
 
 export function guardarPreferenciasAviso(p, almacen = almacenLocal()) {
   try {
-    almacen?.setItem(CLAVE, JSON.stringify({ sonido: p.sonido === true, minimo: p.minimo }));
+    almacen?.setItem(CLAVE, JSON.stringify({ sonido: p.sonido === true, minimo: p.minimo, contacto: p.contacto === true }));
   } catch {
     // sin almacén la preferencia vale solo para esta visita
   }

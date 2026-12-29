@@ -51,7 +51,7 @@ El reporte de coincidencias compara lo que había en los AP antes de los eventos
 | `/reportes` | Reporte de coincidencias y descarga en CSV |
 | `/ajustes` | Umbrales, modelos con umbrales propios y lista negra de AP, con historial de cambios (solo admin). Un AP en lista negra no se evalúa ni se muestra en ninguna lista, alarma, reporte ni total; sus muestras se siguen guardando y su página se ve solo por enlace, con un aviso |
 | `/ajustes/usuarios` | Alta, cambio de rol, desactivación y reseteo de clave (solo admin) |
-| `/cuenta` | Mi contraseña |
+| `/cuenta` | Mi contraseña, tema y avisos sonoros de este navegador (alarma nueva; más de 90 s sin lecturas de cnMaestro) |
 
 ## Arquitectura
 

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  avisoSonido, contadorPestana, decidirAvisos, deberiaSonar, TOPE_AVISADAS, tituloPestana, leerPreferenciasAviso, guardarPreferenciasAviso, textoAviso, sinReconocer,
+  avisoSonido, contadorPestana, decidirAvisos, decidirContacto, PAUSA_CONTACTO_MS, deberiaSonar, TOPE_AVISADAS, tituloPestana, leerPreferenciasAviso, guardarPreferenciasAviso, textoAviso, sinReconocer,
 } from "./avisos.js";
 
 const v = (id, gravedad, eventoIds, extra = {}) => ({ id, gravedad, eventoIds, estado: "abierto", nombre: "AP-1", ...extra });
@@ -97,18 +97,18 @@ test("textoAviso", () => {
 
 const almacenRoto = { getItem() { throw new Error("x"); }, setItem() { throw new Error("x"); } };
 test("RF 5-bis: preferencias con almacén que lanza → por defecto", () => {
-  assert.deepEqual(leerPreferenciasAviso(almacenRoto), { sonido: false, minimo: "alta" });
+  assert.deepEqual(leerPreferenciasAviso(almacenRoto), { sonido: false, minimo: "alta", contacto: false });
   assert.doesNotThrow(() => guardarPreferenciasAviso({ sonido: true, minimo: "critica" }, almacenRoto));
 });
 test("preferencias: ida y vuelta y valores inválidos", () => {
   const m = new Map();
   const alm = { getItem: (k) => m.get(k) ?? null, setItem: (k, x) => m.set(k, x) };
-  guardarPreferenciasAviso({ sonido: true, minimo: "critica" }, alm);
-  assert.deepEqual(leerPreferenciasAviso(alm), { sonido: true, minimo: "critica" });
+  guardarPreferenciasAviso({ sonido: true, minimo: "critica", contacto: false }, alm);
+  assert.deepEqual(leerPreferenciasAviso(alm), { sonido: true, minimo: "critica", contacto: false });
   m.set("vigia-avisos", JSON.stringify({ sonido: "si", minimo: "info" }));
-  assert.deepEqual(leerPreferenciasAviso(alm), { sonido: false, minimo: "alta" });
+  assert.deepEqual(leerPreferenciasAviso(alm), { sonido: false, minimo: "alta", contacto: false });
   m.set("vigia-avisos", "{roto");
-  assert.deepEqual(leerPreferenciasAviso(alm), { sonido: false, minimo: "alta" });
+  assert.deepEqual(leerPreferenciasAviso(alm), { sonido: false, minimo: "alta", contacto: false });
 });
 
 test("poda: maximas solo guarda las alarmas activas de ahora", () => {
@@ -172,4 +172,63 @@ test("decidirDestacadas: marca nuevas y empeoradas sin mirar la gravedad mínima
   assert.deepEqual(decidirDestacadas({ ...datos, actuales: [a] }), []);
   assert.deepEqual(decidirDestacadas({ ...datos, actuales: [v("a", "critica", ["e1"]), v("b", "media", ["e2"]), v("c", "info", ["e3"])] }),
     [{ id: "a", tipo: "empeoro" }, { id: "b", tipo: "nueva" }]);
+});
+
+test("preferencias: lo guardado antes de existir el aviso de contacto sigue la elección de sonido", () => {
+  const alm = (o) => ({ getItem: () => JSON.stringify(o) });
+  assert.equal(leerPreferenciasAviso(alm({ sonido: true, minimo: "alta" })).contacto, true);
+  assert.equal(leerPreferenciasAviso(alm({ sonido: false, minimo: "alta" })).contacto, false);
+  assert.equal(leerPreferenciasAviso(alm({ sonido: false, minimo: "alta", contacto: true })).contacto, true);
+});
+
+// Corre decidirContacto cada 5 s entre dos segundos; lecturas(s) da el segundo de la última lectura (o null). Devuelve cuándo avisó.
+const correr = (lecturas, hasta, { desde = 0, paso = 5 } = {}) => {
+  let estado = null;
+  const avisos = [];
+  for (let s = desde; s <= hasta; s += paso) {
+    const u = lecturas(s);
+    const r = decidirContacto(estado, u == null ? null : u * 1000, s * 1000);
+    estado = r.estado;
+    if (r.avisar) avisos.push(s);
+  }
+  return { avisos, estado };
+};
+const cada30 = (s) => Math.floor(s / 30) * 30;
+test("contacto: con lecturas cada 30 s no avisa", () => {
+  assert.deepEqual(correr(cada30, 3600), { avisos: [], estado: { desde: null, perdido: false, avisado: false, ultimoAviso: null } });
+});
+test("contacto: avisa una sola vez por pérdida, pasados los 90 s y el margen", () => {
+  const r = correr((s) => Math.min(cada30(s), 60), 7200);
+  assert.deepEqual(r.avisos, [170]); // 60 + 90 = 150 todavía es «demorado»; 155 empieza a contar; 170 confirma
+  assert.equal(r.estado.perdido, true);
+});
+test("contacto: una lectura demorada menos de 90 s no avisa", () => {
+  assert.deepEqual(correr((s) => (s < 145 ? Math.min(cada30(s), 60) : cada30(s)), 600).avisos, []);
+});
+test("contacto: al volver se rearma y avisa la pérdida siguiente", () => {
+  const r = correr((s) => (s < 1000 ? Math.min(cada30(s), 60) : Math.min(cada30(s), 1200)), 3000);
+  assert.deepEqual(r.avisos, [170, 1310]);
+});
+test("contacto: si va y viene suena como máximo una vez cada 5 minutos, y la pérdida que sigue no se calla", () => {
+  // Una lectura buena cada 150 s: se pierde y vuelve todo el tiempo.
+  const { avisos } = correr((s) => Math.floor(s / 150) * 150, 3600);
+  assert.ok(avisos.length > 1);
+  for (let i = 1; i < avisos.length; i += 1) assert.ok((avisos[i] - avisos[i - 1]) * 1000 >= PAUSA_CONTACTO_MS);
+  // Vuelve un momento y se corta para siempre dentro de la pausa: avisa al terminar la pausa.
+  assert.deepEqual(correr((s) => (s < 200 ? Math.min(cada30(s), 60) : Math.min(cada30(s), 210)), 3000).avisos, [170, 470]);
+});
+test("contacto: si ya estaba perdido al abrir la página no suena, pero sí la próxima vez", () => {
+  const r = correr((s) => (s < 1000 ? 0 : Math.min(cada30(s), 1200)), 3000, { desde: 500 });
+  assert.deepEqual(r.avisos, [1310]);
+});
+test("contacto: al volver de la suspensión no suena si la lectura nueva llega enseguida", () => {
+  let r = decidirContacto(null, 0, 1000);
+  r = decidirContacto(r.estado, 0, 3600000); // despierta con la última lectura de hace una hora
+  assert.equal(r.avisar, false);
+  r = decidirContacto(r.estado, 3590000, 3605000);
+  assert.deepEqual([r.avisar, r.estado.perdido], [false, false]);
+});
+test("contacto: servidor recién arrancado sin ninguna lectura buena avisa a los 90 s, no antes", () => {
+  assert.deepEqual(correr(() => null, 600).avisos, [90]);
+  assert.deepEqual(correr((s) => (s < 60 ? null : cada30(s)), 600).avisos, []);
 });

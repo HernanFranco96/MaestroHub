@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { Minimize2, VolumeX } from "lucide-react";
 import { useTiempoReal } from "../hooks/useTiempoReal.js";
-import { useAvisos } from "../hooks/useAvisos.js";
+import { useAvisoContacto, useAvisos } from "../hooks/useAvisos.js";
 import { useMinuto } from "../hooks/useMinuto.js";
 import { useEfectosMonitor, useMonitor } from "../hooks/useMonitor.js";
 import { fijarPantalla } from "../hooks/useTitulo.js";
@@ -30,7 +30,8 @@ function ControlesMonitor({ alSalir }) {
 export default function Marco() {
   const tiempoReal = useTiempoReal();
   // ronda != null: ya llegó la primera foto. Con la lectura de activas fallida no se avisa ni se toca el título.
-  const { avisoSonido, destacadas } = useAvisos(tiempoReal.alarmasActivas, tiempoReal.ronda != null, { error: tiempoReal.alarmasActivasError });
+  const sinContacto = useAvisoContacto(tiempoReal.ronda?.ultimaTs ?? null, tiempoReal.ronda != null);
+  const { avisoSonido, destacadas } = useAvisos(tiempoReal.alarmasActivas, tiempoReal.ronda != null, { error: tiempoReal.alarmasActivasError, sinContacto });
   const { rol } = useSesion();
   const { pathname } = useLocation();
   const { activo: monitor, salir } = useMonitor();

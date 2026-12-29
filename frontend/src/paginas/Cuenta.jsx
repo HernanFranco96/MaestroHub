@@ -9,7 +9,7 @@ import { guardarPreferenciasAviso, leerPreferenciasAviso } from "../utils/avisos
 import { gestorTema } from "../utils/temaApp.js";
 import { avisarCambioAudio, desbloquearAudio, notificacionesDisponibles, sonar } from "../hooks/useAvisos.js";
 
-// Avisos de alarmas nuevas: preferencias del operador en este navegador (el sonido debe activarlo él con un clic).
+// Avisos de alarmas nuevas y de pérdida de contacto: preferencias del operador en este navegador (el sonido debe activarlo él con un clic).
 function PreferenciasAviso() {
   const [p, setP] = useState(() => leerPreferenciasAviso());
   const [permiso, setPermiso] = useState(() => (notificacionesDisponibles() ? Notification.permission : null));
@@ -18,17 +18,17 @@ function PreferenciasAviso() {
     setP(nuevo);
     guardarPreferenciasAviso(nuevo);
     // Activar el sonido es un gesto del operador: es cuando el navegador deja arrancar el audio.
-    if (cambio.sonido === true) desbloquearAudio();
+    if (cambio.sonido === true || cambio.contacto === true) desbloquearAudio();
     else avisarCambioAudio(); // el aviso «Sonido bloqueado» se vuelve a calcular
   };
   // El gesto del clic crea o reanuda el audio; se espera a que quede listo antes de sonar.
-  const probar = async () => {
+  const probar = async (aviso) => {
     await desbloquearAudio();
-    await sonar();
+    await sonar(aviso);
   };
   return (
     <section className="tarjeta p-4">
-      <h2 className="text-lg font-semibold">Avisos de alarmas</h2>
+      <h2 className="text-lg font-semibold">Avisos</h2>
       <p className="text-sm text-secundario">Valen solo en este navegador.</p>
       <div className="mt-3 space-y-3 text-sm">
         <label className="flex min-h-11 items-center gap-2 sm:min-h-9">
@@ -43,9 +43,17 @@ function PreferenciasAviso() {
             <option value="media">Media</option>
           </select>
         </label>
-        <button type="button" onClick={probar} className="boton mr-2">
-          Probar sonido
-        </button>
+        <div>
+          <label className="flex min-h-11 items-center gap-2 sm:min-h-9">
+            <input type="checkbox" checked={p.contacto} onChange={(e) => cambiar({ contacto: e.target.checked })} aria-describedby="ayuda-contacto" />
+            Sonido al perder el contacto con cnMaestro
+          </label>
+          <p id="ayuda-contacto" className="text-secundario">Suena si pasan más de 90 segundos sin lecturas nuevas.</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => probar("alarma")} className="boton">Probar sonido de alarma</button>
+          <button type="button" onClick={() => probar("contacto")} className="boton">Probar sonido de contacto</button>
+        </div>
         {permiso === null && <p className="text-secundario">Las notificaciones del navegador necesitan HTTPS; con esta conexión no están disponibles.</p>}
         {permiso === "default" && (
           <button type="button" onClick={() => Notification.requestPermission().then(setPermiso)} className="boton">

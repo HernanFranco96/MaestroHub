@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { avisoSonido, contadorPestana, deberiaSonar, decidirAvisos, decidirDestacadas, leerPreferenciasAviso, textoAviso } from "../utils/avisos.js";
+import { avisoSonido, contadorPestana, deberiaSonar, decidirAvisos, decidirContacto, decidirDestacadas, leerPreferenciasAviso, textoAviso } from "../utils/avisos.js";
 import { fijarContador, fijarPantalla } from "./useTitulo.js";
 
 // Audio. El navegador solo deja arrancar un AudioContext dentro de un gesto del operador (clic, tecla): por eso se crea o se
@@ -43,10 +43,13 @@ export async function desbloquearAudio() {
 
 const ESPERA_RESUME_MS = 500;
 
-// Beep corto (~0.2 s, 880 Hz, volumen bajo). Antes de sonar espera a que el contexto se reanude (sin gesto previo resume()
+// Notas [frecuencia en Hz, inicio en s]. Alarma: un beep agudo. Contacto: tres notas que bajan, para distinguirlo sin mirar.
+const NOTAS = { alarma: [[880, 0]], contacto: [[660, 0], [520, 0.28], [390, 0.56]] };
+
+// Suena el aviso (notas de ~0.2 s, volumen bajo). Antes de sonar espera a que el contexto se reanude (sin gesto previo resume()
 // puede quedar pendiente: no se espera más de medio segundo). Devuelve true si sonó; si el navegador lo sigue bloqueando,
 // false y el aviso «Sonido bloqueado» queda a la vista.
-export async function sonar() {
+export async function sonar(aviso = "alarma") {
   try {
     const ctx = obtenerContexto();
     if (!ctx) return false;
@@ -55,13 +58,16 @@ export async function sonar() {
     }
     avisarCambioAudio();
     if (ctx.state !== "running") return false;
-    const osc = ctx.createOscillator();
-    const ganancia = ctx.createGain();
-    osc.frequency.value = 880;
-    ganancia.gain.value = 0.08;
-    osc.connect(ganancia).connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.2);
+    const t0 = ctx.currentTime;
+    for (const [hz, inicio] of NOTAS[aviso]) {
+      const osc = ctx.createOscillator();
+      const ganancia = ctx.createGain();
+      osc.frequency.value = hz;
+      ganancia.gain.value = 0.08;
+      osc.connect(ganancia).connect(ctx.destination);
+      osc.start(t0 + inicio);
+      osc.stop(t0 + inicio + 0.2);
+    }
     return true;
   } catch {
     return false; // sin audio disponible: el aviso visual basta
@@ -112,15 +118,40 @@ async function ponerPunto(conPunto) {
   }
 }
 
+// Aviso sonoro al perder el contacto con cnMaestro (o con el servidor de Vigía: en los dos casos no llegan lecturas).
+// Va aparte de las alarmas: sin lecturas no puede aparecer ninguna. listo: ya llegó la primera foto.
+// Devuelve true mientras el contacto está perdido.
+export function useAvisoContacto(ultimaTs, listo) {
+  const estado = useRef(null);
+  const [perdido, setPerdido] = useState(false);
+  useEffect(() => {
+    if (!listo) return undefined;
+    const revisar = () => {
+      const r = decidirContacto(estado.current, ultimaTs, Date.now());
+      estado.current = r.estado;
+      setPerdido(r.estado.perdido);
+      if (!r.avisar) return;
+      if (leerPreferenciasAviso().contacto) sonar("contacto");
+      notificar("Sin contacto con cnMaestro: no llegan lecturas nuevas");
+    };
+    revisar();
+    const id = setInterval(revisar, 5000);
+    return () => clearInterval(id);
+  }, [ultimaTs, listo]);
+  return perdido;
+}
+
 const DESTACAR_MS = 60000;
 const NINGUNA = new Map();
+const quiereSonido = (p) => p.sonido || p.contacto;
 
 // Avisos en la pestaña: título con el contador, punto rojo en el ícono, sonido opcional y notificación del navegador.
 // Se monta en Marco para que corra en todas las pantallas. Las preferencias se leen en cada cambio (las edita Cuenta).
 // error: el servidor no pudo leer las alarmas activas; la lista vacía no se toma como «sin alarmas» (ni avisos ni título).
 // destacadas: Map id -> { tipo: "nueva" | "empeoro" } de las alarmas que cambiaron en el último minuto (aviso visual).
 // Devuelve { avisoSonido, destacadas }. avisoSonido: texto a mostrar si el sonido está activo pero el navegador lo bloquea, o null.
-export function useAvisos(alarmasActivas, listo = true, { error = false } = {}) {
+// sinContacto: hay una pérdida de contacto en curso (useAvisoContacto); cuenta para avisar que el sonido está bloqueado.
+export function useAvisos(alarmasActivas, listo = true, { error = false, sinContacto = false } = {}) {
   const previas = useRef(null); // null = aún no hubo una primera carga
   const avisadas = useRef(new Set());
   const maximas = useRef(new Map());
@@ -137,7 +168,7 @@ export function useAvisos(alarmasActivas, listo = true, { error = false } = {}) 
   useEffect(() => {
     oyentes.add(redibujar);
     const alTocar = () => {
-      if (estadoAudio() !== "running" && leerPreferenciasAviso().sonido) desbloquearAudio();
+      if (estadoAudio() !== "running" && quiereSonido(leerPreferenciasAviso())) desbloquearAudio();
     };
     document.addEventListener("pointerdown", alTocar, true);
     document.addEventListener("keydown", alTocar, true);
@@ -182,6 +213,7 @@ export function useAvisos(alarmasActivas, listo = true, { error = false } = {}) 
   }, [n]);
   useEffect(() => () => { fijarPantalla(null); fijarContador(0); ponerPunto(false); }, []);
 
-  const { sonido, minimo } = leerPreferenciasAviso();
-  return { destacadas, avisoSonido: avisoSonido({ sonido, estadoAudio: estadoAudio(), hayAlarma: !error && deberiaSonar(alarmasActivas, minimo) }) };
+  const p = leerPreferenciasAviso();
+  const hayAlarma = (p.sonido && !error && deberiaSonar(alarmasActivas, p.minimo)) || (p.contacto && sinContacto);
+  return { destacadas, avisoSonido: avisoSonido({ sonido: quiereSonido(p), estadoAudio: estadoAudio(), hayAlarma }) };
 }
